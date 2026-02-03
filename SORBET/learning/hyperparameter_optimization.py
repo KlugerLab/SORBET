@@ -3,6 +3,7 @@ from typing import List, Tuple, Dict, Union, Any, Optional
 from dataclasses import dataclass
 from functools import partial
 from tqdm import tqdm as tqdm
+import warnings
 
 import numpy as np
 from sklearn.metrics import roc_auc_score
@@ -22,7 +23,7 @@ from .hyperparameter_optimization_utils import get_model_and_training_specificat
 
 from .predict import predict_graphs_from_subgraphs
 
-def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath: str, metadata_files: Any, 
+def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath: str, subgraph_dirpath: Any, subgraph_masks_fpath: Any, 
         model_type: Any, in_data_dimension: int, random_seed: Optional[int] = None, tensorboard: Optional[str] = None):
     """The standard objective function, defined for use with Ray / Optuna.
     Estimated performance is reported using the tune framework (not returned), as is typical.
@@ -31,7 +32,8 @@ def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath:
         config: the config to evaluate. Passed via ray tune framework
         data_split: list of data splits. See train_utils.py for typical outputs
         root_fpath: the root of the data directories
-        metadata_files: a SubgraphMetadata data class defining the data structure in root_fpath 
+        subgraph_dirpath: a directory where subgraphs are stored.  
+        subgraph_masks_fpath: a file with subgraph masks pickled. 
         model_type: model class that optimization is applied to. See models/ 
         in_data_dimension: input data dimension to models
         random_seed: optional capacity to set random seed
@@ -43,12 +45,14 @@ def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath:
     aurocs = list()
     # The third argument is the test set -- ignored.
     for train_ids, val_ids, _ in data_split:
-        train_ds = TorchOmicsDataset(root_fpath, metadata_files, train_ids)
-        test_ds = TorchOmicsDataset(root_fpath, metadata_files, val_ids)
+        train_ds = TorchOmicsDataset(root_fpath, subgraph_dirpath, subgraph_masks_fpath, split=train_ids)
+        test_ds = TorchOmicsDataset(root_fpath, subgraph_dirpath, subgraph_masks_fpath, split=val_ids)
     
         train_params['validate_step'] = train_params['epochs'] - 2 # Do not need to evaludate validation step.
-        _, (_preds, _labs), acc, tl, vl = train_model(model_type, model_structure, [train_ds, test_ds], **train_params, 
-                print_lvl=0, tensorboard_dir=tensorboard, random_seed = random_seed)
+        with warnings.catch_warnings(): # Ignore warnings arising from CUDA scatter not being handled well
+            warnings.filterwarnings('ignore')
+            _, (_preds, _labs), acc, tl, vl = train_model(model_type, model_structure, [train_ds, test_ds], **train_params, 
+                    print_lvl=0, tensorboard_dir=tensorboard, random_seed = random_seed)
     
         _auroc = roc_auc_score(_labs, _preds)
         aurocs.append(_auroc)
@@ -60,8 +64,8 @@ def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath:
     mean_auroc = np.mean(aurocs)
     tune.report(auroc=mean_auroc) 
 
-def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, metadata_files: Any, input_data_dimension: int,  
-        model_type: Any, model_hyperparameters: Dict[str, Any], set_model: bool = False, 
+def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, subgraph_dirpath: Any, subgraph_masks_fpath: Any, 
+        input_data_dimension: int, model_type: Any, model_hyperparameters: Dict[str, Any], set_model: bool = False, 
         tensorboard_dir: str = None, ray_run_config_kwargs: dict = {'verbose': 1},
         num_model_evals: int = 100, n_cpus: int = 12, n_gpus: int = 6, allow_fractional: float = 0, random_seed: Optional[int] = None) -> tune.ResultGrid:
     """The central function for hyperparameter optimization. Called to set-up and run Ray-tuning.
@@ -69,7 +73,8 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
     Args:
         data_split: list of data splits. See train_utils.py for typical outputs
         root_fpath: the root of the data directories
-        metadata_files: a SubgraphMetadata data class defining the data structure in root_fpath 
+        subgraph_dirpath: a directory where subgraphs are stored.  
+        subgraph_masks_fpath: a file with subgraph masks pickled. 
         input_data_dimension: input data dimension to models
         model_type: model class that optimization is applied to. See models/ 
         model_hyperparameters: dictionary of model hyperparameters used for defining the optimization framework.
@@ -95,8 +100,8 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
         n_concurrent = min(n_gpus, n_cpus)
         per_trial = {'gpu': n_gpus // n_concurrent, 'cpu': n_cpus // n_concurrent}
     
-    if n_gpus < n_cpus:
-        import warnings; warning.warn("Passed resource indicate fewere CPUs than GPUs. This will degrade performance.")
+    if n_gpus > n_cpus:
+        import warnings; warnings.warn("Passed resource indicate fewer CPUs than GPUs. This will degrade performance.")
 
     # Initialize Ray instance:
     ray.init()
@@ -117,7 +122,8 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
                     objective,
                     data_split = data_split,
                     root_fpath = root_fpath,
-                    metadata_files = metadata_files,
+                    subgraph_dirpath = subgraph_dirpath,
+                    subgraph_masks_fpath = subgraph_masks_fpath,
                     model_type = model_type,
                     in_data_dimension = input_data_dimension,
                     random_seed = random_seed,

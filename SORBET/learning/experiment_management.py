@@ -1,5 +1,5 @@
 import os
-import csv, pickle
+import csv, pickle, json
 from dataclasses import dataclass
 from typing import List, Tuple
 
@@ -12,16 +12,13 @@ class ExperimentRecord:
     data_split: List[List[str]]
     data_split_file: str
     output_dir: str
-    tensorboard_dir: str
     ray_dir: str
     baselines_dir: str
     models_dir: str
     perf_dir: str
     plots_dir: str
 
-
-_split_fname = "data_split.p"
-_tensorboard_dname = "tensorboard"
+_split_fname = "data_split.json"
 _ray_dname = "ray_tuning"
 _baselines_dname = "baselines"
 _models_dname = "models"
@@ -45,12 +42,12 @@ def create_data_split_record(split: List[Tuple[list]], output_directory: str) ->
     
     record = _get_directory_structure(output_directory)
 
-    for dirpath in [record.tensorboard_dir, record.ray_dir, record.baselines_dir, record.models_dir, record.perf_dir, record.plots_dir]:
+    for dirpath in [record.ray_dir, record.baselines_dir, record.models_dir, record.perf_dir, record.plots_dir]:
         os.makedirs(dirpath)
     
     record.data_split = split
-    with open(record.data_split_file, 'wb+') as ofile:
-        pickle.dump(split, ofile)
+    with open(record.data_split_file, 'w+') as ofile:
+        json.dump(split, ofile)
 
     return split, record 
 
@@ -67,7 +64,7 @@ def load_data_split_record(directory: str):
 
     record = _get_directory_structure(directory)
     
-    split = pickle.load(open(record.data_split_file, 'rb'))
+    split = json.load(open(record.data_split_file, 'r'))
     record.data_split = split
 
     return split, record
@@ -84,7 +81,6 @@ def _get_directory_structure(dirpath: str):
     dirpath = os.path.abspath(dirpath)
     assert os.path.exists(dirpath)
 
-    tensorboard_dirpath = os.path.join(dirpath, _tensorboard_dname)
     ray_dirpath = os.path.join(dirpath, _ray_dname)
     baselines_dirpath = os.path.join(dirpath, _baselines_dname)
     models_dirpath = os.path.join(dirpath, _models_dname)
@@ -97,7 +93,6 @@ def _get_directory_structure(dirpath: str):
             data_split = None,
             data_split_file = data_split_fpath,
             output_dir = dirpath,
-            tensorboard_dir = tensorboard_dirpath,
             ray_dir = ray_dirpath,
             baselines_dir = baselines_dirpath,
             models_dir = models_dirpath,

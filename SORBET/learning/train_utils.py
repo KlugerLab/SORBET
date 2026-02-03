@@ -2,8 +2,11 @@
 """
 from typing import List, Dict, Tuple, Any, Iterable
 import csv, os, pickle
+os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
 import numpy as np
 import torch
+import random
+import warnings
 
 def stratified_kfold_split(labels_or_fpath: Any, k: int, include_validation = False, as_fpath = False) -> Iterable[List[list]]:
     """Computes stratified K-fold CV split (as generator)
@@ -250,3 +253,34 @@ def load_model(model_type, fpath_rt: str, model_ext: str = _model_ext, kwargs_ex
     model.eval()
 
     return model
+
+def set_random_seed(seed_value: int = 42):
+    """Sets a seed value across packages. Ensures deterministic behavior. 
+    
+    Sources:
+        https://medium.com/@heyamit10/pytorch-reproducibility-a-practical-guide-d6f573cba679
+        https://docs.pytorch.org/docs/stable/notes/randomness.html
+
+    Args:
+        seed_value: integer value used to seed processes
+    """
+    random.seed(seed_value)
+    np.random.seed(seed_value)
+    torch.manual_seed(seed_value)
+    torch.cuda.manual_seed(seed_value)
+    torch.cuda.manual_seed_all(seed_value) 
+    os.environ['PYTHONHASHSEED'] = str(seed_value)
+    
+    # CUDA Behaivor: Ensures all backend behavior fixed.
+    torch.backends.cudnn.enabled = True
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    
+    if "CUBLAS_WORKSPACE_CONFIG" not in os.environ:
+        msg = "The torch-geometric implementation relies on non-deterministic behavior that requires setting behavior."
+        msg += "\n" + "Typically, this includes setting the environment variable `CUBLAS_WORKSPACE_CONFIG`"
+        msg += "\n" + "This can be done in the script, but must precede importing torch."
+        warnings.warn(msg, RuntimeWarning, stacklevel=2)
+
+    #os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+    torch.use_deterministic_algorithms(True, warn_only=True) 

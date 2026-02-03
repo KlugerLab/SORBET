@@ -11,6 +11,7 @@ from torch.utils.tensorboard import SummaryWriter
 from torch_geometric.loader import DataLoader
 
 from .dataset import TorchOmicsDataset 
+from .train_utils import set_random_seed
 
 @dataclass
 class ModelParameters:
@@ -35,7 +36,7 @@ def train_model(
         optimizer_type: torch.optim = torch.optim.Adam,
         epochs: int = 200, learning_rate: float = 1e-3, batch_size: int = -1, validate_step: int = 2, restarts: int = 5,
         progressbar: bool = False, print_lvl: int = 0, tensorboard_dir: str = None, 
-        device: torch.device = torch.device("cuda" if torch.cuda.is_available() else "cpu"), random_seed: float = None
+        device: torch.device = torch.device("cuda" if torch.cuda.is_available() else "cpu"), random_seed: int = None
         ) -> Tuple[Any, Tuple[np.ndarray, np.ndarray], Tuple[float, float], List[List[float]], List[Tuple[int, float]]]:
     """Trains a new model according to the chosen parameters.
 
@@ -61,6 +62,9 @@ def train_model(
         Five results: the trained model, two lists of predictions and labels, AUROC and Average Precision,
             a list of lists of train losses (per epoch), and the validation loss (as a list of tuples of [epoch, validation loss])
     """
+    if random_seed is not None:
+        set_random_seed(random_seed)
+
     params = ModelParameters(epochs, learning_rate, batch_size, validate_step, restarts)
 
     if len(dataset) == 3:
@@ -113,7 +117,7 @@ def train_model(
 
     if print_lvl >= 1 and cross_validate:
         val_loader = DataLoader(val, batch_size=batch_size, shuffle=False)
-        preds, labs, loss = _validate_step(model, val_loader, torch.sigmoid, device, epoch, logger=None)
+        preds, labs, loss = _validate_step(model, val_loader, device, epoch, logger=None)
         val_loss.append((epoch+1, loss))
         print(f'Final CV with cross-validation loss {loss} (AUROC: {roc_auc_score(labs, preds):.3f}, Avg. Prec.: {average_precision_score(labs, preds):.3f})')
 
@@ -166,7 +170,8 @@ def _train_step(model, dataloader: DataLoader, optimizer: torch.optim,
     for data in dataloader:
         data.to(device)
         preds = model(data.x, data.edge_index, data.batch)
-        labels = data.y[:,None].to(torch.float)
+        #labels = data.y[:,None].to(torch.float)
+        labels = data.y.to(torch.float)
         
         loss = model.get_loss_function(preds, labels)
         loss.backward()
@@ -246,7 +251,8 @@ def _validate_step(model, dataloader: DataLoader,
             predictions.append(preds)
             labels.append(data.y)
             
-            loss = model.get_loss_function(logits, data.y[:,None].to(torch.float)) 
+            #loss = model.get_loss_function(logits, data.y[:,None].to(torch.float)) 
+            loss = model.get_loss_function(logits, data.y.to(torch.float)) 
             loss_val = loss.item()
             losses.append(loss_val)
             if logger is not None: logger.add_scalar("Loss/val", loss_val, epoch + 1)
