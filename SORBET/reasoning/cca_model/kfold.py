@@ -112,8 +112,8 @@ def plot_kfold_regularization(correlations: Optional[dict] = None, norms: Option
     if norms is not None: _plot_grid_results(norms, ax=norm_ax, corr_range = False)
 
     if fpath:
-        fig.savefig(f'{fpath}.svg', bbox_inches='tight', transparent=True, dpi=720)
-        fig.savefig(f'{fpath}.png', bbox_inches='tight', transparent=True, dpi=720)
+        fig.savefig(f'{fpath}', format='svg', bbox_inches='tight', transparent=True)
+        fig.savefig(f'{fpath}', format='png', bbox_inches='tight', transparent=True, dpi=720)
     return fig
 
 def _plot_grid_results(args: dict, ax: plt.axis, corr_range: bool, corr_na: Optional[float] = 0, norm_na: Optional[int] = 0):

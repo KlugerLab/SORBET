@@ -2,9 +2,11 @@ from typing import List, Dict, Tuple
 import numpy as np
 from scipy.cluster import hierarchy as hier
 from scipy.spatial import distance as ssd
-from scipy.stats import ks_2samp, fisher_exact, mannwhitneyu, probplot, f, combine_pvalues, norm
+from scipy.stats import ks_2samp, fisher_exact, mannwhitneyu, probplot, f, combine_pvalues, norm, rankdata
 from statsmodels.discrete.discrete_model import NegativeBinomial
-import SORBET.data_handling as data_handling
+# NOTE: `SORBET.data_handling` pulls in `torch_geometric` (compiled extensions).
+# Import it lazily only inside the functions that need raw-graph construction.
+data_handling = None
 from .tcn_class import TCN
 from functools import reduce
 from collections import defaultdict
@@ -20,6 +22,7 @@ import seaborn as sns
 import pandas as pd
 import networkx as nx
 from statsmodels.stats.multitest import multipletests
+from statsmodels.stats.contingency_tables import Table2x2
 from multiprocessing import Pool, cpu_count
 import statsmodels.api as sm
 import os
@@ -29,25 +32,159 @@ from matplotlib.patches import FancyArrowPatch
 class TCNAnalysis:
     """
     A class to manage the overall TCN analysis process.
+
+    Methods:
+    calculate_TCNs():
+        Calculates and returns a list of TCN objects.
+    compute_hierarchical_clustering():
+        Computes hierarchical clustering and returns TCN objects for each cluster.
+    filter_significant_clusters():
+        Filters significant clusters using IDWS scores and returns them as TCN objects.
     """
+
+    # Statistical reporting / multiple testing
+    MULTIPLE_TESTING_METHOD: str = "fdr_by"  # Benjamini–Yekutieli (BY) FDR control
+    MULTIPLE_TESTING_METHOD_LABEL: str = "Benjamini–Yekutieli (BY) FDR"
+    DEFAULT_CI_ALPHA: float = 0.05  # 95% CI
+
+    @staticmethod
+    def adjust_pvalues(p_values: List[float], method: str | None = None) -> np.ndarray:
+        """
+        Adjust p-values for multiple testing.
+
+        Default is Benjamini–Yekutieli (BY), which is valid under arbitrary dependence.
+        NaNs are propagated.
+        """
+        if method is None:
+            method = TCNAnalysis.MULTIPLE_TESTING_METHOD
+        p = np.asarray(p_values, dtype=float)
+        q = np.full_like(p, np.nan, dtype=float)
+        mask = np.isfinite(p)
+        if np.any(mask):
+            _, qvals, _, _ = multipletests(p[mask], method=method)
+            q[mask] = qvals
+        return q
+
+    @staticmethod
+    def fisher_exact_with_or_ci(contingency_table: np.ndarray, alpha: float | None = None) -> Dict[str, float]:
+        """
+        Fisher's exact test with odds ratio and confidence interval.
+
+        Notes
+        - The odds ratio and CI are computed via `statsmodels` Table2x2 (exact method).
+        - The p-value is computed via `scipy.stats.fisher_exact`.
+        """
+        if alpha is None:
+            alpha = TCNAnalysis.DEFAULT_CI_ALPHA
+        table = np.asarray(contingency_table, dtype=float)
+        # SciPy returns an odds ratio too, but we prefer statsmodels' Table2x2 for CI.
+        _, p_value = fisher_exact(table)
+        t2 = Table2x2(table)
+        or_ci_low, or_ci_high = t2.oddsratio_confint(alpha=alpha, method="exact")
+        return {
+            "p_value": float(p_value),
+            "odds_ratio": float(t2.oddsratio),
+            "or_ci_low": float(or_ci_low),
+            "or_ci_high": float(or_ci_high),
+        }
+
+    @staticmethod
+    def mannwhitney_with_cliffs_delta_ci(
+        x: np.ndarray, y: np.ndarray, alpha: float | None = None
+    ) -> Dict[str, float]:
+        """
+        Mann–Whitney U test with Cliff's delta effect size and an asymptotic CI.
+
+        Effect size
+        - Cliff's delta: \u03b4 = 2U/(n1*n2) - 1 (U is the MWU statistic for x vs y).
+
+        CI
+        - Uses a normal approximation for U with tie correction (same ingredients used in the usual MWU z-approx),
+          then transforms to \u03b4 via the monotone mapping.
+        """
+        if alpha is None:
+            alpha = TCNAnalysis.DEFAULT_CI_ALPHA
+        x = np.asarray(x)
+        y = np.asarray(y)
+        n1 = int(x.size)
+        n2 = int(y.size)
+        if n1 == 0 or n2 == 0:
+            return {
+                "p_value": float("nan"),
+                "u": float("nan"),
+                "delta": float("nan"),
+                "delta_ci_low": float("nan"),
+                "delta_ci_high": float("nan"),
+                "n1": float(n1),
+                "n2": float(n2),
+            }
+
+        u_stat, p_value = mannwhitneyu(x, y, alternative="two-sided")
+        u = float(u_stat)
+        denom = float(n1 * n2)
+        delta = (2.0 * u / denom) - 1.0
+
+        # Tie-corrected variance for U (asymptotic)
+        all_vals = np.concatenate([x, y])
+        ranks = rankdata(all_vals)
+        _, tie_counts = np.unique(ranks, return_counts=True)
+        tie_term = np.sum(tie_counts**3 - tie_counts)
+        n = n1 + n2
+        if n <= 1:
+            var_u = float("nan")
+        else:
+            var_u = (n1 * n2 / 12.0) * ((n + 1.0) - (tie_term / (n * (n - 1.0))))
+        se_u = float(np.sqrt(var_u)) if np.isfinite(var_u) and var_u >= 0 else float("nan")
+
+        z = float(norm.ppf(1.0 - alpha / 2.0))
+        u_low = max(0.0, u - z * se_u) if np.isfinite(se_u) else float("nan")
+        u_high = min(denom, u + z * se_u) if np.isfinite(se_u) else float("nan")
+
+        delta_ci_low = (2.0 * u_low / denom) - 1.0 if np.isfinite(u_low) else float("nan")
+        delta_ci_high = (2.0 * u_high / denom) - 1.0 if np.isfinite(u_high) else float("nan")
+
+        return {
+            "p_value": float(p_value),
+            "u": float(u),
+            "delta": float(delta),
+            "delta_ci_low": float(delta_ci_low),
+            "delta_ci_high": float(delta_ci_high),
+            "n1": float(n1),
+            "n2": float(n2),
+        }
+
     @staticmethod
     def calculate_TCNs(cell_type_mapping: Dict[Tuple[int, int], Dict[int, str]], cell_type_indexing: Dict[str, int]) -> List[TCN]:
         """
-        Calculates TCN arrays for every vertex in the omics graph per run and field of view.
+        Calculates and returns a list of TCN objects.
 
-        Args:
-            cell_type_mapping: Mapping from (run_id, fov_id) to vertex->cell type name.
-            cell_type_indexing: Mapping from cell type name to column index in TCN arrays.
+        Parameters:
+        normed : bool
+            Whether to normalize the data.
+        cell_type_mapping : Dict[Tuple[int, int], Dict[int, str]]
+            Mapping of cell types.
+        cell_type_indexing : Dict[str, int]
+            Indexing of cell types.
 
         Returns:
-            List[TCN]: A list of TCN objects, one per vertex per FOV.
+        List[TCN]
+            A list of TCN objects.
 
-        Notes:
-            If a graph file is missing, that (run_id, fov_id) pair is skipped.
+        Note: The TCN here is calculated for each vertex in the whole graph and not only for vertices in subgraphs.
         """
+        global data_handling
+        if data_handling is None:
+            try:
+                import SORBET.data_handling as data_handling  # type: ignore
+            except Exception as e:
+                raise ImportError(
+                    "SORBET.data_handling could not be imported (likely due to missing/ABI-incompatible "
+                    "torch_geometric / compiled deps). Functions that build TCNs from raw graphs are unavailable. "
+                    "If you only need plotting from precomputed `results.pkl`, you can ignore this by not calling "
+                    "`calculate_TCNs*`."
+                ) from e
         tcns = []
         for (run_id, fov_id), _ in cell_type_mapping.items():
-            # Question: can we assume this graph_fpath? If not should change to a parameter with a default value 
             graph_fpath = f'data/CosMx/graphs_py/complete/run_{run_id}_fov_{fov_id}.p'
             try:
                 graph = data_handling.load_omicsgraph(graph_fpath)
@@ -88,26 +225,16 @@ class TCNAnalysis:
                                  vertices: np.ndarray,
                                  neighberhood_size: int = 3,
                                  add_markers: bool = False) -> Tuple[List['TCN'], Dict[Tuple[int, int], Dict[int, float]], Dict[Tuple[int, int], Dict[int, np.ndarray]]]:
-        """
-        Calculates TCN arrays and IDWS scores for vertices in modeled subgraphs.
-
-        Args:
-            cell_type_mapping: Mapping from (run_id, fov_id) to vertex->cell type name.
-            cell_type_indexing: Mapping from cell type name to column index.
-            subgraphs: Array of subgraph identifiers aligned with `vertices`.
-            scores: Array of IDWS scores aligned with `vertices`.
-            vertices: Array of vertex identifiers aligned with `subgraphs`.
-            neighberhood_size: Number of hops to include (default 3).
-            add_markers: If True, include marker-level TCN arrays.
-
-        Returns:
-            tcns: List[TCN] — TCN objects with optional marker arrays.
-            scores_per_fov: Dict[(run_id, fov_id), Dict[cell_id, float]] — IDWS scores per cell.
-            cell_profiles: Dict[(run_id, fov_id), Dict[cell_id, np.ndarray]] — marker profiles per cell.
-
-        Notes:
-            Each vertex is processed only once per FOV; missing graph files are skipped.
-        """
+        global data_handling
+        if data_handling is None:
+            try:
+                import SORBET.data_handling as data_handling  # type: ignore
+            except Exception as e:
+                raise ImportError(
+                    "SORBET.data_handling could not be imported (likely due to missing/ABI-incompatible "
+                    "torch_geometric / compiled deps). This function requires raw graph loading. "
+                    "If you have precomputed `results.pkl` and `significance_scores.npz`, use those instead."
+                ) from e
         tcns = []
         scores_per_fov = defaultdict(dict)
         cell_profiles = defaultdict(lambda: defaultdict(lambda: None))
@@ -123,6 +250,7 @@ class TCNAnalysis:
         
         # Process each FOV
         for (run_id, fov_id), subgraph_keys in per_fov.items():
+            print(f"[TCN] Processing run {run_id} fov {fov_id} ({len(subgraph_keys)} subgraphs)", flush=True)
             graph_fpath = f'data/CosMx/graphs_py/complete/run_{run_id}_fov_{fov_id}.p'
             try:
                 graph = data_handling.load_omicsgraph(graph_fpath)
@@ -168,33 +296,39 @@ class TCNAnalysis:
                                     if add_markers and vj in graph.node_attributes:
                                         node_attr = list(graph.node_attributes[vj].values())
                                         marker_tcn_arr[k, :] += np.array(node_attr)
+                                        # Ensure downstream marker analysis can access profiles for ALL cells (not only centers)
+                                        if cell_profiles[(run_id, fov_id)].get(vj) is None:
+                                            cell_profiles[(run_id, fov_id)][vj] = np.array(node_attr)
                             seen.update(neighborhood_k)
 
                         tcns.append(TCN([run_id], [fov_id], tcn_arr, [graph.graph_label], [vi], cell_type_indexing, marker_tcn_arr=marker_tcn_arr, cell_type_indeces_dict=cell_type_indices))
                         scores_per_fov[(run_id, fov_id)][vi] = score
+            print(f"[TCN] Done run {run_id} fov {fov_id}: centers={len(processed_vertices)}", flush=True)
             
         return tcns, scores_per_fov, cell_profiles
     
 
     def compute_hierarchical_clustering(tcns, method='average', cell_type_group_to_remove=None, optimal_ordering=False):
         """
-        Performs hierarchical clustering on flattened TCN representations and selects the optimal number of clusters.
+        Computes hierarchical clustering and returns TCN objects for each cluster,
+        optimizing the number of clusters based on a composite score of Silhouette and Homogeneity.
 
-        Args:
-            tcns: List[TCN] — the list of TCN objects to cluster.
-            method: str — linkage method for clustering (default 'average').
-            cell_type_group_to_remove: List of cell type names to exclude before clustering.
-            optimal_ordering: bool — enable optimal leaf ordering if True.
+        Parameters:
+        tcns : List[TCN]
+            The list of TCN objects.
+        method : str, optional
+            The clustering method, by default 'average'.
+        cell_type_group_to_remove : None | List[str], optional
+            The cell type group to remove, by default None.
+        optimal_ordering : bool, optional
+            Whether to use optimal ordering, by default False.
 
         Returns:
-            clusters: List[TCN] — one summed TCN per cluster.
-            cluster_labels: np.ndarray — cluster label per input TCN.
-
-        Raises:
-            ValueError: if `tcns` is empty.
+        List[TCN]
+            A list of TCN objects for each cluster.
+        np.ndarray
+            An array of cluster labels.
         """
-        if not tcns:
-            raise ValueError("Cannot cluster empty TCN list.")
         # Prepare the data array for clustering
         if cell_type_group_to_remove is not None:
             cell_types_to_keep_indices = [i for i, ct in enumerate(tcns[0].cell_type_indexing) if ct not in cell_type_group_to_remove]
@@ -244,20 +378,31 @@ class TCNAnalysis:
     @staticmethod
     def filter_significant_clusters(cluster_tcns: List[TCN], idws_scores: Dict[Tuple[int, int], Dict[int, float]], min_cells: int = 500, min_patients: int = 2, significance_level: float = 0.05, use_original_labels: bool = False) -> Tuple[List[TCN], List[float], List[int]]:
         """
-        Filters clusters by comparing their IDWS score distributions against all others using the KS test.
+        Filters significant clusters using IDWS scores and returns them as TCN objects.
 
-        Args:
-            cluster_tcns: List[TCN] — one TCN per cluster.
-            idws_scores: Mapping from (run_id,fov_id) to cell->score.
-            min_cells: Minimum center cells in a cluster (default 500).
-            min_patients: Minimum unique patients (default 2).
-            significance_level: p-value threshold (default 0.05).
-            use_original_labels: If True, compare original labels instead.
+        Parameters:
+        tcns : List[TCN]
+            The list of TCN objects for each cluster.
+        idws_scores : Dict[int, float]
+            The IDWS scores. A dictionary with keys (run_id, fov_id) and values a dictionary with keys cell_id and values IDWS score.
+        min_cells : int, optional
+            The minimum number of cells, by default 500.
+        min_patients : int, optional
+            The minimum number of patients, by default 2.
+        significance_level : float, optional
+            The significance level, by default 0.05.
+        use_original_labels : bool, optional
+            Whether to use original labels instead of IDWS scores, by default False.
+
+        Note: The statistical tests are KS tests to compare the IDWS score distributions of TCNs in each cluster against those in all other clusters
 
         Returns:
-            significant_tcns: List[TCN] — clusters passing all filters.
-            p_values: List[float] — KS test p-values per cluster.
-            indices: List[int] — indices of significant clusters.
+        List[TCN]
+            A list of significant TCN objects.
+        List[float]
+            A list of p-values for each cluster.
+        List[int]
+            A list of indices of significant clusters.
         """
         if use_original_labels:
             clusters_scores_dict = {c_id: cluster.label for c_id, cluster in enumerate(cluster_tcns)}
@@ -270,68 +415,105 @@ class TCNAnalysis:
             other_clusters_scores = np.concatenate([clusters_scores_dict[j] for j in range(len(cluster_tcns)) if j != i])
             res = ks_2samp(cluster_scores, other_clusters_scores)
             p_values.append(res.pvalue)
-        significanct_clusters = [cluster for cluster, p_value in zip(cluster_tcns, p_values) if p_value < significance_level and len(cluster.center_cell_index) >= min_cells and len(set(cluster.label)) >= min_patients]
-        significant_p_values = [p_value for cluster, p_value in zip(cluster_tcns, p_values) if p_value < significance_level and len(cluster.center_cell_index) >= min_cells and len(set(cluster.label)) >= min_patients]
-        significant_clusters_indices = [i for i, clust_p_val_tuple in enumerate(zip(cluster_tcns, p_values)) if clust_p_val_tuple[1] < significance_level and len(clust_p_val_tuple[0].center_cell_index) >= min_cells and len(set(clust_p_val_tuple[0].label)) >= min_patients]
+        # Multiple-testing correction across ALL clusters tested (BY FDR)
+        p_adj = TCNAnalysis.adjust_pvalues(p_values)
+
+        significanct_clusters = [
+            cluster
+            for cluster, q in zip(cluster_tcns, p_adj)
+            if (q < significance_level)
+            and (len(cluster.center_cell_index) >= min_cells)
+            and (len(set(cluster.label)) >= min_patients)
+        ]
+        significant_p_values = [
+            float(q)
+            for cluster, q in zip(cluster_tcns, p_adj)
+            if (q < significance_level)
+            and (len(cluster.center_cell_index) >= min_cells)
+            and (len(set(cluster.label)) >= min_patients)
+        ]
+        significant_clusters_indices = [
+            i
+            for i, (cluster, q) in enumerate(zip(cluster_tcns, p_adj))
+            if (q < significance_level)
+            and (len(cluster.center_cell_index) >= min_cells)
+            and (len(set(cluster.label)) >= min_patients)
+        ]
         return significanct_clusters, significant_p_values, significant_clusters_indices
     
     @staticmethod
-    def compute_original_vs_idws_p_values(cluster_mask: np.ndarray, labels: np.ndarray, thresholded_idws: np.ndarray, significant_clusters_inds: None | List[int] = None) -> Tuple[np.ndarray, np.ndarray]:
+    def compute_original_vs_idws_p_values(
+        cluster_mask: np.ndarray,
+        labels: np.ndarray,
+        thresholded_idws: np.ndarray,
+        significant_clusters_inds: None | List[int] = None,
+        return_effect_sizes: bool = False,
+        adjust_multiple_testing: bool = True,
+    ) -> Tuple[np.ndarray, np.ndarray] | Tuple[np.ndarray, np.ndarray, List[Dict[str, float]], List[Dict[str, float]]]:
         """
-        Computes Fisher exact‐test p-values comparing original labels vs. IDWS thresholds per cluster.
+        Computes p-values for comparing the original labels and thresholded IDWS scores.
 
-        Args:
-            cluster_mask: 1D array of cluster assignments per cell.
-            labels: 1D array of original binary labels per cell.
-            thresholded_idws: 1D array of −1/0/+1 per cell from thresholded IDWS scores.
-            significant_clusters_inds: Optional list of cluster IDs to include; if None, use all.
+        Parameters:
+        cluster_mask : np.ndarray
+            The cluster mask.
+        labels : np.ndarray
+            The original labels.
+        thresholded_idws : np.ndarray
+            The thresholded IDWS scores.
+        significant_clusters_inds : None | List[int], optional
+            The indices of significant clusters, by default None.
 
-        Returns:
-            Tuple[np.ndarray, np.ndarray]:
-                - p_values_labels: p-values comparing original labels inside vs. outside each cluster.
-                - p_values_idws: p-values comparing IDWS classes inside vs. outside.
+        Returns:    
+        Tuple[np.ndarray, np.ndarray]
+            A tuple of p-values for original labels and thresholded IDWS scores.
         """
         if significant_clusters_inds is None:
             unique_clusters = np.unique(cluster_mask)
         else:
             unique_clusters = significant_clusters_inds
-        p_values_labels = []
-        p_values_idws = []
+        p_values_labels: List[float] = []
+        p_values_idws: List[float] = []
+        effects_labels: List[Dict[str, float]] = []
+        effects_idws: List[Dict[str, float]] = []
 
         for cluster in unique_clusters:
             cluster_indices = np.where(cluster_mask == cluster)[0]
 
             # Contingency table for original labels
-            contingency_table_labels = np.array([
-                [np.sum((labels[cluster_indices] == 0)), np.sum((labels[cluster_indices] == 1))],
-                [np.sum(labels == 0) - np.sum((labels[cluster_indices] == 0)), np.sum(labels == 1) - np.sum((labels[cluster_indices] == 1))]
-            ])
-            _, p_value_labels = fisher_exact(contingency_table_labels)
-            p_values_labels.append(p_value_labels)
+            # Contingency table with columns [positive(=1), negative(=0)] for interpretability of OR
+            inside_pos = int(np.sum(labels[cluster_indices] == 1))
+            inside_neg = int(np.sum(labels[cluster_indices] == 0))
+            outside_pos = int(np.sum(labels == 1) - inside_pos)
+            outside_neg = int(np.sum(labels == 0) - inside_neg)
+            contingency_table_labels = np.array([[inside_pos, inside_neg], [outside_pos, outside_neg]])
+            stats_labels = TCNAnalysis.fisher_exact_with_or_ci(contingency_table_labels)
+            p_values_labels.append(stats_labels["p_value"])
+            effects_labels.append(stats_labels | {"inside_pos": inside_pos, "inside_neg": inside_neg, "outside_pos": outside_pos, "outside_neg": outside_neg})
 
             # Contingency table for thresholded IDWS scores
-            contingency_table_idws = np.array([
-                [np.sum((thresholded_idws[cluster_indices] == -1)), np.sum((thresholded_idws[cluster_indices] == 1))],
-                [np.sum(thresholded_idws == -1) - np.sum((thresholded_idws[cluster_indices] == -1)), np.sum(thresholded_idws == 1) - np.sum((thresholded_idws[cluster_indices] == 1))]
-            ])
-            _, p_value_idws = fisher_exact(contingency_table_idws)
-            p_values_idws.append(p_value_idws)
+            inside_pos = int(np.sum(thresholded_idws[cluster_indices] == 1))
+            inside_neg = int(np.sum(thresholded_idws[cluster_indices] == -1))
+            outside_pos = int(np.sum(thresholded_idws == 1) - inside_pos)
+            outside_neg = int(np.sum(thresholded_idws == -1) - inside_neg)
+            contingency_table_idws = np.array([[inside_pos, inside_neg], [outside_pos, outside_neg]])
+            stats_idws = TCNAnalysis.fisher_exact_with_or_ci(contingency_table_idws)
+            p_values_idws.append(stats_idws["p_value"])
+            effects_idws.append(stats_idws | {"inside_pos": inside_pos, "inside_neg": inside_neg, "outside_pos": outside_pos, "outside_neg": outside_neg})
 
-        return np.array(p_values_labels), np.array(p_values_idws)
+        p_values_labels_arr = np.array(p_values_labels, dtype=float)
+        p_values_idws_arr = np.array(p_values_idws, dtype=float)
+
+        # Multiple-testing correction across ALL clusters tested (BY FDR), separately for each label source.
+        if adjust_multiple_testing:
+            p_values_labels_arr = TCNAnalysis.adjust_pvalues(p_values_labels_arr.tolist())
+            p_values_idws_arr = TCNAnalysis.adjust_pvalues(p_values_idws_arr.tolist())
+
+        if return_effect_sizes:
+            return p_values_labels_arr, p_values_idws_arr, effects_labels, effects_idws
+        return p_values_labels_arr, p_values_idws_arr
 
     @staticmethod
     def plot_p_values_comparison(p_values_labels: np.ndarray, p_values_idws: np.ndarray, significant_cluster_numbers: List[int]) -> None:
-        """
-        Plots a scatter of original‐vs‐IDWS p-values for significant clusters.
-
-        Args:
-            p_values_labels: Array of p-values from original-label tests.
-            p_values_idws: Array of p-values from IDWS-based tests.
-            significant_cluster_numbers: List of cluster IDs to annotate.
-
-        Returns:
-            None — displays a matplotlib scatter with a y=x reference line.
-        """
         plt.figure(figsize=(10, 10))
         plt.scatter(p_values_labels, p_values_idws, alpha=0.5)
 
@@ -348,16 +530,17 @@ class TCNAnalysis:
     @staticmethod
     def filter_tcn_list_according_to_center_cell(tcn_list: List[TCN], cell_type_group: List[str]) -> Tuple[List[TCN], List[bool]]:
         """
-        Keeps only those TCNs whose center cell belongs to one of the given types.
+        Filters TCN objects according to their center cell type.
 
-        Args:
-            tcn_list: List of TCN objects.
-            cell_type_group: Cell types to allow at the center.
+        Parameters:
+        tcn_list : List[TCN]
+            The list of TCN objects.
+        cell_type_group : List[str]
+            The cell type group.
 
         Returns:
-            Tuple:
-                - filtered_tcns: the subset of TCNs passing the filter.
-                - mask: list of booleans same length as `tcn_list`.
+        List[TCN]
+            A list of TCN objects filtered according to their center cell type.
         """
         tcn_group_mask = [tcn.is_tcn_center_cell_in_types(cell_type_group) for tcn in tcn_list]
         tcn_group = [tcn for tcn, mask in zip(tcn_list, tcn_group_mask) if mask]
@@ -366,14 +549,17 @@ class TCNAnalysis:
     @staticmethod
     def filter_tcn_list_homogenous_clusters(tcn_list: List[TCN], cell_type_group: List[str]) -> List[TCN]:
         """
-        Keeps only those TCNs composed exclusively of the given cell types.
+        Filters TCN objects that are homogenous.
 
-        Args:
-            tcn_list: List of TCN objects.
-            cell_type_group: Cell types that may appear anywhere in the TCN.
+        Parameters:
+        tcn_list : List[TCN]
+            The list of TCN objects.
+        cell_type_group : List[str]
+            The cell type group.
 
         Returns:
-            List[TCN]: subset that are homogeneous in the given types.
+        List[TCN]
+            A list of TCN objects that have homogenous clusters.
         """
         tcn_group_mask = [tcn.is_homogenous_tcn_in_type(cell_type_group) for tcn in tcn_list]
         tcn_group = [tcn for tcn, mask in zip(tcn_list, tcn_group_mask) if mask]
@@ -382,29 +568,33 @@ class TCNAnalysis:
     @staticmethod
     def sum_tcn(tcns: List[TCN]) -> TCN:
         """
-        Element‐wise sums a list of TCN objects via their `__add__`.
+        Sums the TCN objects in the list.
 
-        Args:
-            tcns: List of TCN to sum.
+        Parameters:
+        tcns : List[TCN]
+            The list of TCN objects.
 
         Returns:
-            TCN: the cumulative sum.
+        TCN
+            The sum of the TCN objects.
         """
         return reduce(lambda x, y: x + y, tcns)
     
     @staticmethod
     def map_tcn_list_to_meta_types(tcn_list: List[TCN], meta_types: Dict[str, str]) -> List[TCN]:
         """
-        Applies `get_remap_cell_types_tcn_object` to every TCN in a list. Basicly allows to remap cell types to new types. 
+        Maps TCN objects to meta types.
 
-        Args:
-            tcn_list: List of TCN objects.
-            meta_types: Mapping from original cell type → meta‐group name or None.
+        Parameters:
+        tcn_list : List[TCN]
+            The list of TCN objects.
+        meta_types : Dict[str, str]
+            The meta types.
 
         Returns:
-            List[TCN]: remapped clones.
+        List[TCN]
+            The list of TCN objects mapped to meta types.
         """
-        ...
         new_tcn_list = []
         for tcn in tcn_list:
             new_tcn = tcn.get_remap_cell_types_tcn_object(meta_types)
@@ -414,15 +604,17 @@ class TCNAnalysis:
     @staticmethod
     def compute_pca_for_tcn_list(tcn_list: List[TCN], use_center_cells: bool = False, pca_n_comp: int = 10) -> np.ndarray:
         """
-        Runs PCA on either each center‐cell embedding or the full normalized TCNs.
+        Computes PCA for the TCN objects.
 
-        Args:
-            tcn_list: List of TCN objects.
-            use_center_cells: If True, uses only the hop-0 row per TCN.
-            pca_n_comp: Number of principal components to return.
+        Parameters:
+        tcn_list : List[TCN]
+            The list of TCN objects.
+        use_center_cells : bool, optional
+            If true use the embedding of the center cell instead of the whole TCN, by default False.
 
         Returns:
-            np.ndarray: shape (n_tcns, pca_n_comp) of PCA scores.
+        np.ndarray
+            The PCA.
         """
         if use_center_cells:
             tcn_arrs = [tcn.tcn_arr[0,:] for tcn in tcn_list]
@@ -439,17 +631,23 @@ class TCNAnalysis:
     @staticmethod
     def calculate_original_marker_rep_TCN_with_IDWS(subgraphs: np.ndarray, scores: np.ndarray, vertices: np.ndarray) -> Tuple[List[TCN], Dict[Tuple[int, int], Dict[int, float]], List[int]]:
         """
-        Builds marker‐based TCNs (4 hops × markers) with associated IDWS scores.
-
-        Args:
-            subgraphs: 1D array of subgraph IDs per vertex.
-            scores: 1D array of IDWS scores per vertex.
-            vertices: 1D array of vertex IDs aligned with `subgraphs` & `scores`.
+        Calculates and returns a list of TCN objects with associated IDWS scores. The TCN in this case is represented by the original marker distribution.
+        
+        Parameters:
+        subgraphs : np.ndarray
+            Array indicating subgraph membership of vertices.
+        scores : np.ndarray
+            Array of IDWS scores for each vertex.
+        vertices : np.ndarray
+            Array of vertices.
 
         Returns:
-            tcns: List of marker‐based TCNs.
-            scores_per_fov: per‐(run,fov)→cell→score dict.
-            tcns_center_cell_indices: List of original vertex‐array indices.
+        List[TCN]
+            A list of TCN objects.
+        Dict[Tuple[int, int], Dict[int, float]]
+            A dictionary of IDWS scores.
+        List[int]
+            A list of length equal to the number of TCNs, indicating the index of the TCN center cell out of vertices.
         """
         tcns = []
         scores_per_fov = defaultdict(dict) 
@@ -507,19 +705,6 @@ class TCNAnalysis:
 
     @staticmethod
     def _generate_combinations(cell_type_group: List[str], cell_type_indexing: Dict[str, int], is_merge_2_and_3=True) -> List[Tuple[np.ndarray, List[int]]]:
-        """
-        Generates all binary presence/absence combinations for given cell types over hops.
-
-        Args:
-            cell_type_group: List of cell types to include.
-            cell_type_indexing: Map from cell type name to column index.
-            is_merge_2_and_3: If True, merge hops 2 and 3 for combination generation.
-
-        Returns:
-            List of tuples (comb_matrix, indices) where:
-                comb_matrix: np.ndarray of shape (4 or 3, len(indices)), binary patterns.
-                indices: list of column indices corresponding to `cell_type_group`.
-        """
         indices = [cell_type_indexing[cell] for cell in cell_type_group]
         if is_merge_2_and_3:
             combinations = list(itertools.product([0, 1], repeat=2 * len(indices)))
@@ -531,19 +716,6 @@ class TCNAnalysis:
 
     @staticmethod
     def _match_combinations(args):
-        """
-        Helper for multiprocessing; matches TCN data against provided combinations.
-
-        Args:
-            args: A tuple containing:
-                - tcn_data: dict with keys 'binary_tcn' and 'tcn'.
-                - combinations: list of (comb_matrix, indices).
-                - indices: list of indices to check in binary_tcn.
-                - is_merge_2_and_3: merge flag as above.
-
-        Returns:
-            List of matches where combination pattern equals binary_tcn slices.
-        """
         tcn_data, combinations, indices, is_merge_2_and_3 = args
         results = []
         binary_tcn = np.array(tcn_data['binary_tcn'])
@@ -559,18 +731,6 @@ class TCNAnalysis:
 
     @staticmethod
     def count_tcns_and_patients(tcns: List[TCN], cell_type_group: List[str], is_merge_2_and_3=True, batch_size=100) -> Dict[Tuple[Tuple[int], int], List[TCN]]:
-        """
-        Batches through all presence/absence patterns and groups TCNs accordingly.
-
-        Args:
-            tcns: list of TCN objects to count.
-            cell_type_group: Cell types to consider in combinations.
-            is_merge_2_and_3: Whether to merge hops 2 and 3.
-            batch_size: number of combinations per parallel batch.
-
-        Returns:
-            Dict mapping each flattened combination tuple to list of TCNs matching it.
-        """
         results = {}
         cell_type_indexing = tcns[0].cell_type_indexing
         combinations = TCNAnalysis._generate_combinations(cell_type_group, cell_type_indexing, is_merge_2_and_3)
@@ -596,18 +756,29 @@ class TCNAnalysis:
         return results
     
     @staticmethod
-    def plot_combination_heatmap(combination: np.ndarray, cell_type_group: List[str], remove_center: bool = True, combination_number: int = 1) -> None:
+    def plot_combination_heatmap(
+        combination: np.ndarray,
+        cell_type_group: List[str],
+        remove_center: bool = True,
+        combination_number: int = 1,
+        stats: Dict[str, float] | None = None,
+        annotate_stats: bool = True,
+        stats_style: str = "title",  # "title" | "box" | "none"
+        show_colorbar: bool = False,
+        show: bool = False,
+        save: bool = True,
+        outpath: str | None = None,
+    ) -> None:
         """
-        Saves a heatmap SVG for a single binary combination of cell types.
+        Plots a heatmap for the given combination and cell type group.
 
-        Args:
-            combination: Flattened binary combination array.
-            cell_type_group: List of cell type names.
-            remove_center: If True, omit hop-0 row from plot.
-            combination_number: Identifier used in SVG filename.
-
-        Returns:
-            None — writes 'combination_heatmap_{combination_number}.svg'.
+        Parameters:
+        combination : np.ndarray
+            The flattened combination representation.
+        cell_type_group : List[str]
+            The cell type group.
+        remove_center : bool, optional
+            Whether to remove the center cell, by default True.
         """
         fig, ax = plt.subplots(figsize=(12, 8))
 
@@ -619,8 +790,51 @@ class TCNAnalysis:
 
         # cmap = matplotlib.colors.LinearSegmentedColormap.from_list("", ["white", "blue"], N=256)
         
-        # Plot the heatmap
-        ax.imshow(tcn, cmap='Greys')
+        # Plot the heatmap (binary pattern)
+        im = ax.imshow(tcn, cmap='Greys', vmin=0, vmax=1)
+        if show_colorbar:
+            cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+            cbar.set_label("Pattern value (range: [0, 1])")
+            cbar.set_ticks([0, 1])
+
+        if annotate_stats and stats is not None and stats_style != "none":
+            # Expected keys (from filter_significant_combinations): p_value, p_adj, odds_ratio, or_ci_low, or_ci_high
+            or_val = stats.get("odds_ratio", None)
+            lo = stats.get("or_ci_low", None)
+            hi = stats.get("or_ci_high", None)
+            q = stats.get("p_adj", stats.get("p_value", None))
+
+            # Manuscript-friendly stats label for a binary pattern heatmap.
+            txt_parts = []
+            if q is not None and np.isfinite(q):
+                txt_parts.append(f"q={q:.2g}")
+            if (
+                or_val is not None
+                and lo is not None
+                and hi is not None
+                and np.isfinite(or_val)
+                and np.isfinite(lo)
+                and np.isfinite(hi)
+            ):
+                txt_parts.append(f"OR={or_val:.2g}")
+                txt_parts.append(f"CI=[{lo:.2g},{hi:.2g}]")
+
+            if txt_parts:
+                txt = ", ".join(txt_parts)
+                if stats_style == "title":
+                    ax.set_title(txt, fontsize=18, pad=16)
+                elif stats_style == "box":
+                    ax.text(
+                        0.02,
+                        0.98,
+                        txt,
+                        transform=ax.transAxes,
+                        ha="left",
+                        va="top",
+                        fontsize=14,
+                        fontweight="bold",
+                        bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="none", alpha=0.85),
+                    )
         ax.set_xticks(np.arange(tcn.shape[1] + 1) - .5, minor=True)
         ax.set_yticks(np.arange(tcn.shape[0] + 1) - .5, minor=True)
         ax.tick_params(which='minor', size=0)
@@ -629,9 +843,15 @@ class TCNAnalysis:
         ax.set_yticks(np.arange(tcn.shape[0]))
         ax.set_xticklabels(cell_type_group, fontsize=18)
         ax.set_yticklabels(['Hop 1', 'Hop 2', 'Hop 3'] if remove_center else ['Center', 'Hop 1', 'Hop 2', 'Hop 3'], fontsize=18)
-        plt.savefig(f"combination_heatmap_{combination_number}.svg", dpi=1200, facecolor='white', edgecolor='white', bbox_inches='tight')
-        plt.close()
-        # plt.show()
+        if save:
+            if outpath is None:
+                outpath = f"combination_heatmap_{combination_number}.svg"
+            plt.savefig(outpath, dpi=1200, facecolor='white', edgecolor='white', bbox_inches='tight')
+
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
 
     @staticmethod
     def filter_significant_combinations(tcns_dict: Dict[Tuple[int, ...], List['TCN']], 
@@ -640,26 +860,21 @@ class TCNAnalysis:
                                         min_patients: int = 2, 
                                         significance_level: float = 0.05, 
                                         use_original_labels: bool = False) -> Tuple[Dict[Tuple[int, ...], List['TCN']], Dict[Tuple[int, ...], float], Dict[Tuple[int, ...], int]]:
-        """
-        Filters TCN groups by Fisher's test on inside vs. outside responder counts.
+        def _unique_patients(cluster_tcns: List['TCN']) -> int:
+            pts: set[Tuple[int, int]] = set()
+            for tcn in cluster_tcns:
+                pts.update(zip(tcn.run_id, tcn.fov_id))
+            return len(pts)
 
-        Args:
-            tcns_dict: Map from combination tuple to list of TCNs.
-            idws_scores: as above.
-            min_cells: Min TCN count to consider.
-            min_patients: Min unique patients required.
-            significance_level: p-value cutoff.
-            use_original_labels: If True, use TCN.label instead of idws_scores.
-
-        Returns:
-            filtered_dict: combinations meeting criteria.
-            p_values: p-value per combination.
-            significant_indices: mapping from running index to combination.
-        """
-        filtered_tcns_dict = {comb: tcns for comb, tcns in tcns_dict.items() if len(tcns) >= min_cells}
+        filtered_tcns_dict = {
+            comb: tcns
+            for comb, tcns in tcns_dict.items()
+            if (len(tcns) >= min_cells) and (_unique_patients(tcns) >= min_patients)
+        }
         
         significant_combinations = {}
-        significant_p_values = {}
+        # Returns a dict keyed by combination. Values include p-value, adjusted p-value, OR + CI, and counts.
+        significant_p_values: Dict[Tuple[int, ...], Dict[str, float]] = {}
         significant_indices = {}
 
         count = 0  # Initialize count for tracking significant combinations
@@ -667,6 +882,9 @@ class TCNAnalysis:
         # Precompute global counts for all TCNs for "outside" distribution
         global_positive_count, global_negative_count = TCNAnalysis.get_global_center_cell_dist(tcns_dict, idws_scores, use_original_labels)
         print(f"Global counts for positive {global_positive_count}, Global counts for negative {global_negative_count}")
+
+        all_combinations: List[Tuple[int, ...]] = []
+        all_stats: List[Dict[str, float]] = []
 
         for combination, cluster_tcns in filtered_tcns_dict.items():
             # Initialize counts for the "inside" distribution of the current TCN cluster
@@ -685,31 +903,32 @@ class TCNAnalysis:
                 [outside_positive_count, outside_negative_count]   # Outside TCN cluster (all other TCNs)
             ])
 
-            # Apply Fisher's exact test
-            _, p_value = fisher_exact(contingency_table)
+            stats = TCNAnalysis.fisher_exact_with_or_ci(contingency_table)
+            stats |= {
+                "inside_pos": float(inside_positive_count),
+                "inside_neg": float(inside_negative_count),
+                "outside_pos": float(outside_positive_count),
+                "outside_neg": float(outside_negative_count),
+                "n_tcns": float(len(cluster_tcns)),
+                "n_patients": float(_unique_patients(cluster_tcns)),
+            }
+            all_combinations.append(combination)
+            all_stats.append(stats)
 
-            # Check if the result is significant
-            if p_value < significance_level:
-                significant_combinations[combination] = cluster_tcns
-                significant_p_values[combination] = p_value
-                significant_indices[count] = combination
-                count += 1  # Increment count for each significant combination
+        # Multiple-testing correction across ALL combinations tested (BY FDR)
+        p_adj = TCNAnalysis.adjust_pvalues([s["p_value"] for s in all_stats])
+        for comb, stats, q in zip(all_combinations, all_stats, p_adj):
+            stats["p_adj"] = float(q)
+            if q < significance_level:
+                significant_combinations[comb] = filtered_tcns_dict[comb]
+                significant_p_values[comb] = stats
+                significant_indices[count] = comb
+                count += 1
 
         return significant_combinations, significant_p_values, significant_indices
 
     @staticmethod
     def get_global_center_cell_dist(tcns_dict, idws_scores, use_original_labels):
-        """
-        Computes total global counts of positive and negative center cells.
-
-        Args:
-            tcns_dict: as above.
-            idws_scores: as above.
-            use_original_labels: If True, count by TCN.label.
-
-        Returns:
-            Tuple (global_positive_count, global_negative_count).
-        """
         global_positive_count, global_negative_count = 0, 0
         for _, cluster_tcns in tcns_dict.items():
             global_positive_count, global_negative_count = TCNAnalysis.get_inside_center_cell_dist(idws_scores, use_original_labels, global_positive_count, global_negative_count, cluster_tcns)
@@ -717,19 +936,6 @@ class TCNAnalysis:
 
     @staticmethod
     def get_inside_center_cell_dist(idws_scores, use_original_labels, global_positive_count, global_negative_count, cluster_tcns):
-        """
-        Accumulates inside-cluster responder/non-responder counts.
-
-        Args:
-            idws_scores: as above.
-            use_original_labels: If True, use labels.
-            pos_count: initial positive count.
-            neg_count: initial negative count.
-            cluster_tcns: list of TCNs in the cluster.
-
-        Returns:
-            Updated (pos_count, neg_count) after processing cluster.
-        """
         for tcn in cluster_tcns:
             if use_original_labels:
                 if tcn.label[0] == 1:
@@ -750,14 +956,20 @@ class TCNAnalysis:
     @staticmethod
     def validate_TCN(tcn: 'TCN', combination: np.ndarray) -> bool:
         """
-        Verifies a TCN's binary and index maps against expected combination.
+        Validates whether the TCN follows the pattern defined by the combination and checks if the
+        cell_type_indices agrees with the expected pattern.
 
-        Args:
-            tcn: TCN object with `tcn_arr` and `cell_type_indeces_dict`.
-            combination: Flattened binary pattern array for relevant cell types.
+        Parameters:
+        tcn : TCN
+            The TCN object containing the cell type indices and tcn array.
+        combination : np.ndarray
+            The flattened combination representation indicating where cells should be present for each hop and cell type.
+        cell_type_group : list
+            A list of relevant cell types to check (subset of all cell types).
 
         Returns:
-            True if actual matches expected, False otherwise (prints discrepancy).
+        bool
+            True if the TCN behaves according to the combination pattern and cell_type_indices agrees, otherwise False.
         """
         cell_type_group = ["T.CD4", "T.CD8", "T.cell", "B.cell", "Macrophage", "NK"] 
         num_hops = 4  # There are 4 hops including the center (hop 0)
@@ -808,16 +1020,16 @@ class TCNAnalysis:
     @staticmethod
     def remove_dependent_cells(profiles, threshold=0.9):
         """
-        Drops highly correlated marker columns from `profiles`.
-
+        Identify and remove linearly dependent markers based on correlation.
+        
         Args:
-            profiles: 2D array (cells × markers).
-            threshold: Correlation cutoff to mark dependence.
-
+            profiles (np.ndarray): Matrix of marker profiles.
+            threshold (float): Correlation threshold to consider markers as linearly dependent.
+            
         Returns:
-            filtered_profiles: array with dependent columns removed.
-            to_remove: map removed_idx→dependent_on_idx.
-            independent_indices: list of kept column indices.
+            (np.ndarray, dict, list): A tuple of the filtered profiles, a dictionary mapping removed
+                                    markers to the marker they were dependent on, and a list of 
+                                    indices for independent markers.
         """
         num_markers = profiles.shape[1]
         correlation_matrix = np.corrcoef(profiles, rowvar=False)
@@ -849,25 +1061,6 @@ class TCNAnalysis:
         csv_path: str = None, required_fracture: float = 0.5, 
         is_conservative: bool = False, 
     ) -> Dict[Tuple[int, ...], Tuple[Dict[int, Dict[str, Tuple[float, float]]], Dict[Tuple[int, int, str], Tuple[float, float]]]]:
-        """
-        Performs conservative per-cell-type, per-hop marker significance testing with FDR.
-
-        Args:
-            significant_combinations: Mapping from combination tuple to list of cluster TCNs.
-            idws_scores: Mapping from (run_id, fov_id) to cell->IDWS score.
-            cell_profile_mapping: Per-(run,fov), per-cell marker profiles.
-            tcns_dict: All TCN clusters for global baseline.
-            use_original_labels: If True, use TCN.label instead of IDWS.
-            idws_thresh: Threshold for IDWS-based responder definitions.
-            csv_path: Path to write detailed CSV; if None, skip writing.
-            required_fracture: Fraction filter for marker inclusion.
-            is_conservative: If True, require both responder/non-resp above threshold.
-
-        Returns:
-            Dict mapping combination to:
-                - cell_type_hop_significance: hop->cell_type->(direction, -log10(p))
-                - marker_p_values: (hop,marker,cell_type)->(direction,p)
-        """
         
         assert 0 <= idws_thresh <= 1, "idws_thresh must be between 0 and 1."
         high_throuput_marker_mask = TCNAnalysis.filter_markers_low_throughput(significant_combinations, cell_profile_mapping)
@@ -883,22 +1076,36 @@ class TCNAnalysis:
 
         # Processing significant combinations
         for combination, cluster_tcns in tqdm(significant_combinations.items()):
-            cell_type_hop_significance = defaultdict(lambda: defaultdict(lambda: Tuple))
+            # For each (hop, cell_type) we store Fisher stats + effect size:
+            # {direction, p_value, p_adj, odds_ratio, or_ci_low, or_ci_high, inside/outside counts, neglog10_p_adj}
+            cell_type_hop_significance: Dict[int, Dict[str, Dict[str, float]]] = defaultdict(dict)
             responder_markers, non_responder_markers, included_cells_responder, included_cells_non_responder = TCNAnalysis.get_cell_stat_per_ct_hop_in_comb(cell_profile_mapping, use_original_labels, high_throuput_marker_mask, idws_above_thresh, idws_below_thresh, cluster_tcns)
-            marker_p_values = {}
-            overall_p_values = []
-            overall_indices = []
-            marker_p_values_list = []
-            marker_indices = []
+            # For each (hop, marker_idx, cell_type) store MWU stats + Cliff's delta (+ CI) and BY-adjusted p
+            marker_p_values: Dict[Tuple[int, int, str], Dict[str, float]] = {}
+            overall_p_values: List[float] = []
+            overall_indices: List[Tuple[int, str]] = []
+            marker_p_values_list: List[float] = []
+            marker_indices: List[Tuple[int, int, str]] = []
             marker_expr_values = {}
             for hop in range(4):         
                 for cell_type in responder_markers[hop].keys():
                     # Inside TCN cluster
-                    p_value, direction = TCNAnalysis.get_ct_distance_p_val_direction(included_cells_responder_global, included_cells_non_responder_global, included_cells_responder, included_cells_non_responder, hop, cell_type)
-                    if p_value is None:
+                    ct_stats = TCNAnalysis.get_ct_distance_p_val_direction(
+                        included_cells_responder_global,
+                        included_cells_non_responder_global,
+                        included_cells_responder,
+                        included_cells_non_responder,
+                        hop,
+                        cell_type,
+                    )
+                    if ct_stats is None:
                         continue
-                    cell_type_hop_significance[hop][cell_type] = (direction, -np.log10(max(p_value, 1e-10)))
-                    overall_p_values.append(p_value)
+                    cell_type_hop_significance[hop][cell_type] = {
+                        **ct_stats,
+                        "p_adj": float("nan"),
+                        "neglog10_p_adj": float("nan"),
+                    }
+                    overall_p_values.append(float(ct_stats["p_value"]))
                     overall_indices.append((hop, cell_type))
                     if not non_responder_markers[hop][cell_type] or not responder_markers[hop][cell_type]:
                         continue
@@ -909,30 +1116,42 @@ class TCNAnalysis:
                             marker_expr_values[(hop, marker_idx, cell_type)] = {'Responders': responder_profiles[:, idx].tolist(), 'Non-Responders': non_responder_profiles[:, idx].tolist()}
                         # Loop through each marker to assess its effect on the responder status
                         for idx, marker_idx in enumerate(rel_marker_ind):
-                            # Prepare data
-                            p_value, direction = TCNAnalysis.get_marker_pval_direc_mw(responder_profiles, non_responder_profiles, idx)
-                            
-                            # Store the result
-                            marker_p_values[(hop, marker_idx, cell_type)] = (direction, p_value)
-                            marker_p_values_list.append(p_value)
+                            expr_responder = responder_profiles[:, idx]
+                            expr_non_responder = non_responder_profiles[:, idx]
+
+                            mw_stats = TCNAnalysis.mannwhitney_with_cliffs_delta_ci(expr_responder, expr_non_responder)
+                            # Directionality: consistent with prior behavior (median-based)
+                            direction = 1.0 if np.median(expr_responder) > np.median(expr_non_responder) else -1.0
+
+                            marker_p_values[(hop, int(marker_idx), cell_type)] = {
+                                "direction": float(direction),
+                                "p_value": float(mw_stats["p_value"]),
+                                "p_adj": float("nan"),
+                                "u": float(mw_stats["u"]),
+                                "delta": float(mw_stats["delta"]),
+                                "delta_ci_low": float(mw_stats["delta_ci_low"]),
+                                "delta_ci_high": float(mw_stats["delta_ci_high"]),
+                                "n1": float(mw_stats["n1"]),
+                                "n2": float(mw_stats["n2"]),
+                            }
+                            marker_p_values_list.append(float(mw_stats["p_value"]))
                             marker_indices.append((hop, marker_idx, cell_type))
 
                             
-           # Apply FDR correction for marker tests
+           # Multiple-testing correction for marker tests within this combination (BY FDR)
             if marker_p_values_list:
-                _, corrected_marker_p_values, _, _ = multipletests(marker_p_values_list, method='fdr_bh')
-                # Update results with FDR-corrected p-values
+                corrected_marker_p_values = TCNAnalysis.adjust_pvalues(marker_p_values_list)
                 for idx, corrected_p in zip(marker_indices, corrected_marker_p_values):
-                    marker_p_values[idx] = (marker_p_values[idx][0], corrected_p)
+                    marker_p_values[idx]["p_adj"] = float(corrected_p)
             else:
                 print("No marker p-values to correct.")
 
-            # Apply FDR correction for overall cell-type tests
+            # Multiple-testing correction for overall cell-type tests within this combination (BY FDR)
             if overall_p_values:
-                _, corrected_ct_p_values, _, _ = multipletests(overall_p_values, method='fdr_bh')
-                # Update results with FDR-corrected p-values
+                corrected_ct_p_values = TCNAnalysis.adjust_pvalues(overall_p_values)
                 for idx, corrected_p in zip(overall_indices, corrected_ct_p_values):
-                    cell_type_hop_significance[idx[0]][idx[1]] = (cell_type_hop_significance[idx[0]][idx[1]][0], -np.log10(max(corrected_p, 1e-10)))
+                    cell_type_hop_significance[idx[0]][idx[1]]["p_adj"] = float(corrected_p)
+                    cell_type_hop_significance[idx[0]][idx[1]]["neglog10_p_adj"] = float(-np.log10(max(float(corrected_p), 1e-10)))
             else:
                 print("No overall p-values to correct.")
 
@@ -945,20 +1164,18 @@ class TCNAnalysis:
     @staticmethod
     def get_marker_pval_direc_nb(responder_profiles, non_responder_profiles, idx, alpha=1e-6, maxiter=1000):
         """
-        Fits a regularized Negative Binomial to test marker differential expression.
+        Test whether a marker is differentially expressed between responders and non-responders
+        using negative binomial regression.
 
-        Args:
-            responder_profiles: 2D int array of responder counts per marker.
-            non_responder_profiles: 2D int array for non-responders.
-            idx: Index of marker column to test.
-            alpha: Regularization strength for NB regression.
-            maxiter: Max iterations for optimizer.
+        Parameters:
+        responder_profiles (ndarray): 2D array where rows are cells and columns are markers for responders.
+        non_responder_profiles (ndarray): 2D array where rows are cells and columns are markers for non-responders.
+        idx (int): Index of the marker to test.
+        alpha (float): Regularization parameter for ridge regression.
+        maxiter (int): Maximum number of iterations for the optimizer.
 
         Returns:
-            Tuple (p_value, directionality) where directionality is +1 or -1.
-
-        Raises:
-            ValueError: if counts are negative or non-integer.
+        tuple: p-value and directionality ('upregulated in responders' or 'downregulated in responders').
         """
         # Extract expression values for the specified marker
         res_profiles = responder_profiles[:, idx]
@@ -998,15 +1215,15 @@ class TCNAnalysis:
     @staticmethod
     def get_marker_pval_direc_mw(responder_profiles, non_responder_profiles, idx):
         """
-        Tests marker difference via Mann–Whitney U.
+        Test whether a marker is differentially expressed between responders and non-responders.
 
-        Args:
-            responder_profiles: 2D array of marker expressions for responders.
-            non_responder_profiles: 2D array for non-responders.
-            idx: Marker column index.
+        Parameters:
+        responder_profiles (ndarray): 2D array where rows are cells and columns are markers for responders.
+        non_responder_profiles (ndarray): 2D array where rows are cells and columns are markers for non-responders.
+        idx (int): Index of the marker to test.
 
         Returns:
-            Tuple (p_value, directionality).
+        tuple: p-value and directionality ('upregulated in responders' or 'downregulated in responders').
         """
         # Extract expression values for the specified marker
         expr_responder = responder_profiles[:, idx]
@@ -1027,23 +1244,34 @@ class TCNAnalysis:
     @staticmethod
     def filter_profiles_to_rel_markers(hop, cell_type, responder_markers, non_responder_markers, high_throuput_marker_mask, required_fracture, is_conservative):
         """
-        Filters marker profiles to those passing fraction criteria.
+        Filter responder/non-responder expression profiles to markers that are sufficiently expressed.
 
-        Args:
-            hop: Hop index.
-            cell_type: Name of cell type.
-            responder_markers: nested dict hop->ct->list of profiles.
-            non_responder_markers: same for non-responders.
-            high_throughput_marker_mask: Boolean mask of markers.
-            required_fracture: fraction threshold.
-            is_conservative: AND vs OR logic for threshold.
-
-        Returns:
-            Tuple (responder_profiles, non_responder_profiles, rel_marker_indices).
+        Returns empty arrays if either group has no usable profiles.
         """
-        num_markers = len(responder_markers[0][list(responder_markers[0].keys())[0]][0])
-        responder_profiles = np.array([np.asarray(p) for p in responder_markers[hop][cell_type] if len(p) == num_markers])
-        non_responder_profiles = np.array([np.asarray(p) for p in non_responder_markers[hop][cell_type] if len(p) == num_markers])
+        # Determine number of markers from an available profile at this hop/cell_type
+        sample_profile = None
+        if hop in responder_markers and cell_type in responder_markers[hop] and responder_markers[hop][cell_type]:
+            sample_profile = responder_markers[hop][cell_type][0]
+        elif hop in non_responder_markers and cell_type in non_responder_markers[hop] and non_responder_markers[hop][cell_type]:
+            sample_profile = non_responder_markers[hop][cell_type][0]
+
+        if sample_profile is None:
+            return np.array([]), np.array([]), np.array([], dtype=int)
+
+        num_markers = len(np.asarray(sample_profile))
+        if num_markers == 0:
+            return np.array([]), np.array([]), np.array([], dtype=int)
+
+        responder_profiles = np.array(
+            [np.asarray(p) for p in responder_markers[hop][cell_type] if len(np.asarray(p)) == num_markers]
+        )
+        non_responder_profiles = np.array(
+            [np.asarray(p) for p in non_responder_markers[hop][cell_type] if len(np.asarray(p)) == num_markers]
+        )
+
+        if responder_profiles.size == 0 or non_responder_profiles.size == 0:
+            return np.array([]), np.array([]), np.array([], dtype=int)
+
         responder_expr_fraction = np.mean(responder_profiles > 0, axis=0)
         non_responder_expr_fraction = np.mean(non_responder_profiles > 0, axis=0)
 
@@ -1053,6 +1281,8 @@ class TCNAnalysis:
         else:
             markers_to_consider = (responder_expr_fraction > required_fracture) | (non_responder_expr_fraction > required_fracture)
         rel_marker_ind = np.where(high_throuput_marker_mask)[0][markers_to_consider]
+        if rel_marker_ind.size == 0:
+            return np.array([]), np.array([]), np.array([], dtype=int)
         responder_profiles = responder_profiles[:, markers_to_consider]
         non_responder_profiles = non_responder_profiles[:, markers_to_consider]
         return responder_profiles, non_responder_profiles, rel_marker_ind
@@ -1065,20 +1295,6 @@ class TCNAnalysis:
         included_cells_non_responder, 
         hop, 
         cell_type):
-        """
-        Fisher test and direction for a single cell-type hop contingency.
-
-        Args:
-            included_cells_responder_global: global sets per hop->ct.
-            included_cells_non_responder_global: likewise for non-responders.
-            included_cells_responder: inside-cluster sets.
-            included_cells_non_responder: inside-cluster sets.
-            hop: Hop index.
-            cell_type: Cell type name.
-
-        Returns:
-            Tuple (p_value, directionality).
-        """
         
         # Calculate counts of cells inside the TCN cluster
         inside_positive_count = len(included_cells_responder[hop][cell_type])
@@ -1088,9 +1304,8 @@ class TCNAnalysis:
         outside_positive_count = len(included_cells_responder_global[hop][cell_type]) - inside_positive_count
         outside_negative_count = len(included_cells_non_responder_global[hop][cell_type]) - inside_negative_count
 
-        # Initialize p_value and direction to None
-        p_value = None
-        direction = None
+        # Initialize result to None
+        result: Dict[str, float] | None = None
 
         # Only proceed if there are any cells inside the TCN cluster
         if (inside_positive_count + inside_negative_count) > 0:
@@ -1098,35 +1313,37 @@ class TCNAnalysis:
                 [inside_positive_count, inside_negative_count],
                 [outside_positive_count, outside_negative_count]
             ])
-            # Perform Fisher's exact test
-            _, p_value = fisher_exact(contingency_table)
+            # Fisher's exact test + OR (+ CI)
+            stats = TCNAnalysis.fisher_exact_with_or_ci(contingency_table)
             
             # Avoid division by zero in direction calculation
             if outside_positive_count > 0 and outside_negative_count > 0:
                 ratio_positive = inside_positive_count / outside_positive_count
                 ratio_negative = inside_negative_count / outside_negative_count
-                direction = 1 if ratio_positive > ratio_negative else -1
+                direction = 1.0 if ratio_positive > ratio_negative else -1.0
             else:
                 # Handle division by zero case
-                direction = 0  # or some appropriate value or message
+                direction = 0.0  # ambiguous
                 print("Warning: Division by zero encountered in direction calculation.")
         else:
             print("Warning: No cells inside the TCN cluster for hop {} and cell type {}.".format(hop, cell_type))
-        return p_value, direction
+        if (inside_positive_count + inside_negative_count) > 0:
+            result = {
+                "direction": float(direction),
+                "p_value": float(stats["p_value"]),
+                "odds_ratio": float(stats["odds_ratio"]),
+                "or_ci_low": float(stats["or_ci_low"]),
+                "or_ci_high": float(stats["or_ci_high"]),
+                "inside_pos": float(inside_positive_count),
+                "inside_neg": float(inside_negative_count),
+                "outside_pos": float(outside_positive_count),
+                "outside_neg": float(outside_negative_count),
+            }
+        return result
 
 
     @staticmethod
     def get_significant_idws_cells(idws_scores, idws_thresh):
-        """
-        Splits idws_scores into above-thresh and below-thresh sets.
-
-        Args:
-            idws_scores: map (run,fov)->cell->score.
-            idws_thresh: absolute threshold.
-
-        Returns:
-            Tuple of two dicts for >=+thresh and <=-thresh cells.
-        """
         idws_above_thresh = {
             (run_id, fov_id): {cell_id for cell_id, score in scores.items() if score >= idws_thresh}
             for (run_id, fov_id), scores in idws_scores.items()
@@ -1140,19 +1357,6 @@ class TCNAnalysis:
 
     @staticmethod
     def get_global_cell_ids_per_ct_hop(significant_combinations, cell_profile_mapping, use_original_labels, high_throuput_marker_mask, idws_above_thresh, idws_below_thresh):
-        """
-        Aggregates global inside/outside cell ID sets for all combinations.
-
-        Args:
-            significant_combinations: map from comb->tcns.
-            cell_profile_mapping: map from (run,fov)->cell->profile.
-            use_original_labels: whether to use TCN.label.
-            high_throughput_marker_mask: boolean mask of markers.
-            idws_above_thresh/below: sets from get_significant_idws_cells.
-
-        Returns:
-            Tuple of two nested dicts: hop->ct->set of cell tuples (global inside).
-        """
         included_cells_responder_global = defaultdict(lambda: defaultdict(set))
         included_cells_non_responder_global = defaultdict(lambda: defaultdict(set))
         for combination, cluster_tcns in significant_combinations.items():
@@ -1166,15 +1370,6 @@ class TCNAnalysis:
 
     @staticmethod
     def update_global_cell_dicts(included_cells_responder_global, included_cells_non_responder_global, included_cells_responder_comb, included_cells_non_responder_comb):
-        """
-        Merges combination-specific cell sets into global dictionaries.
-
-        Args:
-            included_cells_responder_global: hop->ct->set to update.
-            included_cells_non_responder_global: likewise.
-            included_cells_responder_comb: hop->ct->set from a cluster.
-            included_cells_non_responder_comb: hop->ct->set.
-        """
         for hop, cell_types in included_cells_responder_comb.items():
             for cell_type, cell_set in cell_types.items():
                 included_cells_responder_global[hop][cell_type].update(cell_set)
@@ -1185,23 +1380,6 @@ class TCNAnalysis:
 
     @staticmethod
     def get_cell_stat_per_ct_hop_in_comb(cell_profile_mapping, use_original_labels, high_throuput_marker_mask, idws_above_thresh, idws_below_thresh, cluster_tcns):
-        """
-        Collects marker profiles and cell-ID sets inside a TCN cluster by hop & cell type.
-
-        Args:
-            cell_profile_mapping: map (run,fov)->cell->profile.
-            use_original_labels: whether to use TCN.label.
-            high_throughput_marker_mask: boolean mask.
-            idws_above_thresh/below: sets of significant cells.
-            cluster_tcns: list of TCNs in the cluster.
-
-        Returns:
-            Tuple of four nested dicts:
-                - responder_markers: hop->ct->[profiles]
-                - non_responder_markers: hop->ct->[profiles]
-                - included_cells_responder: hop->ct->set of (run,fov,cell)
-                - included_cells_non_responder: hop->ct->set
-        """
         responder_markers = defaultdict(lambda: defaultdict(list))
         non_responder_markers = defaultdict(lambda: defaultdict(list))
         included_cells_responder = defaultdict(lambda: defaultdict(set))
@@ -1243,17 +1421,6 @@ class TCNAnalysis:
 
     @staticmethod
     def filter_markers_low_throughput(significant_combinations, cell_profile_mapping, precntile = 0.01):
-        """
-        Creates a boolean mask to drop low-throughput markers.
-
-        Args:
-            significant_combinations: map comb->tcns to index marker_tcn_arr dims.
-            cell_profile_mapping: per-(run,fov) cell->profile dict.
-            precntile: minimal fraction of cells expressing marker.
-
-        Returns:
-            Boolean array of length n_markers indicating keep/drop.
-        """
         num_markers = significant_combinations[list(significant_combinations.keys())[0]][0].marker_tcn_arr.shape[1]
         total_marker_counts = np.zeros(num_markers)
 
@@ -1276,19 +1443,6 @@ class TCNAnalysis:
                             marker_names: List[str],  marker_expr_results: Dict,
                             top_n: int = 10,
                             csv_path: str = None) -> Dict[Tuple[int, ...], Dict[Tuple[int, str], List[Tuple[str, Tuple[float, float]]]]]:
-
-        """Builds a top-N marker signature per combination for each cell type and hop.
-
-        Args:
-            marker_results: Mapping from combination to (cell_type_hop_significance, marker_p_values).
-            marker_names: List of marker names by index.
-            marker_expr_results: Expression values per combination/hop/marker.
-            top_n: Number of top markers to include per cell-type/hop.
-            csv_path: Optional path to save detailed signature CSV.
-
-        Returns:
-            signature: Dict mapping combination -> {(hop, cell_type): [(marker, (direction, p_value, mean_expr))...]}
-        """
         
         # Create a deep copy of marker_results to prevent any unintended modifications
         marker_results_copy = copy.deepcopy(marker_results)
@@ -1302,14 +1456,55 @@ class TCNAnalysis:
             combination_count += 1
             for hop, cell_types in cell_type_hop_significance.items():
                 for cell_type, _ in cell_types.items():
-                    if cell_type_hop_significance[hop][cell_type][1] < -np.log10(0.5):
+                    # Skip weak / non-significant cell-type hop entries (use adjusted p if present)
+                    ct_entry = cell_type_hop_significance[hop][cell_type]
+                    if isinstance(ct_entry, dict):
+                        score = float(ct_entry.get("neglog10_p_adj", float("nan")))
+                    else:
+                        # Backward compatibility: (direction, -log10(p))
+                        score = float(ct_entry[1])
+                    if np.isfinite(score) and score < -np.log10(0.5):
                         continue
-                    sorted_markers = sorted([(marker_idx, direction, p_val) for (h, marker_idx, c_type), (direction, p_val) in marker_p_values.items() if h == hop and c_type == cell_type], key=lambda x: x[2])
-                    top_markers = [(marker_names[marker_idx], (direction, p_val, np.mean(expr_results_copy[combination][(hop, marker_idx, cell_type)]['Responders' if direction == 1 else 'Non-Responders']))) for marker_idx, direction, p_val in sorted_markers[:top_n]]
+
+                    # Sort by adjusted p-value when available (otherwise raw p-value)
+                    marker_rows = []
+                    for (h, marker_idx, c_type), m_entry in marker_p_values.items():
+                        if h != hop or c_type != cell_type:
+                            continue
+                        if isinstance(m_entry, dict):
+                            p_sort = float(m_entry.get("p_adj", m_entry.get("p_value", float("nan"))))
+                            marker_rows.append((int(marker_idx), float(m_entry.get("direction", 0.0)), p_sort, m_entry))
+                        else:
+                            # Backward compatibility: (direction, p_value)
+                            direction, p_val = m_entry
+                            marker_rows.append((int(marker_idx), float(direction), float(p_val), {"direction": float(direction), "p_value": float(p_val), "p_adj": float(p_val)}))
+
+                    marker_rows = [r for r in marker_rows if np.isfinite(r[2])]
+                    sorted_markers = sorted(marker_rows, key=lambda x: x[2])
+
+                    top_markers = []
+                    for marker_idx, direction, p_adj, m_entry in sorted_markers[:top_n]:
+                        expr_key = (hop, marker_idx, cell_type)
+                        expr_vals = expr_results_copy[combination].get(expr_key, {}).get('Responders' if direction == 1 else 'Non-Responders', [])
+                        mean_expr = float(np.mean(expr_vals)) if len(expr_vals) > 0 else float("nan")
+                        top_markers.append(
+                            (
+                                marker_names[marker_idx],
+                                (
+                                    float(direction),
+                                    float(m_entry.get("p_value", float("nan"))),
+                                    float(m_entry.get("p_adj", float("nan"))),
+                                    float(m_entry.get("delta", float("nan"))),
+                                    float(m_entry.get("delta_ci_low", float("nan"))),
+                                    float(m_entry.get("delta_ci_high", float("nan"))),
+                                    mean_expr,
+                                ),
+                            )
+                        )
                     signature[combination][(hop, cell_type)] = top_markers
 
                     # Collect data for CSV
-                    for marker_name, (direction, p_val, expr) in top_markers:
+                    for marker_name, (direction, p_val, p_adj, delta, delta_ci_low, delta_ci_high, expr) in top_markers:
                         signature_list.append({
                             'Combination': combination_count,
                             'Hop': hop,
@@ -1317,6 +1512,10 @@ class TCNAnalysis:
                             'Marker': marker_name,
                             'Direction': 'Responders' if direction == 1 else 'Non-Responders',
                             'P_Value': p_val,
+                            'P_Adj_BY': p_adj,
+                            "Cliffs_Delta": delta,
+                            "Cliffs_Delta_CI_Low": delta_ci_low,
+                            "Cliffs_Delta_CI_High": delta_ci_high,
                             'Mean Expression': expr,
                         })
         
@@ -1327,17 +1526,73 @@ class TCNAnalysis:
         
         return signature
 
+    # @staticmethod
+    # def plot_cell_type_significance(cell_type_hop_significance: Dict[int, Dict[str, Tuple[int, float]]], combination_name: str = "") -> None:
+    #     # Extract hops and cell types
+    #     hops = list(cell_type_hop_significance.keys())
+    #     cell_types = sorted(set(cell_type for hop_data in cell_type_hop_significance.values() for cell_type in hop_data.keys()))
+        
+    #     # Create a heatmap initialized with NaN for missing data
+    #     heatmap = np.full((len(cell_types), len(hops)), np.nan)
+
+    #     for hop_idx, hop in enumerate(hops):
+    #         for cell_type_idx, cell_type in enumerate(cell_types):
+    #             if cell_type in cell_type_hop_significance[hop]:
+    #                 # Multiply direction by -log10(p-value)
+    #                 direction, p_value = cell_type_hop_significance[hop][cell_type]
+    #                 print(f"pvalue of {cell_type} in hop {hop_idx} is {p_value}")
+    #                 heatmap[cell_type_idx, hop_idx] = direction * p_value
+
+    #     fig, ax = plt.subplots(figsize=(12, 8))
+
+    #     # Create a new axis for the color bar
+    #     divider = make_axes_locatable(ax)
+    #     cax = divider.append_axes("right", size="5%", pad=0.05)
+
+    #     # Create a colormap that handles NaN values as white
+    #     cmap = plt.get_cmap('coolwarm')
+    #     cmap.set_bad(color='white')  # Set NaN values to appear as white
+
+    #     # Display the heatmap using imshow for finer control
+    #     cax_im = ax.imshow(heatmap, cmap=cmap, vmin=-3, vmax=3, aspect='auto')
+
+    #     # Add the color bar
+    #     fig.colorbar(cax_im, cax=cax, label='Direction * -log10(p-value)')
+
+    #     # Set ticks for hops and cell types
+    #     ax.set_xticks(range(len(hops)))
+    #     ax.set_yticks(range(len(cell_types)))
+
+    #     ax.set_xticklabels([f'{hop}-Hop' for hop in hops], rotation=0, fontsize=14)
+    #     ax.set_yticklabels(cell_types, fontsize=14)
+
+    #     # Add minor ticks for the grid
+    #     ax.set_xticks(np.arange(len(hops) + 1) - .5, minor=True)
+    #     ax.set_yticks(np.arange(len(cell_types) + 1) - .5, minor=True)
+
+    #     # Configure grid lines for the borders
+    #     ax.tick_params(which='minor', size=0)
+    #     ax.grid(which="minor", color="w", linestyle='-', linewidth=3)
+
+    #     # Final adjustments and displaying the plot
+    #     # plt.xlabel('Hops')
+    #     # plt.ylabel('Cell Types')
+    #     plt.tight_layout()
+        # plt.savefig("ct_sig.svg", dpi=1200, facecolor='white', edgecolor='white', bbox_inches='tight')
+        # plt.close()
+    #     plt.show()
+
+
     @staticmethod
-    def plot_cell_type_significance(cell_type_hop_significance: Dict[int, Dict[str, Tuple[int, float]]], combination_name: str = "") -> None:
-        """Saves a heatmap visualizing direction × -log10(p) per cell type and hop.
-
-        Args:
-            cell_type_hop_significance: hop->cell_type->(direction, -log10(p_value)).
-            combination_name: Optional string used in output filename.
-
-        Returns:
-            None — writes ‘ct_sig_{combination_name}.svg’.
-        """
+    def plot_cell_type_significance(
+        cell_type_hop_significance: Dict[int, Dict[str, Tuple[int, float]]],
+        combination_name: str = "",
+        annotate_effect_sizes: bool = False,
+        effect_size_fontsize: int | None = None,
+        show: bool = False,
+        save: bool = True,
+        outpath: str | None = None,
+    ) -> None:
         from matplotlib.colors import LinearSegmentedColormap
         # Extract hops and cell types
         hops = list(cell_type_hop_significance.keys())
@@ -1349,9 +1604,17 @@ class TCNAnalysis:
         for hop_idx, hop in enumerate(hops):
             for cell_type_idx, cell_type in enumerate(cell_types):
                 if cell_type in cell_type_hop_significance[hop]:
-                    # Multiply direction by -log10(p-value)
-                    direction, minu_log_p_value = cell_type_hop_significance[hop][cell_type]
-                    heatmap[cell_type_idx, hop_idx] = direction * minu_log_p_value
+                    entry = cell_type_hop_significance[hop][cell_type]
+                    # Multiply direction by -log10(adjusted p) when available
+                    if isinstance(entry, dict):
+                        direction = float(entry.get("direction", 0.0))
+                        minu_log_p_value = float(entry.get("neglog10_p_adj", float("nan")))
+                        if not np.isfinite(minu_log_p_value):
+                            minu_log_p_value = float(-np.log10(max(float(entry.get("p_adj", entry.get("p_value", 1.0))), 1e-10)))
+                    else:
+                        # Backward compatibility: (direction, -log10(p))
+                        direction, minu_log_p_value = entry
+                    heatmap[cell_type_idx, hop_idx] = float(direction) * float(minu_log_p_value)
 
         # Define the data range and significance threshold
         min_value = -10
@@ -1397,7 +1660,46 @@ class TCNAnalysis:
         cax_im = ax.imshow(heatmap, cmap=custom_cmap, vmin=min_value, vmax=max_value, aspect='auto')
 
         # Add the color bar
-        fig.colorbar(cax_im, cax=cax, label='Direction * -log10(p-value)')
+        fig.colorbar(
+            cax_im,
+            cax=cax,
+            label=f"Direction * -log10(q) (BY) (range: [{min_value}, {max_value}])",
+        )
+
+        # Optional: annotate effect sizes (OR + CI) for significant cells
+        if annotate_effect_sizes:
+            # Choose a readable font size based on grid density if not provided
+            if effect_size_fontsize is None:
+                # heuristic: more cells -> smaller font
+                max_dim = max(len(cell_types), len(hops))
+                effect_size_fontsize = int(np.clip(18 - max_dim, 8, 14))
+            for hop_idx, hop in enumerate(hops):
+                for cell_type_idx, cell_type in enumerate(cell_types):
+                    entry = cell_type_hop_significance.get(hop, {}).get(cell_type, None)
+                    if not isinstance(entry, dict):
+                        continue
+                    q = float(entry.get("p_adj", float("nan")))
+                    if not (np.isfinite(q) and q < 0.05):
+                        continue
+                    or_val = entry.get("odds_ratio", None)
+                    lo = entry.get("or_ci_low", None)
+                    hi = entry.get("or_ci_high", None)
+                    if or_val is None or lo is None or hi is None:
+                        continue
+                    if not (np.isfinite(or_val) and np.isfinite(lo) and np.isfinite(hi)):
+                        continue
+                    ax.text(
+                        hop_idx,
+                        cell_type_idx,
+                        # Compact: value + CI, avoid repeating "OR" in every cell
+                        f"{or_val:.2g}\n[{lo:.2g},{hi:.2g}]",
+                        ha="center",
+                        va="center",
+                        fontsize=effect_size_fontsize,
+                        fontweight="bold",
+                        color="black",
+                        bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.6),
+                    )
 
         # Set ticks for hops and cell types
         ax.set_xticks(range(len(hops)))
@@ -1415,25 +1717,29 @@ class TCNAnalysis:
         ax.grid(which="minor", color="w", linestyle='-', linewidth=3)
 
         plt.tight_layout()
-        # plt.show()
-        plt.savefig(f"ct_sig_{combination_name}.svg", dpi=1200, facecolor='white', edgecolor='white', bbox_inches='tight')
-        plt.close()
+
+        if save:
+            if outpath is None:
+                outpath = f"ct_sig_{combination_name}.svg"
+            plt.savefig(outpath, dpi=1200, facecolor='white', edgecolor='white', bbox_inches='tight')
+
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
 
 
 
     @staticmethod
-    def plot_marker_signature(signature: Dict[Tuple[int, str], List[Tuple[str, Tuple[float, float]]]], combination_name: str = "", use_expr: bool = False):
-        """
-        Renders a heatmap of marker significance or expression per (hop, cell_type).
-
-        Args:
-            signature: Mapping from (hop, cell_type) to [(marker, (direction, p_value or expr))].
-            combination_name: Identifier for file naming.
-            use_expr: If True, plot direction × mean expression instead of -log10(p).
-
-        Returns:
-            None — writes ‘marker_heatmap_{combination_name}.svg’.
-        """
+    def plot_marker_signature(
+        signature: Dict[Tuple[int, str], List[Tuple[str, Tuple[float, float]]]],
+        combination_name: str = "",
+        use_expr: bool = False,
+        annotate_effect_sizes: bool = False,
+        show: bool = False,
+        save: bool = True,
+        outpath: str | None = None,
+    ):
         from mpl_toolkits.axes_grid1 import make_axes_locatable
         if not signature:
             print("No data to plot. The signature is empty.")
@@ -1448,11 +1754,18 @@ class TCNAnalysis:
         heatmap = np.zeros((len(signature), len(all_markers)))
 
         for (hop, cell_type), marker_list in signature.items():
-            for marker, (direction, p_value, expr) in marker_list:
+            for marker, vals in marker_list:
+                # New format: (direction, p_value, p_adj, delta, delta_ci_low, delta_ci_high, mean_expr)
+                # Old format: (direction, p_value, expr)
+                if len(vals) >= 7:
+                    direction, p_value, p_adj, _, _, _, expr = vals
+                    p_to_use = p_adj if np.isfinite(p_adj) else p_value
+                else:
+                    direction, p_to_use, expr = vals
                 if use_expr:
                     heatmap[list(signature.keys()).index((hop, cell_type)), marker_indices[marker]] = direction * np.mean(expr)
                 else:
-                    heatmap[list(signature.keys()).index((hop, cell_type)), marker_indices[marker]] = direction * -np.log10(max(p_value, 1e-10))
+                    heatmap[list(signature.keys()).index((hop, cell_type)), marker_indices[marker]] = direction * -np.log10(max(p_to_use, 1e-10))
 
         fig, ax = plt.subplots(figsize=(15, 20))
 
@@ -1464,9 +1777,9 @@ class TCNAnalysis:
 
         # Create the color bar using the new axis
         if use_expr:
-            fig.colorbar(cax_im, cax=cax, label='Direction * Mean Expression')
+            fig.colorbar(cax_im, cax=cax, label='Direction * Mean Expression (range: [-3, 3])')
         else:
-            fig.colorbar(cax_im, cax=cax, label='Direction * -log10(p-value)')
+            fig.colorbar(cax_im, cax=cax, label='Direction * -log10(p) (range: [-3, 3])')
 
         ax.set_xticks(range(len(all_markers)))
         ax.set_yticks(range(len(signature.keys())))
@@ -1474,14 +1787,40 @@ class TCNAnalysis:
         ax.set_xticklabels(all_markers, rotation=90, fontsize=8)
         ax.set_yticklabels([f'{cell_type} (Hop {hop})' for (hop, cell_type) in signature.keys()], fontsize=8)
 
+        # Optional: annotate effect sizes (Cliff's delta + CI)
+        if annotate_effect_sizes:
+            for row_idx, ((hop, cell_type), marker_list) in enumerate(signature.items()):
+                for marker, vals in marker_list:
+                    col_idx = marker_indices.get(marker, None)
+                    if col_idx is None:
+                        continue
+                    if len(vals) >= 7:
+                        _, _, _, delta, lo, hi, _ = vals
+                        if np.isfinite(delta) and np.isfinite(lo) and np.isfinite(hi):
+                            ax.text(
+                                col_idx,
+                                row_idx,
+                                f"δ={delta:.2g}\n[{lo:.2g},{hi:.2g}]",
+                                ha="center",
+                                va="center",
+                                fontsize=6,
+                                color="black",
+                            )
+
         plt.xlabel('Markers')
         plt.ylabel('Cell Types and Hops')
 
         plt.tight_layout()
 
-        plt.savefig(f"marker_heatmap_{combination_name}.svg", dpi=1200, facecolor='white', edgecolor='white', bbox_inches='tight')
-        plt.close()
-        # plt.show()
+        if save:
+            if outpath is None:
+                outpath = f"marker_heatmap_{combination_name}.svg"
+            plt.savefig(outpath, dpi=1200, facecolor='white', edgecolor='white', bbox_inches='tight')
+
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
 
     @staticmethod
     def categorize_markers_by_pathway(
@@ -1492,31 +1831,25 @@ class TCNAnalysis:
         significance_threshold: float = 0.05, 
         combined_pvalue_threshold: float = 0.05
     ) -> Dict[Tuple[int, ...], Dict[str, Dict[Tuple[str, str, int, int, str], List[Tuple[str, str, float]]]]]:
-        """
-        Assigns significant markers to ligand–receptor interactions per pathway.
-
-        Args:
-            marker_results: As in construct_signature.
-            pathway_data: DataFrame with columns ['Pathway','Ligand','Receptor'].
-            marker_names: List of marker names.
-            top_n_markers: Limit per marker, None for all.
-            significance_threshold: p-value cutoff for marker inclusion.
-            combined_pvalue_threshold: Fisher-combined p-value cutoff.
-
-        Returns:
-            categorized_markers: combination -> group ('Responders'/'Non-Responders') ->
-                (ligand_ct,ligand_hop,receptor_ct,receptor_hop,pathway) -> [(ligand,receptor,combined_p)].
-        """
+        
         marker_results_copy = copy.deepcopy(marker_results)
         categorized_markers = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
 
         for combination, (_, marker_p_values) in marker_results_copy.items():
             significant_markers = defaultdict(list)
 
-            for (hop, marker_idx, cell_type), (direction, p_val) in marker_p_values.items():
-                if p_val < significance_threshold:
+            for (hop, marker_idx, cell_type), entry in marker_p_values.items():
+                if isinstance(entry, dict):
+                    p_adj = float(entry.get("p_adj", entry.get("p_value", float("nan"))))
+                    if not np.isfinite(p_adj) or p_adj >= significance_threshold:
+                        continue
                     marker_name = marker_names[marker_idx]
-                    significant_markers[marker_name].append((hop, cell_type, direction, p_val))
+                    significant_markers[marker_name].append((hop, cell_type, float(entry.get("direction", 0.0)), float(entry.get("p_value", float("nan"))), p_adj))
+                else:
+                    direction, p_val = entry
+                    if p_val < significance_threshold:
+                        marker_name = marker_names[marker_idx]
+                        significant_markers[marker_name].append((hop, cell_type, direction, p_val, p_val))
 
             for pathway in pathway_data['Pathway'].unique():
                 pathway_markers = pathway_data[pathway_data['Pathway'] == pathway]
@@ -1528,34 +1861,31 @@ class TCNAnalysis:
                     ligand_info = significant_markers.get(ligand, [])
                     receptor_info = significant_markers.get(receptor, [])
 
-                    for ligand_hop, ligand_cell_type, ligand_direction, ligand_p_val in ligand_info:
-                        for receptor_hop, receptor_cell_type, receptor_direction, receptor_p_val in receptor_info:
-                            if ligand_direction == receptor_direction:
-                                combined_p_val = combine_pvalues([ligand_p_val, receptor_p_val], method='fisher')[1]
+                    # Collect candidate ligand-receptor links, then apply BY within this combination
+                    candidate_records: List[Tuple[str, Tuple[str, int, str, int, str], str, str, float]] = []
+                    for ligand_hop, ligand_cell_type, ligand_direction, ligand_p_val_raw, ligand_p_adj in ligand_info:
+                        for receptor_hop, receptor_cell_type, receptor_direction, receptor_p_val_raw, receptor_p_adj in receptor_info:
+                            if ligand_direction != receptor_direction:
+                                continue
+                            combined_p_val = float(combine_pvalues([ligand_p_val_raw, receptor_p_val_raw], method='fisher')[1])
+                            group = 'Responders' if ligand_direction == 1 else 'Non-Responders'
+                            edge_key = (ligand_cell_type, ligand_hop, receptor_cell_type, receptor_hop, pathway)
+                            candidate_records.append((group, edge_key, ligand, receptor, combined_p_val))
 
-                                if combined_p_val < combined_pvalue_threshold:
-                                    group = 'Responders' if ligand_direction == 1 else 'Non-Responders'
-                                    
-                                    # Check for uniqueness in pathway recording
-                                    if not categorized_markers[combination][group][(ligand_cell_type, ligand_hop, receptor_cell_type, receptor_hop, pathway)]:
-                                        categorized_markers[combination][group][(ligand_cell_type, ligand_hop, receptor_cell_type, receptor_hop, pathway)].append((ligand, receptor, combined_p_val))
+                    if candidate_records:
+                        pvals = [r[4] for r in candidate_records]
+                        qvals = TCNAnalysis.adjust_pvalues(pvals)
+                        for (group, edge_key, ligand, receptor, p_raw), q in zip(candidate_records, qvals):
+                            # Keep BY-adjusted p-values for consistency in downstream reporting
+                            if q < combined_pvalue_threshold:
+                                if not categorized_markers[combination][group][edge_key]:
+                                    categorized_markers[combination][group][edge_key].append((ligand, receptor, float(q)))
 
         return categorized_markers
 
     @staticmethod
     def get_distinct_color(existing_colors):
-        """
-        Selects a new color from matplotlib tab20 not in existing_colors.
-
-        Args:
-            existing_colors: Set of RGBA tuples already used.
-
-        Returns:
-            A new RGBA tuple.
-
-        Raises:
-            ValueError: if all tab20 colors are exhausted.
-        """
+        """Get a distinct color from a colormap, avoiding existing colors."""
         cmap = plt.get_cmap('tab20')  # Or use another colormap if needed
         max_colors = cmap.N  # Number of distinct colors in the colormap
 
@@ -1569,19 +1899,6 @@ class TCNAnalysis:
 
     @staticmethod
     def plot_network(pathways, unique_types, combination_name, type_colors=None, ax=None):
-        """
-        Draws a multi‐graph of cell‐type interactions on concentric hop circles.
-
-        Args:
-            pathways: mapping from pathway key -> marker list.
-            unique_types: list of (ligand,receptor) pairs.
-            combination_name: used for title.
-            type_colors: existing ligand–receptor color map.
-            ax: matplotlib Axes; if None, uses current.
-
-        Returns:
-            Updated type_colors mapping.
-        """
         RADIUS = 3
         cell_type_styles = {
             "B.cell": {'shape': 's', 'color': 'red'},
@@ -1672,20 +1989,6 @@ class TCNAnalysis:
         
     @staticmethod
     def prepare_and_plot_network(categorized_markers, combination, combination_name="", group="Responders", csv_path=None, typed_colors=None):
-        """
-        Produces side‐by‐side network plots for responders vs. non‐responders.
-
-        Args:
-            categorized_markers: as from categorize_markers_by_pathway.
-            combination: specific combination key.
-            combination_name: plot title prefix.
-            group: 'Responders' or 'Non-Responders'.
-            csv_path: path to append pathway CSV.
-            typed_colors: initial color map.
-
-        Returns:
-            None — shows and optionally saves legend and plots.
-        """
         # Filter pathways based on group
         pathways_res = categorized_markers[combination].get("Responders", {})
         pathways_nres = categorized_markers[combination].get("Non-Responders", {})
@@ -1752,17 +2055,6 @@ class TCNAnalysis:
     def plot_global_cell_type_significance(marker_results: Dict, 
                                         significance_threshold: float = 0.05, 
                                         display_threshold: float = 0.5):
-        """
-        Aggregates across combinations and displays a heatmap of cell-type significance.
-
-        Args:
-            marker_results: mapping from combination to (significance & marker_pvalues).
-            significance_threshold: p-level to include.
-            display_threshold: p-level for display cutoff.
-
-        Returns:
-            None — shows a combined heatmap.
-        """
         # Collect overall cell type significance across combinations
         marker_results_copy = copy.deepcopy(marker_results)
         cell_type_significance = defaultdict(lambda: defaultdict(list))
@@ -1770,12 +2062,19 @@ class TCNAnalysis:
         
         for _, (cell_type_hop_significance, _) in tqdm(marker_results_copy.items()):
             for hop, cell_types in cell_type_hop_significance.items():
-                for cell_type, (direction, log_p_value) in cell_types.items():
-                    if not np.isnan(log_p_value):
-                        # Convert back from -log10(p-value) to p-value
-                        original_p_value = 10 ** (-log_p_value)
-                        cell_type_significance[cell_type][hop].append(original_p_value)
-                        cell_type_directions[cell_type][hop].append(direction)
+                for cell_type, entry in cell_types.items():
+                    if isinstance(entry, dict):
+                        direction = float(entry.get("direction", 0.0))
+                        p_to_use = float(entry.get("p_adj", entry.get("p_value", float("nan"))))
+                        if np.isfinite(p_to_use):
+                            cell_type_significance[cell_type][hop].append(p_to_use)
+                            cell_type_directions[cell_type][hop].append(direction)
+                    else:
+                        direction, log_p_value = entry
+                        if not np.isnan(log_p_value):
+                            original_p_value = 10 ** (-log_p_value)
+                            cell_type_significance[cell_type][hop].append(original_p_value)
+                            cell_type_directions[cell_type][hop].append(direction)
 
         # Aggregate p-values using combine_pvalues_with_directions
         cell_types = sorted(cell_type_significance.keys())
@@ -1808,7 +2107,7 @@ class TCNAnalysis:
 
         # Display the heatmap with a colorbar
         cax = ax.matshow(heatmap_data, cmap=cmap, vmin=-3, vmax=3)
-        fig.colorbar(cax, ax=ax, label='Direction * -log10(p-value)')
+        fig.colorbar(cax, ax=ax, label='Direction * -log10(p) (range: [-3, 3])')
 
         # Set tick labels for hops and cell types
         ax.set_xticks(range(len(hops)))
@@ -1845,26 +2144,26 @@ class TCNAnalysis:
         debug=False,         # Debug flag
     ):
         """
-        Combines p-values using the specified method (currently Stouffer) with directional signs.
+        Combine p-values with their corresponding directions using Stouffer's method.
 
-        Args:
-            p_values: List of p-values to combine. Must match length of `directions`.
-            directions: List of +1/-1 indicating effect direction per p-value.
-            method: Combination method; only 'stouffer' supported.
-            weights: Optional weights for each p-value; defaults to equal weights.
-            alternative: 'two-sided', 'greater', or 'less'.
-            clamp_extremes: If True, clamp p-values to [epsilon_min, epsilon_max].
-            epsilon_min: Minimum clamp bound (default 1e-15).
-            epsilon_max: Maximum clamp bound; if None, set to 1 - epsilon_min.
-            debug: If True, prints debugging info during calculation.
+        Parameters:
+        - p_values (list or array-like): List of p-values to combine.
+        - directions (list or array-like): List of directions corresponding to each p-value.
+                                        Use +1 for positive direction, -1 for negative direction.
+        - method (str): Method to combine p-values. Currently supports 'stouffer'.
+        - weights (list or array-like, optional): Weights for each p-value. Must be same length as p_values.
+        - alternative (str): Defines the alternative hypothesis. 
+                            Options are 'two-sided', 'greater', 'less'.
+        - clamp_extremes (bool): If True, clamps p-values to [epsilon_min, 1 - epsilon_min].
+        - epsilon_min (float): Small number used for clamping p-values away from 0.
+        - epsilon_max (float): Small number used for clamping p-values away from 1.
+                                Defaults to 1 - epsilon_min.
+        - debug (bool): If True, prints detailed debug information.
+        - z_cap (float): Maximum absolute value for Z-scores to prevent overflow.
 
         Returns:
-            combined_z: float — combined Z-score.
-            combined_p: float — two-tailed p-value corresponding to combined_z.
-
-        Raises:
-            ValueError: for invalid inputs (length mismatch, invalid p/d, non-finite values).
-            NotImplementedError: if unsupported method is requested.
+        - combined_z (float): The combined Z-score.
+        - combined_p (float): The combined p-value.
         """
 
         # Set epsilon_max if not provided
@@ -2011,19 +2310,6 @@ class TCNAnalysis:
 
     @staticmethod
     def plot_global_pathway_network(categorized_markers, typed_colors=None, cell_types_to_plot=None, restrict_mal_to_center=False, plot_unique_pathways_only=False):
-        """
-        Plots side-by-side global ligand–receptor networks for responders vs. non-responders.
-
-        Args:
-            categorized_markers: Output of `categorize_markers_by_pathway`.
-            typed_colors: Optional existing color map for ligand/receptor pairs.
-            cell_types_to_plot: If provided, restrict nodes to these cell types.
-            restrict_mal_to_center: If True, only include 'Mal' at hop 0.
-            plot_unique_pathways_only: If True, exclude pathways common to both groups.
-
-        Returns:
-            None — displays a Matplotlib figure with two network subplots.
-        """
         all_pathways_responders = {}
         all_pathways_non_responders = {}
         unique_types_responders = set()
@@ -2149,16 +2435,15 @@ class TCNAnalysis:
         marker_results_copy: Dict[str, Tuple[bool, Dict[Tuple[int, int, str], Tuple[int, float]]]]
     ) -> Dict[str, Dict[str, List[float]]]:
         """
-        Aggregates combined marker z-scores and p-values with detailed metadata.
+        Process marker results to combine p-values and compute combined z-scores.
 
-        Args:
-            marker_names: List of all marker names.
-            significance_threshold: Threshold for p-values to include.
-            marker_results_copy: Deep copy of marker results mapping.
+        Parameters:
+        - marker_names (List[str]): List of marker names.
+        - significance_threshold (float): Threshold for significance.
+        - marker_results_copy (Dict): Copy of marker results.
 
         Returns:
-            combined_marker_results: Dict mapping marker name ->
-                {'z': combined_z, 'p': combined_p, 'z_scores': [...], 'details': [...]}
+        - combined_marker_results (Dict): Combined z-scores and p-values for markers.
         """
         marker_significance = defaultdict(lambda: {'p_values': [], 'directions': [], 'details': []})
         combined_marker_results = defaultdict(dict)
@@ -2169,7 +2454,12 @@ class TCNAnalysis:
         combination_number = 0
         for combination, (_, marker_p_values) in marker_results_copy.items():
             combination_number += 1
-            for (hop, marker_idx, cell_type), (direction, p_value) in marker_p_values.items():
+            for (hop, marker_idx, cell_type), entry in marker_p_values.items():
+                if isinstance(entry, dict):
+                    direction = entry.get("direction", None)
+                    p_value = entry.get("p_value", None)  # use raw p-values for combining across combinations
+                else:
+                    direction, p_value = entry
                 # Validate marker_idx
                 if marker_idx >= len(marker_names):
                     print(f"Warning: marker_idx {marker_idx} out of range for marker_names.")
@@ -2269,17 +2559,18 @@ class TCNAnalysis:
         significance_threshold: float = 0.05, 
     ):
         """
-        Plots horizontal bar charts of top N markers by combined z-score for responders/non-responders.
+        Plot top markers based on combined z-scores using horizontal bar plots,
+        separated by Responders and Non-Responders in a single figure.
 
-        Args:
-            marker_results: Mapping from combination to (flag, marker_p_values).
-            marker_names: List of marker names.
-            top_n_responders: Number of top responder markers to plot.
-            top_n_nonresponders: Number of top non-responder markers.
-            significance_threshold: p-value cutoff for inclusion.
-
-        Returns:
-            None — writes 'top_markers_significance_with_direction_bar_plot.svg'.
+        Parameters:
+        - marker_results (Dict[str, Tuple[bool, Dict[Tuple[int, int, str], Tuple[int, float]]]]): 
+            Marker results containing significance and details.
+        - marker_names (List[str]): List of marker names to consider.
+        - marker_expr_results (Dict, optional): Deprecated, kept for compatibility.
+        - top_n_responders (int): Number of top Responders to plot.
+        - top_n_nonresponders (int): Number of top Non-Responders to plot.
+        - significance_threshold (float): Threshold for significance.
+        - sort_by_difference (bool): If True, sort markers by difference in z-scores.
         """
         
         # Deep copy to prevent modifications to original data
@@ -2400,11 +2691,19 @@ class TCNAnalysis:
             ax_non_responder.set_xticks([])
             ax_non_responder.set_yticks([])
         
+        # Add a super title
+        # fig.suptitle('Top Marker Significance with Direction', fontsize=16)
+        
+        # Optionally, add a legend
+        # responder_proxy = Line2D([0], [0], color='skyblue', lw=10, label='Responders')
+        # non_responder_proxy = Line2D([0], [0], color='lightcoral', lw=10, label='Non-Responders')
+        # fig.legend(handles=[responder_proxy, non_responder_proxy], loc='upper right', fontsize=12)
+        
         # # Save the figure
-        plt.savefig("top_markers_significance_with_direction_bar_plot.svg", dpi=1200, 
-                    facecolor='white', edgecolor='white', bbox_inches='tight')
-        plt.close(fig)
-        # plt.show()
+        # plt.savefig("top_markers_significance_with_direction_bar_plot.svg", dpi=1200, 
+        #             facecolor='white', edgecolor='white', bbox_inches='tight')
+        # plt.close(fig)
+        plt.show()
         
     @staticmethod
     def plot_top_marker_significance_with_direction(
@@ -2419,21 +2718,9 @@ class TCNAnalysis:
         use_expr: bool = False  # Deprecated, kept for compatibility
     ):
         """
-        Creates side-by-side violin-and-scatter plots of top markers for responders vs. non-responders.
+        Plot top markers based on combined z-scores.
 
-        Args:
-            marker_results: Mapping as above.
-            marker_names: List of names indexed by marker index.
-            marker_expr_results: Deprecated.
-            top_n_responders: Count for responders.
-            top_n_nonresponders: Count for non-responders.
-            significance_threshold: p-value cutoff.
-            include_scatter: If True, overlay individual points.
-            sort_by_difference: If True, sort by difference in z-scores.
-            use_expr: Deprecated; if True uses expression instead of -log10(p).
-
-        Returns:
-            None — writes 'top_markers_combined_violin_enhanced_matplotlib.svg'.
+        [Existing docstring content]
         """
         
         # Deep copy to prevent modifications to original data
@@ -2670,10 +2957,13 @@ class TCNAnalysis:
             axes[1].set_title('Non Responders', fontsize=16)
             axes[1].set_xticks([])
         
-        plt.savefig("top_markers_combined_violin_enhanced_matplotlib.svg", dpi=1200, facecolor='white', edgecolor='white', bbox_inches='tight')
-        plt.close()  
+        # fig.suptitle('Top Marker Significance with Direction', fontsize=32)
+        # plt.tight_layout(rect=[0, 0.03, 1, 0.95])  # Removed to use constrained_layout
+        # plt.savefig("top_markers_combined_violin_enhanced_matplotlib.svg", dpi=1200, facecolor='white', edgecolor='white', bbox_inches='tight')
+        # plt.close()  
+        plt.show()
 
-
+  
     @staticmethod
     def get_all_marker_expressions_by_cell_type_and_label(
         tcns_dict: Dict[Tuple[int, ...], List['TCN']],
@@ -2683,22 +2973,6 @@ class TCNAnalysis:
         num_markers: int = 960,
         idws_thresh: float = 0.5
     ) -> Dict[str, Dict[str, Dict[str, List[float]]]]:
-        """
-        Gathers per-cell expression lists for both original labels and IDWS classes per cell-type.
-
-        Args:
-            tcns_dict: cluster mapping.
-            cell_profile_mapping: per-(run,fov) cell->profile.
-            marker_names: list of marker names.
-            idws_scores: per-cell IDWS scores.
-            num_markers: expected marker count per profile.
-            idws_thresh: threshold for defining responder/non-responder.
-
-        Returns:
-            - all_marker_expressions_orig: cell_type -> (run,fov) -> marker->values
-            - all_marker_expressions_idws: same for IDWS-defined groups
-            - key_to_label_dict: map (run,fov)-> 'Responders'/'Non Responders'
-        """
         
         all_marker_expressions_orig = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
         all_marker_experssion_idws = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
@@ -2746,17 +3020,13 @@ class TCNAnalysis:
 
     def calculate_individual_z_scores(marker_results, cell_type, marker_names, epsilon_min = 1e-15):
         """
-        Computes per-marker, per-hop individual z-scores across combinations for one cell type.
-
-        Args:
-            marker_results: mapping from combination to significance data.
-            cell_type: cell-type to filter.
-            marker_names: list of marker names.
-            epsilon_min: minimum p-value for clamping.
+        Calculates individual z-scores for each marker across different hops and combinations.
 
         Returns:
-            - marker_z_scores: marker_name -> hop -> list of z-scores
-            - marker_details: marker_name -> hop -> list of (combination_label, z_score)
+        - marker_z_scores (dict): Dictionary with marker names as keys and another dict as values.
+                                    The inner dict has hops as keys and list of z-scores as values.
+        - marker_details (dict): Dictionary with marker names as keys and another dict as values.
+                                    The inner dict has hops as keys and list of (combination_number, z_score) tuples.
         """
         marker_z_scores = defaultdict(lambda: defaultdict(list))
         marker_details = defaultdict(lambda: defaultdict(list))
@@ -2764,7 +3034,12 @@ class TCNAnalysis:
         epsilon_max = 1 - epsilon_min
         for combination, (cell_type_hop_significance, marker_p_values) in marker_results.items():
             combination_counter += 1
-            for (hop, marker_idx, ct), (direction, p_value) in marker_p_values.items():
+            for (hop, marker_idx, ct), entry in marker_p_values.items():
+                if isinstance(entry, dict):
+                    direction = float(entry.get("direction", 0.0))
+                    p_value = float(entry.get("p_value", float("nan")))  # raw p-values for z-score
+                else:
+                    direction, p_value = entry
                 if ct != cell_type:
                     continue  # Skip other cell types
 
@@ -2860,18 +3135,15 @@ class TCNAnalysis:
     @staticmethod
     def combine_z_scores(z_scores: List[float], method: str = 'stouffer', weights: List[float] = None) -> float:
         """
-        Combines a list of z-scores into one via Stouffer's method.
+        Combine z-scores using the specified method.
 
-        Args:
-            z_scores: list of z-scores.
-            method: only 'stouffer' supported.
-            weights: optional weights; defaults to equal.
+        Parameters:
+        - z_scores (List[float]): List of z-scores to combine.
+        - method (str): Method to combine z-scores. Currently supports 'stouffer'.
+        - weights (List[float], optional): Weights for each z-score. Must be the same length as z_scores.
 
         Returns:
-            combined_z: float result.
-
-        Raises:
-            ValueError: for non-finite inputs or weight mismatches.
+        - combined_z (float): The combined z-score.
         """
         if method.lower() == 'stouffer':
             if weights is None:
@@ -2912,16 +3184,21 @@ class TCNAnalysis:
         Plots the top N markers for a given cell type using violin plots of z-scores with overlaid scatter plots.
         Markers are separated by hop, and top markers per hop are selected.
 
-        Args:
-            marker_results: mapping from combination to marker data.
-            marker_names: list of marker names.
-            cell_type_to_plot: which cell type to restrict.
-            top_n: markers per hop.
-            significance_threshold: p-value cutoff.
-            sort_by_difference: unused.
-            
+        Parameters:
+        - marker_results (dict): Results containing p-values and directions for markers.
+                                 Format: results[combination] = (cell_type_hop_significance, marker_p_values)
+                                 where marker_p_values[(hop, marker_idx, cell_type)] = (direction, p_value).
+        - marker_names (list): List of marker names indexed by marker indices.
+        - cell_type_to_plot (str): The specific cell type to plot.
+        - top_n (int): Number of top markers to plot per hop for responders and non-responders.
+        - significance_threshold (float): Threshold to consider a marker significant.
+                                          (Note: As per instruction, all z-scores are included)
+        - sort_by_difference (bool): Whether to sort markers by difference.
+                                       Currently sorts by combined z-score.
+
         Returns:
-            (fig_responder, fig_non_responder): Matplotlib figures.
+        - fig_responder (matplotlib.figure.Figure): Figure for responders.
+        - fig_non_responder (matplotlib.figure.Figure): Figure for non-responders.
         """
 
         @staticmethod
@@ -3020,6 +3297,9 @@ class TCNAnalysis:
             for i, marker in enumerate(valid_marker_list):
                 combined_z = combined_z_scores.get(marker, 0)
                 ax2.hlines(combined_z, i + 0.75, i + 1.25, colors=combined_color, linestyles='-', linewidth=2)
+
+
+
 
             # Set labels and title
             ax.set_xticks(range(1, len(valid_marker_list) + 1))
@@ -3136,7 +3416,8 @@ class TCNAnalysis:
                                         marker_names: List[str],
                                         cell_type_to_plot: str,
                                         top_n: int = 10,
-                                        fig_width: int = 3):
+                                        fig_width: int = 3,
+                                        annotate_effect_sizes: bool = False):
         """
         Plots the top N markers for a given cell type using horizontal bar plots of 
         sorted combined z-scores, separated by hop for responders and non-responders.
@@ -3157,6 +3438,42 @@ class TCNAnalysis:
         combined_z_non_responder) = TCNAnalysis.sort_markers(
             marker_z_scores, top_n, cell_type_to_plot
         )
+
+        # Keep the main barplot readable: effect sizes are better shown in a separate figure/table.
+        # You can enable very compact annotation via `annotate_effect_sizes=True`, but default is off.
+        delta_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+        ci_low_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+        ci_high_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+        if annotate_effect_sizes:
+            for _, (_, marker_p_values) in marker_results.items():
+                for (hop, marker_idx, ct), entry in marker_p_values.items():
+                    if ct != cell_type_to_plot:
+                        continue
+                    if not isinstance(entry, dict):
+                        continue
+                    if marker_idx >= len(marker_names):
+                        continue
+                    marker = marker_names[int(marker_idx)]
+                    delta = float(entry.get("delta", float("nan")))
+                    lo = float(entry.get("delta_ci_low", float("nan")))
+                    hi = float(entry.get("delta_ci_high", float("nan")))
+                    if np.isfinite(delta):
+                        delta_lists[(int(hop), marker)].append(delta)
+                    if np.isfinite(lo):
+                        ci_low_lists[(int(hop), marker)].append(lo)
+                    if np.isfinite(hi):
+                        ci_high_lists[(int(hop), marker)].append(hi)
+
+            def _delta_summary(hop: int, marker: str) -> Tuple[float, float, float]:
+                d = delta_lists.get((hop, marker), [])
+                lo = ci_low_lists.get((hop, marker), [])
+                hi = ci_high_lists.get((hop, marker), [])
+                if not d:
+                    return float("nan"), float("nan"), float("nan")
+                d_med = float(np.median(d))
+                lo_med = float(np.median(lo)) if lo else float("nan")
+                hi_med = float(np.median(hi)) if hi else float("nan")
+                return d_med, lo_med, hi_med
 
         # Step 3: Determine relevant hops
         if cell_type_to_plot == "Mal":
@@ -3202,12 +3519,12 @@ class TCNAnalysis:
                 ax_responder.invert_yaxis()  # Highest value at top
                 ax_responder.grid(True, axis='x', linestyle='--', alpha=0.7)
 
-                # Show numerical values next to each bar
-                for bar, val in zip(bars, z_sorted):
+                # Show numerical values next to each bar (keep it minimal)
+                for bar, marker_name, val in zip(bars, markers_sorted, z_sorted):
                     width = bar.get_width()
                     x_offset = -5
                     ha = 'right'
-                    ax_responder.annotate(f"{val:.2f}",
+                    ax_responder.annotate(f"z={val:.2f}",
                                         xy=(width, bar.get_y() + bar.get_height() / 2),
                                         xytext=(x_offset, 0),
                                         textcoords="offset points",
@@ -3240,11 +3557,11 @@ class TCNAnalysis:
                 ax_non_responder.grid(True, axis='x', linestyle='--', alpha=0.7)
 
                 # Annotate each bar with its value
-                for bar, val in zip(bars, z_sorted):
+                for bar, marker_name, val in zip(bars, markers_sorted, z_sorted):
                     width = bar.get_width()
                     x_offset = -5
                     ha = 'right'
-                    ax_non_responder.annotate(f"{val:.2f}",
+                    ax_non_responder.annotate(f"z={val:.2f}",
                                             xy=(width, bar.get_y() + bar.get_height() / 2),
                                             xytext=(x_offset, 0),
                                             textcoords="offset points",
@@ -3254,19 +3571,543 @@ class TCNAnalysis:
 
         return fig
 
+    @staticmethod
+    def plot_top_marker_effect_size_forest(
+        marker_results: Dict,
+        marker_names: List[str],
+        cell_type_to_plot: str,
+        top_n: int = 10,
+        fig_width: float = 10.0,
+        row_height: float = 2.2,
+        show: bool = False,
+        save: bool = True,
+        outpath: str | None = None,
+        q_threshold: float = 0.05,
+        sort_by: str = "q_then_abs_delta",  # "q_then_abs_delta" | "abs_delta" | "signed_delta" | "top_z_order"
+    ):
+        """
+        Option A: Forest plot for MWU effect sizes.
+
+        Shows Cliff's δ with 95% CI for the same "top markers" (by combined z-score)
+        used in `plot_top_marker_sign_cell_type_bar`, split by hop and by group
+        (Responders vs Non-Responders).
+        """
+        marker_z_scores, _ = TCNAnalysis.calculate_individual_z_scores(marker_results, cell_type_to_plot, marker_names)
+        if not marker_z_scores:
+            print(f"No markers found for cell type {cell_type_to_plot}.")
+            return None
+
+        (top_markers_responder, top_markers_non_responder, _, _) = TCNAnalysis.sort_markers(
+            marker_z_scores, top_n, cell_type_to_plot
+        )
+
+        if cell_type_to_plot == "Mal":
+            relevant_hops = [0]
+        else:
+            relevant_hops = [3, 2, 1]
+
+        # Collect per-(hop, marker) distributions across combinations
+        delta_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+        lo_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+        hi_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+        q_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+
+        for _, (_, marker_p_values) in marker_results.items():
+            for (hop, marker_idx, ct), entry in marker_p_values.items():
+                if ct != cell_type_to_plot:
+                    continue
+                if marker_idx >= len(marker_names):
+                    continue
+                if int(hop) not in relevant_hops:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                marker = marker_names[int(marker_idx)]
+
+                delta = float(entry.get("delta", float("nan")))
+                lo = float(entry.get("delta_ci_low", float("nan")))
+                hi = float(entry.get("delta_ci_high", float("nan")))
+                q = float(entry.get("p_adj", float("nan")))
+
+                if np.isfinite(delta):
+                    delta_lists[(int(hop), marker)].append(delta)
+                if np.isfinite(lo):
+                    lo_lists[(int(hop), marker)].append(lo)
+                if np.isfinite(hi):
+                    hi_lists[(int(hop), marker)].append(hi)
+                if np.isfinite(q):
+                    q_lists[(int(hop), marker)].append(q)
+
+        def _summary(hop: int, marker: str) -> Tuple[float, float, float, float]:
+            d = delta_lists.get((hop, marker), [])
+            lo = lo_lists.get((hop, marker), [])
+            hi = hi_lists.get((hop, marker), [])
+            q = q_lists.get((hop, marker), [])
+            if not d:
+                return float("nan"), float("nan"), float("nan"), float("nan")
+            d_med = float(np.median(d))
+            lo_med = float(np.median(lo)) if lo else float("nan")
+            hi_med = float(np.median(hi)) if hi else float("nan")
+            q_med = float(np.median(q)) if q else float("nan")
+            return d_med, lo_med, hi_med, q_med
+
+        def _sort_key(hop: int, marker: str, group: str):
+            d, _, _, q = _summary(hop, marker)
+            abs_d = abs(d) if np.isfinite(d) else float("nan")
+            qv = q
+            if sort_by == "q_then_abs_delta":
+                # NaNs go last; then smallest q first; then largest |delta| first
+                return (
+                    (not np.isfinite(qv)),
+                    qv if np.isfinite(qv) else float("inf"),
+                    -(abs_d if np.isfinite(abs_d) else -float("inf")),
+                )
+            if sort_by == "abs_delta":
+                # Largest |delta| first; NaNs last
+                return (not np.isfinite(abs_d), -(abs_d if np.isfinite(abs_d) else -float("inf")))
+            if sort_by == "signed_delta":
+                # Responders: most positive first; Non-Responders: most negative first
+                if group == "Responders":
+                    return (not np.isfinite(d), -(d if np.isfinite(d) else -float("inf")))
+                return (not np.isfinite(d), (d if np.isfinite(d) else float("inf")))
+            # "top_z_order": keep incoming order (stable)
+            return (0,)
+
+        fig, axes = plt.subplots(
+            nrows=len(relevant_hops),
+            ncols=2,
+            figsize=(fig_width, row_height * len(relevant_hops)),
+            sharex=True,
+            constrained_layout=True,
+        )
+        if len(relevant_hops) == 1:
+            axes = np.array([axes])
+
+        for r, hop in enumerate(relevant_hops):
+            for c, (group, marker_list, color) in enumerate(
+                [
+                    ("Responders", top_markers_responder.get(hop, []), "lightcoral"),
+                    ("Non-Responders", top_markers_non_responder.get(hop, []), "skyblue"),
+                ]
+            ):
+                ax = axes[r][c]
+                ax.axvline(0.0, color="black", lw=1, alpha=0.5)
+                ax.set_xlim(-1.0, 1.0)
+                ax.set_title(f"Hop {hop} – {group}", fontsize=12)
+                ax.set_xlabel("Cliff's δ (MWU effect size)")
+
+                if not marker_list:
+                    ax.text(0.5, 0.5, "No markers", ha="center", va="center", transform=ax.transAxes)
+                    ax.set_yticks([])
+                    continue
+
+                # Sort markers for forest plot (default: q(BY) asc, then |delta| desc)
+                if sort_by != "top_z_order":
+                    marker_list = sorted(marker_list, key=lambda m: _sort_key(int(hop), m, group))
+
+                y = np.arange(len(marker_list))
+                ax.set_yticks(y)
+                ax.set_yticklabels(marker_list, fontsize=10)
+                ax.invert_yaxis()
+
+                for yi, m in enumerate(marker_list):
+                    d, lo, hi, q = _summary(int(hop), m)
+                    if not np.isfinite(d):
+                        continue
+                    # CI width (optional if missing)
+                    if np.isfinite(lo) and np.isfinite(hi):
+                        left = max(-1.0, min(d, lo))
+                        right = min(1.0, max(d, hi))
+                        xerr = np.array([[d - left], [right - d]])
+                    else:
+                        xerr = None
+
+                    # Highlight significant markers by edge color
+                    edge = "black" if (np.isfinite(q) and q < q_threshold) else "none"
+
+                    ax.errorbar(
+                        d,
+                        yi,
+                        xerr=xerr,
+                        fmt="o",
+                        color=color,
+                        ecolor=color,
+                        elinewidth=2,
+                        capsize=3,
+                        markersize=7,
+                        markeredgecolor=edge,
+                        markeredgewidth=1.0 if edge != "none" else 0.0,
+                    )
+
+                    # Optional small q label at the right margin (kept minimal)
+                    if np.isfinite(q):
+                        ax.text(
+                            1.02,
+                            yi,
+                            f"q={q:.2g}",
+                            transform=ax.get_yaxis_transform(),
+                            va="center",
+                            fontsize=8,
+                            color="black",
+                        )
+
+                ax.grid(True, axis="x", linestyle="--", alpha=0.4)
+
+        fig.suptitle(f"{cell_type_to_plot}: MWU effect sizes for top markers (forest plot)", fontsize=14)
+
+        if save:
+            if outpath is None:
+                outpath = f"top_markers_effect_size_forest_{cell_type_to_plot}.svg"
+            plt.savefig(outpath, dpi=1200, facecolor="white", edgecolor="white", bbox_inches="tight")
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
+        return fig
+
+    @staticmethod
+    def export_marker_signature_table(
+        signature: Dict[Tuple[int, str], List[Tuple[str, Tuple]]],
+        combination_name: str,
+        outpath_tex: str | None = None,
+        outpath_csv: str | None = None,
+        caption: str | None = None,
+        label: str | None = None,
+        include_table_env: bool = True,
+        latex_fontsize: str = "\\scriptsize",
+    ) -> pd.DataFrame:
+        """
+        Export a marker signature as a LaTeX-ready table (and optionally CSV).
+
+        The exported table is convenient for manuscript insertion and includes
+        p-values, BY-adjusted p-values (when available), and MWU effect sizes (Cliff's δ + CI).
+        """
+        if outpath_tex is None:
+            outpath_tex = f"marker_signature_{combination_name}.tex"
+        if outpath_csv is None:
+            outpath_csv = f"marker_signature_{combination_name}.csv"
+
+        rows: List[Dict[str, object]] = []
+        for (hop, cell_type), marker_list in signature.items():
+            for marker, vals in marker_list:
+                # New format: (direction, p_value, p_adj, delta, delta_ci_low, delta_ci_high, mean_expr)
+                # Old format: (direction, p_value, expr)
+                direction = vals[0] if len(vals) >= 1 else float("nan")
+                p_value = vals[1] if len(vals) >= 2 else float("nan")
+                if len(vals) >= 7:
+                    p_adj = vals[2]
+                    delta = vals[3]
+                    delta_ci_low = vals[4]
+                    delta_ci_high = vals[5]
+                    mean_expr = vals[6]
+                else:
+                    p_adj = float("nan")
+                    delta = float("nan")
+                    delta_ci_low = float("nan")
+                    delta_ci_high = float("nan")
+                    mean_expr = vals[2] if len(vals) >= 3 else float("nan")
+
+                rows.append(
+                    {
+                        "Combination": combination_name,
+                        "Hop": int(hop),
+                        "Cell_Type": str(cell_type),
+                        "Marker": str(marker),
+                        "Direction": "Responders" if float(direction) == 1.0 else "Non-Responders",
+                        "P_Value": float(p_value) if p_value is not None else float("nan"),
+                        "P_Adj_BY": float(p_adj) if p_adj is not None else float("nan"),
+                        "Cliffs_Delta": float(delta) if delta is not None else float("nan"),
+                        "Delta_CI_Low": float(delta_ci_low) if delta_ci_low is not None else float("nan"),
+                        "Delta_CI_High": float(delta_ci_high) if delta_ci_high is not None else float("nan"),
+                        "Mean_Expression": float(mean_expr) if mean_expr is not None else float("nan"),
+                    }
+                )
+
+        df = pd.DataFrame(rows)
+        if not df.empty:
+            df.sort_values(["Hop", "Cell_Type", "Direction", "P_Adj_BY", "P_Value"], inplace=True, na_position="last")
+
+        # CSV export (useful for debugging / supplement)
+        try:
+            df.to_csv(outpath_csv, index=False)
+        except Exception:
+            pass
+
+        # LaTeX export
+        if caption is None:
+            caption = f"Marker signature summary for combination {combination_name}."
+        if label is None:
+            safe = str(combination_name).replace(".", "").replace(" ", "_")
+            label = f"tab:marker_signature_{safe}"
+
+        # Keep table compact for manuscript
+        cols = [
+            "Hop",
+            "Cell_Type",
+            "Marker",
+            "Direction",
+            "P_Adj_BY",
+            "P_Value",
+            "Cliffs_Delta",
+            "Delta_CI_Low",
+            "Delta_CI_High",
+            "Mean_Expression",
+        ]
+        df_out = df[cols].copy() if not df.empty else df
+
+        latex = df_out.to_latex(index=False, escape=True)
+        if include_table_env:
+            latex = (
+                "\\begin{table}[htbp]\n"
+                "\\centering\n"
+                f"{latex_fontsize}\n"
+                + latex
+                + f"\\caption{{{caption}}}\n"
+                + f"\\label{{{label}}}\n"
+                "\\end{table}\n"
+            )
+
+        with open(outpath_tex, "w", encoding="utf-8") as f:
+            f.write(latex)
+
+        return df
+
+    @staticmethod
+    def export_top_marker_effect_sizes_table(
+        marker_results: Dict,
+        marker_names: List[str],
+        cell_type_to_plot: str,
+        top_n: int = 10,
+        outpath_tex: str | None = None,
+        outpath_csv: str | None = None,
+        caption: str | None = None,
+        label: str | None = None,
+        include_table_env: bool = True,
+        latex_fontsize: str = "\\scriptsize",
+    ) -> pd.DataFrame:
+        """
+        Export a LaTeX-ready table for the top-marker barplot, containing Cliff's δ + CI
+        (and p/q when available) for the same top markers.
+        """
+        if outpath_tex is None:
+            outpath_tex = f"top_markers_effect_sizes_{cell_type_to_plot}.tex"
+        if outpath_csv is None:
+            outpath_csv = f"top_markers_effect_sizes_{cell_type_to_plot}.csv"
+
+        marker_z_scores, _ = TCNAnalysis.calculate_individual_z_scores(marker_results, cell_type_to_plot, marker_names)
+        if not marker_z_scores:
+            df_empty = pd.DataFrame()
+            df_empty.to_csv(outpath_csv, index=False)
+            with open(outpath_tex, "w", encoding="utf-8") as f:
+                f.write("% No data\n")
+            return df_empty
+
+        (top_markers_responder, top_markers_non_responder, _, _) = TCNAnalysis.sort_markers(
+            marker_z_scores, top_n, cell_type_to_plot
+        )
+        if cell_type_to_plot == "Mal":
+            relevant_hops = [0]
+        else:
+            relevant_hops = [3, 2, 1]
+
+        # Collect per-(hop, marker) entries across combinations
+        rows: List[Dict[str, object]] = []
+        for _, (_, marker_p_values) in marker_results.items():
+            for (hop, marker_idx, ct), entry in marker_p_values.items():
+                if ct != cell_type_to_plot:
+                    continue
+                if marker_idx >= len(marker_names):
+                    continue
+                marker = marker_names[int(marker_idx)]
+                if int(hop) not in relevant_hops:
+                    continue
+                # restrict to markers that appear in top lists
+                in_top = marker in top_markers_responder.get(int(hop), []) or marker in top_markers_non_responder.get(int(hop), [])
+                if not in_top:
+                    continue
+                if isinstance(entry, dict):
+                    p = float(entry.get("p_value", float("nan")))
+                    q = float(entry.get("p_adj", float("nan")))
+                    delta = float(entry.get("delta", float("nan")))
+                    lo = float(entry.get("delta_ci_low", float("nan")))
+                    hi = float(entry.get("delta_ci_high", float("nan")))
+                    direction = float(entry.get("direction", float("nan")))
+                else:
+                    direction, p = entry
+                    q = float("nan")
+                    delta = float("nan")
+                    lo = float("nan")
+                    hi = float("nan")
+
+                rows.append(
+                    {
+                        "Cell_Type": cell_type_to_plot,
+                        "Hop": int(hop),
+                        "Marker": marker,
+                        "Direction": "Responders" if direction == 1.0 else "Non-Responders",
+                        "P_Adj_BY": q,
+                        "P_Value": p,
+                        "Cliffs_Delta": delta,
+                        "Delta_CI_Low": lo,
+                        "Delta_CI_High": hi,
+                    }
+                )
+
+        df = pd.DataFrame(rows)
+        if not df.empty:
+            # median summary across combinations (stable for manuscript)
+            df = (
+                df.groupby(["Cell_Type", "Hop", "Marker", "Direction"], as_index=False)
+                .median(numeric_only=True)
+                .sort_values(["Hop", "Direction", "P_Adj_BY", "P_Value"], na_position="last")
+            )
+
+        try:
+            df.to_csv(outpath_csv, index=False)
+        except Exception:
+            pass
+
+        if caption is None:
+            caption = f"Effect sizes (Cliff's $\\delta$ with CI) for top markers in {cell_type_to_plot}."
+        if label is None:
+            safe = str(cell_type_to_plot).replace(".", "").replace(" ", "_")
+            label = f"tab:top_marker_effect_sizes_{safe}"
+
+        latex = df.to_latex(index=False, escape=True)
+        if include_table_env:
+            latex = (
+                "\\begin{table}[htbp]\n"
+                "\\centering\n"
+                f"{latex_fontsize}\n"
+                + latex
+                + f"\\caption{{{caption}}}\n"
+                + f"\\label{{{label}}}\n"
+                "\\end{table}\n"
+            )
+        with open(outpath_tex, "w", encoding="utf-8") as f:
+            f.write(latex)
+
+        return df
+
+    @staticmethod
+    def plot_top_marker_effect_size_table(
+        marker_results: Dict,
+        marker_names: List[str],
+        cell_type_to_plot: str,
+        top_n: int = 10,
+        fig_width: float = 10.0,
+        fig_height: float = 6.0,
+        show: bool = False,
+        save: bool = True,
+        outpath: str | None = None,
+    ):
+        """
+        Supplementary-style figure: tabular effect sizes (Cliff's delta + CI) for the top markers
+        shown in `plot_top_marker_sign_cell_type_bar`.
+        """
+        marker_z_scores, _ = TCNAnalysis.calculate_individual_z_scores(marker_results, cell_type_to_plot, marker_names)
+        if not marker_z_scores:
+            print(f"No markers found for cell type {cell_type_to_plot}.")
+            return None
+
+        (top_markers_responder, top_markers_non_responder, _, _) = TCNAnalysis.sort_markers(
+            marker_z_scores, top_n, cell_type_to_plot
+        )
+
+        if cell_type_to_plot == "Mal":
+            relevant_hops = [0]
+        else:
+            relevant_hops = [3, 2, 1]
+
+        # Collect delta summaries (median across occurrences)
+        delta_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+        ci_low_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+        ci_high_lists: Dict[Tuple[int, str], List[float]] = defaultdict(list)
+        for _, (_, marker_p_values) in marker_results.items():
+            for (hop, marker_idx, ct), entry in marker_p_values.items():
+                if ct != cell_type_to_plot:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                if marker_idx >= len(marker_names):
+                    continue
+                marker = marker_names[int(marker_idx)]
+                delta = float(entry.get("delta", float("nan")))
+                lo = float(entry.get("delta_ci_low", float("nan")))
+                hi = float(entry.get("delta_ci_high", float("nan")))
+                if np.isfinite(delta):
+                    delta_lists[(int(hop), marker)].append(delta)
+                if np.isfinite(lo):
+                    ci_low_lists[(int(hop), marker)].append(lo)
+                if np.isfinite(hi):
+                    ci_high_lists[(int(hop), marker)].append(hi)
+
+        def _delta_summary(hop: int, marker: str) -> Tuple[float, float, float]:
+            d = delta_lists.get((hop, marker), [])
+            lo = ci_low_lists.get((hop, marker), [])
+            hi = ci_high_lists.get((hop, marker), [])
+            if not d:
+                return float("nan"), float("nan"), float("nan")
+            d_med = float(np.median(d))
+            lo_med = float(np.median(lo)) if lo else float("nan")
+            hi_med = float(np.median(hi)) if hi else float("nan")
+            return d_med, lo_med, hi_med
+
+        rows = []
+        for hop in relevant_hops:
+            for group, markers in [
+                ("Responders", top_markers_responder.get(hop, [])),
+                ("Non-Responders", top_markers_non_responder.get(hop, [])),
+            ]:
+                for m in markers:
+                    d, lo, hi = _delta_summary(int(hop), m)
+                    rows.append(
+                        {
+                            "Group": group,
+                            "Hop": int(hop),
+                            "Marker": m,
+                            "Cliff's δ (median)": d,
+                            "CI low": lo,
+                            "CI high": hi,
+                        }
+                    )
+
+        df = pd.DataFrame(rows)
+
+        fig, ax = plt.subplots(figsize=(fig_width, fig_height))
+        ax.axis("off")
+        if df.empty:
+            ax.text(0.5, 0.5, "No effect sizes available.", ha="center", va="center", fontsize=14)
+        else:
+            # format numbers nicely
+            df_fmt = df.copy()
+            for col in ["Cliff's δ (median)", "CI low", "CI high"]:
+                df_fmt[col] = df_fmt[col].map(lambda x: f"{x:.3g}" if np.isfinite(x) else "")
+            table = ax.table(
+                cellText=df_fmt.values,
+                colLabels=df_fmt.columns,
+                loc="center",
+                cellLoc="center",
+            )
+            table.auto_set_font_size(False)
+            table.set_fontsize(10)
+            table.scale(1.0, 1.3)
+            ax.set_title(f"{cell_type_to_plot}: MWU effect sizes (Cliff's δ) for top markers", fontsize=14, pad=12)
+
+        plt.tight_layout()
+        if save:
+            if outpath is None:
+                outpath = f"top_markers_effect_sizes_{cell_type_to_plot}.svg"
+            plt.savefig(outpath, dpi=1200, facecolor="white", edgecolor="white", bbox_inches="tight")
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
+        return fig
+
 
     @staticmethod
     def get_group_expr_values(marker_names, marker_expr_results_copy):
-        """
-        Gathers full expression lists by cell type and hop for box/violin plotting.
-
-        Args:
-            marker_names: list of names.
-            marker_expr_results_copy: map combination to expr dict.
-
-        Returns:
-            Tuple of two nested dicts: responder and non-responder expr lists.
-        """
         # Retain the full list of values for box plot distribution
         marker_expr_responder = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
         marker_expr_non_responder = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))              
@@ -3285,21 +4126,6 @@ class TCNAnalysis:
  
     @staticmethod
     def get_marker_box_plots(direction, color, include_scatter, ax, responder_expr, non_responder_expr, use_violin_plot=True):
-        """
-        Creates violin or box plots with optional scatter overlays for marker exprs.
-
-        Args:
-            direction: 'Responders' or 'Non Responders'.
-            color: color name for group.
-            include_scatter: whether to show data points.
-            ax: Matplotlib Axes to draw on.
-            responder_expr: list of arrays per marker.
-            non_responder_expr: similarly.
-            use_violin_plot: if False, uses boxplots.
-
-        Returns:
-            None — draws on provided ax.
-        """
         if use_violin_plot:
             # Violin plot for responders and non-responders
             if direction == 'Responders':
@@ -3372,16 +4198,7 @@ class TCNAnalysis:
     @staticmethod
     def build_dataset(responder_markers, non_responder_markers, top_markers):
         """
-        Builds feature matrix X and label vector y using selected markers.
-
-        Args:
-            responder_markers: map marker->list of expr for responders.
-            non_responder_markers: similarly for non-responders.
-            top_markers: markers to include in dataset.
-
-        Returns:
-            X: 2D array of shape (n_samples, n_markers).
-            y: 1D array of 0/1 labels.
+        Builds the dataset for classification using the top markers, with debugging to check unique lengths.
         """
         # Collect unique lengths
         responder_lengths = []
@@ -3434,16 +4251,16 @@ class TCNAnalysis:
     @staticmethod
     def train_and_evaluate_classifier_with_kfold(X, y, n_splits=5):
         """
-        Trains and evaluates a logistic-regression model via KFold CV.
+        Trains and evaluates a simple logistic regression classifier using K-Fold Cross-Validation.
 
-        Args:
-            X: feature matrix.
-            y: target labels.
-            n_splits: number of folds.
+        Parameters:
+        - X (array-like): Feature matrix.
+        - y (array-like): Target labels.
+        - n_splits (int): Number of folds for cross-validation.
 
         Returns:
-            mean_auc: mean ROC-AUC across folds.
-            std_auc: standard deviation of ROC-AUC.
+        - mean_auc (float): Mean AUC-ROC score across all folds.
+        - std_auc (float): Standard deviation of AUC-ROC scores.
         """
         from sklearn.model_selection import KFold
         from sklearn.linear_model import LogisticRegression
@@ -3485,18 +4302,19 @@ class TCNAnalysis:
     @staticmethod
     def classify_ct_with_kfold(marker_names, significance_threshold, marker_results, marker_expr_results, number_of_markers, n_splits=5):
         """
-        Runs end-to-end top-N marker selection and classifier evaluation.
+        Builds the dataset and evaluates the classifier using K-Fold Cross-Validation.
 
-        Args:
-            marker_names: all marker names.
-            significance_threshold: p-value cutoff.
-            marker_results: mapping for p-values/directions.
-            marker_expr_results: expression data.
-            number_of_markers: top-N features to use.
-            n_splits: CV folds.
+        Parameters:
+        - marker_names (list): List of marker names.
+        - significance_threshold (float): P-value threshold for marker significance.
+        - marker_results (dict): Dictionary of marker results with p-values and directions.
+        - marker_expr_results (dict): Dictionary of marker expression results.
+        - number_of_markers (int): Number of top markers to use as features.
+        - n_splits (int): Number of folds for cross-validation.
 
         Returns:
-            mean_auc, std_auc as in train_and_evaluate_classifier.
+        - mean_auc (float): Mean AUC-ROC score across folds.
+        - std_auc (float): Standard deviation of AUC-ROC scores.
         """
         # Deep copy of the results to avoid modifying the original data
         marker_results_copy = copy.deepcopy(marker_results)
@@ -3521,27 +4339,17 @@ class TCNAnalysis:
     
     @staticmethod
     def get_comb_markers_dict_and_expr_per_marker(marker_names, significance_threshold, marker_results_copy, marker_expr_results_copy):
-        """
-        Combines p-values and aggregates expression for each marker across combinations.
-
-        Args:
-            marker_names: list of names.
-            significance_threshold: p cutoff.
-            marker_results_copy: mapping for p-values.
-            marker_expr_results_copy: mapping for expr data.
-
-        Returns:
-            Tuple:
-                responder_expr: cell_type->marker->list
-                non_responder_expr: same
-                combined_marker_results: cell_type->marker->{'z','p'}
-        """
         marker_significance = defaultdict(lambda: defaultdict(lambda: {'p_values': [], 'directions': []}))
         marker_expression_responder = defaultdict(lambda: defaultdict(list))
         marker_expression_non_responder = defaultdict(lambda: defaultdict(list))
         
         for combination, (_, marker_p_values) in marker_results_copy.items():
-            for (hop, marker_idx, cell_type), (direction, p_value) in marker_p_values.items():
+            for (hop, marker_idx, cell_type), entry in marker_p_values.items():
+                if isinstance(entry, dict):
+                    direction = entry.get("direction", None)
+                    p_value = entry.get("p_value", None)  # raw p-values
+                else:
+                    direction, p_value = entry
                 # Ensure p_value is not None and is a valid float
                 if p_value is not None:
                     try:

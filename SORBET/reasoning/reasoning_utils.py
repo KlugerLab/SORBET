@@ -1,5 +1,6 @@
 from typing import List, Tuple
 import os
+import pickle
 
 import numpy as np
 
@@ -16,7 +17,7 @@ from ..learning import GCNSorbetBase
 # TODO: load_model_cell_embeddings and load_model_subgraph_embeddings currently compute embeddings and load them.
 # This is somewhat of a misnomer. Consider converting name to a different choice (e.g., compute_[x])
 
-def load_model_cell_embeddings(model: GCNSorbetBase, dataset: Dataset, data_dir: str, ofpath: str = None, 
+def load_model_cell_embeddings(model: GCNSorbetBase, dataset: Dataset, graphs_dir: str, subgraph_masks_fpath: str, ofpath: str = None, 
         device: torch.device = torch.device("cuda" if torch.cuda.is_available() else "cpu"), 
         batch_size: int = 128) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Computes cell embeddings for all cells across all samples
@@ -40,6 +41,8 @@ def load_model_cell_embeddings(model: GCNSorbetBase, dataset: Dataset, data_dir:
     labels = list()
     subgraphs = list()
     vertices = list()
+    
+    subgraph_masks = pickle.load(open(subgraph_masks_fpath, 'rb'))['masks']
 
     model.to(device)
     with torch.no_grad():
@@ -66,10 +69,12 @@ def load_model_cell_embeddings(model: GCNSorbetBase, dataset: Dataset, data_dir:
                 sg_name = os.path.splitext(os.path.basename(fname))[0]
                 subgraphs.extend(sg_name for _ in range(ncells))
                 
-                omics_graph = load_omicsgraph(os.path.join(data_dir, "graphs_py", f'{sg_name}.p'))
-                vertices.extend(omics_graph.vertices)
+                graph_id = sg_name.split("_sg_")[0]
+                omics_graph = load_omicsgraph(os.path.join(graphs_dir, f'{graph_id}.h5py'))
+                _sg_mask = subgraph_masks[sg_name] 
+                vertices.extend(omics_graph.vertices[_sg_mask])
 
-                assert len(omics_graph.vertices) == ncells
+                assert np.count_nonzero(_sg_mask) == ncells
             
             assert len(set(batch_idxes)) == len(sgs)
         

@@ -26,7 +26,7 @@ class CCAData:
     out_array: np.ndarray
     indexing: CCADataIndexing
 
-def preprocess_graph_structured_data(input_data_dir: str, output_data: np.ndarray, output_labels: list, output_vertex_indices: list, 
+def preprocess_graph_structured_data(input_data_dir: str, data_key: str, output_data: np.ndarray, output_labels: list, output_vertex_indices: list, 
         nhops: Optional[int] = 1, exact_hops: Optional[bool] = True) -> CCAData:
     """Creates a CCAData object from input data corresponding to graph-aware CCA. 
     Pairs all input data values with the appropriate graph-structured pairings.
@@ -42,52 +42,42 @@ def preprocess_graph_structured_data(input_data_dir: str, output_data: np.ndarra
     Returns:
         CCAData object mapping input data array to output data array.
     """
-    graph_regex = r'(.*)_sg_\d+(\.p)?'
-    subgraph_index_regex = r'.*_sg_(\d+)(\.p)?'
-    
-    output_graph_labels = np.array(list(map(lambda gi: re.match(graph_regex, gi).group(1), output_labels)))
-    output_subgraph_labels = np.array(list(map(lambda gi: int(re.match(subgraph_index_regex, gi).group(1)), output_labels)))
+    graph_labels = np.array([sgi.split("_sg_")[0] for sgi in output_labels])
+    subgraph_indices = np.array([int(sgi.split("_sg_")[1]) for sgi in output_labels])
 
-    in_array = list()
-    out_array = list()
+    in_data = list()
+    out_data = list()
 
-    graph_indexing, graph_index_ctr = dict(), -1
+    graph_indexing = dict()
     subgraph_indexing, row_indexing = list(), list()
     marker_labels = None
-    for ifile in os.listdir(input_data_dir):
-        graph_label = re.match(graph_regex, ifile).group(1)
-        subgraph_index = int(re.match(subgraph_index_regex, ifile).group(1))
+    for idx, ifile in enumerate(os.listdir(input_data_dir)):
+        graph_id = os.path.splitext(ifile)[0]
+        graph_indexing[graph_id] = idx
 
-        if graph_label not in graph_indexing:
-            graph_index_ctr += 1
-            graph_indexing[graph_label] = graph_index_ctr
-        
-        graph_index = graph_indexing[graph_label]
+        embedding_mask = graph_labels == graph_id
+        _vertices = output_vertex_indices[embedding_mask]
+        _embedding = output_data[embedding_mask]
 
-        graph = load_omicsgraph(os.path.join(input_data_dir, ifile))
-        node_data, vertex_order = graph.get_node_data(), graph.vertices
-        vertex_indexing = {vi:idx for idx, vi in enumerate(graph.vertices)}
+        igraph = load_omicsgraph(os.path.join(input_data_dir, ifile))
+        input_data_dict = {vi:di for vi, di in zip(igraph.vertices, igraph.get_node_data(data_key)[1])}
         
-        _source_data = output_data[np.logical_and(output_graph_labels == graph_label, output_subgraph_labels == subgraph_index)] 
-        
-        for vertex in vertex_order: 
-            neighbors = set(graph.get_khop_neighborhood(vertex, nhops))
+        for vi, ei, sg_idx in zip(_vertices, _embedding, subgraph_indices[embedding_mask]):
+            neighborhood = set(igraph.get_khop_neighborhood(vi, nhops))
             if exact_hops and nhops > 1:
-                k_minus_1_neighbors = graph.get_khop_neighborhood(vertex, nhops - 1)
-                neighbors  = neighbors.difference(k_minus_1_neighbors)
-            neighbors.discard(vertex) # Ensures neighbor is not near itself.
-            
-            # Update Data:
-            in_array.extend(node_data[vertex_indexing[vi]] for vi in neighbors) 
-            vertex_source_data = _source_data[vertex_indexing[vertex]]
-            out_array.extend(vertex_source_data for _ in range(len(neighbors)))
-            
-            # Update indexing:
-            row_indexing.extend([vi, vertex, graph_index, subgraph_index] for vi in neighbors)
+                neighborhood_k_minus_1 = igraph.get_khop_neighborhood(vi, nhops-1)
+                neighborhood = neighborhood.difference(neighborhood_k_minus_1)
+            neighborhood.discard(vi)
+            neighborhood = list(neighborhood)
 
-        if marker_labels is None:
-            marker_labels = graph.markers
-    
+            in_data.extend(input_data_dict[vj] for vj in neighborhood)
+            out_data.extend(ei for _ in range(len(neighborhood)))
+            
+            row_indexing.extend([vi, vj, idx, sg_idx] for vj in neighborhood) 
+            subgraph_indexing.extend(sg_idx for _ in range(len(neighborhood)))
+        
+        marker_labels = igraph.markers
+ 
     indexing = CCADataIndexing(
                 row_indexing = np.array(row_indexing),
                 graph_indexing = graph_indexing,
@@ -96,10 +86,11 @@ def preprocess_graph_structured_data(input_data_dir: str, output_data: np.ndarra
             )
 
     return CCAData(
-                in_array = np.vstack(in_array),
-                out_array = np.vstack(out_array),
+                in_array = np.vstack(in_data),
+                out_array = np.vstack(out_data),
                 indexing = indexing
             )
+
 
 def dump_cca_data(data: CCAData, ofile: str):
     """Save a CCAData Object. Formatted in a numpy array (.npz)
