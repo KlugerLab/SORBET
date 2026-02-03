@@ -3,14 +3,19 @@
 Primarily wraps a number of functions in scanpy.pp
 """
 from typing import List
-import numpy as np
+from collections import defaultdict, Counter
+from tqdm import tqdm as tqdm
 
+import numpy as np
 from anndata import AnnData
 import scanpy as sc
+from sklearn.decomposition import PCA
+from sklearn.neighbors import NearestNeighbors
 
 from .graph_model import OmicsGraph
 
-def normalize_graph(tissue_graph: OmicsGraph, normalize_method: str, normalize_args: dict = dict()) -> None:
+def normalize_graph(tissue_graph: OmicsGraph, normalize_method: str, normalize_args: dict = dict(), 
+        input_data_key: str = None, output_data_key: str = None) -> None:
     """Normalize a single sample. OmicsGraph objects are modified in place. 
 
     Shallow wrapper around _normalize_[x] methods. Multiple normalization methods included including: 
@@ -26,15 +31,19 @@ def normalize_graph(tissue_graph: OmicsGraph, normalize_method: str, normalize_a
         tissue_graph: an OmicsGraph object to normalize
         normalize_method: the chosen method to normalize a graph
         normalize_args: dictionary including additional arguments, specific to each method.
-
+        input_data_key: key used to specify inputs to normalization. Default: raw data
+        output_data_key: key used to label data post-normalization. Default: normalize_method 
     """
     assert normalize_method in normalization_method_fns
   
-    data = tissue_graph.get_node_data()
+    _, data = tissue_graph.get_node_data(input_data_key)
     normed_data = normalization_method_fns[normalize_method](data, normalize_method, **normalize_args) 
-    tissue_graph.set_node_data(normed_data) 
+    
+    _normalization_label = output_data_key if output_data_key is not None else normalize_method
+    tissue_graph.set_node_data(normed_data, _normalization_label) 
 
-def normalize_dataset(tissue_graphs: List[OmicsGraph], normalize_method: str, normalize_args: dict = dict()) -> None:
+def normalize_dataset(tissue_graphs: List[OmicsGraph], normalize_method: str, normalize_args: dict = dict(),
+        input_data_key: str = None, output_data_key: str = None) -> None:
     """Normalizes across multiple samples. Shallow wrapper around _normalize_[x] methods.
     
     Can be helpful for methods that normalize across cells (e.g., PCA).
@@ -52,14 +61,17 @@ def normalize_dataset(tissue_graphs: List[OmicsGraph], normalize_method: str, no
         tissue_graph: an OmicsGraph object to normalize
         normalize_method: the chosen method to normalize a graph
         normalize_args: dictionary including additional arguments, specific to each method.
+        input_data_key: key used to specify inputs to normalization. Default: raw data
+        output_data_key: key used to label data post-normalization. Default: normalize_method 
     """
     assert normalize_method in normalization_method_fns
+    _normalization_label = output_data_key if output_data_key is not None else normalize_method
 
     # Serialize data into single matrix:
     data, data_indices = list(), list()
     last_index = 0 
     for graph in tissue_graphs:
-        graph_data = graph.get_node_data()
+        _, graph_data = graph.get_node_data(input_data_key)
         
         sidx = last_index
         last_index = sidx + graph_data.shape[0]
@@ -70,10 +82,11 @@ def normalize_dataset(tissue_graphs: List[OmicsGraph], normalize_method: str, no
     data = np.vstack(data)
     normed_data = normalization_method_fns[normalize_method](data, normalize_method, **normalize_args)
     
+    _normalization_label = output_data_key if output_data_key is not None else normalize_method
     # De-serialize data matrix:
     for tissue_graph, (sidx, eidx) in zip(tissue_graphs, data_indices):
         sample_normed_data = normed_data[sidx:eidx]
-        tissue_graph.set_node_data(sample_normed_data)
+        tissue_graph.set_node_data(sample_normed_data, _normalization_label)
 
 # TODO: Remove normalize_method argument from _normalize_[x] sub-routines. Argument not used by methods.
 def _normalize_by_total_count(data: np.ndarray, normalize_method: str, normalize_total_args: dict = dict()) -> np.ndarray:
@@ -91,8 +104,8 @@ def _normalize_by_total_count(data: np.ndarray, normalize_method: str, normalize
         Returns the data matrix with applied normalization.
     """
 
-    if normalize_method ==  'log_normalize':
-        data = sc.pp.log1p(data, copy=True)
+    #if normalize_method ==  'log_normalize':
+    #    data = sc.pp.log1p(data, copy=True)
 
     adata = AnnData(data)
     
@@ -105,6 +118,7 @@ def _normalize_by_total_count(data: np.ndarray, normalize_method: str, normalize
     default_args['inplace'] = False 
    
     normed_data = sc.pp.normalize_total(adata, **default_args)['X']
+    normed_data = sc.pp.log1p(normed_data, copy=True)
     return normed_data
 
 def _normalize_by_log(data: np.ndarray, normalize_method: str, normalize_log_args: dict = dict(), pseudocount: float = 1.0):
@@ -175,7 +189,7 @@ def _normalize_by_variance(data: np.ndarray, normalize_method: str, zero_center:
 
     return sc.pp.scale(data, zero_center = zero_center, copy = True)
 
-def _normalize_to_range(data: np.ndarray, normalize_method: str):
+def _normalize_to_range(data: np.ndarray, normalize_method: str, robust: bool = False, alternate_max: float = 5.0):
     """Scales data to [0,1] range. Applied on each marker.
 
     For example, a measured marker, x_i would receive:
@@ -188,10 +202,52 @@ def _normalize_to_range(data: np.ndarray, normalize_method: str):
     Returns:
         Returns the data matrix with applied normalization.
     """
-
-
     mi, ma = np.min(data, axis=0), np.max(data, axis=0)
-    return (data - mi) / (ma - mi)
+    if robust: 
+        ma = np.minimum(ma, alternate_max)
+        normed = (data - mi) / (ma - mi)
+        normed[normed > 1.0] = 1.0
+    else:
+        normed = (data - mi) / (ma - mi)
+    return normed 
+
+def normalize_dataset_by_mnn(tissue_graphs: List[OmicsGraph], batch_idxes: list = None, 
+        input_data_key: str = None, output_data_key: str = 'mnn') -> None:
+    """Implements MNN batch-correction, as presented in Haghverdi et. al. (2018)
+
+    Args:
+        tissue_graph: an OmicsGraph object to normalize
+        k: nearest neighbors to consider. Default: 20 (per Haghverdi)
+        sigma: width of Gaussian kernel used for smoothing. Default: 1.0 (per Haghverdi)
+        input_data_key: key used to specify inputs to normalization. Default: raw data
+        output_data_key: key used to label data post-normalization. Default: "mnn" 
+
+    """
+    
+    graph_data = [gi.get_node_data(input_data_key)[1] for gi in tissue_graphs]
+    graph_sizes = [xs.shape[0] for xs in graph_data]
+    if batch_idxes is None:
+        graph_idxing = np.hstack([np.ones(gsi) * i for i, gsi in enumerate(graph_sizes)])
+    else:
+        graph_idxing = np.hstack([np.ones(gsi) * idx for idx, gsi in zip(batch_idxes, graph_sizes)])
+    graph_data = np.vstack(graph_data)
+
+    adata = AnnData(np.vstack(graph_data), obs={"batch": graph_idxing})
+    import scvi
+    scvi.model.SCVI.setup_anndata(adata, batch_key="batch")
+    model = scvi.model.SCVI(adata)
+    model.train()
+    
+    corrected = model.get_normalized_expression(transform_batch=graph_idxing[0])
+
+    offset = 0
+    for graph, graph_size in zip(tissue_graphs, graph_sizes):
+        lo, hi = offset, offset + graph_size
+        _corrected_subset = corrected[lo:hi]
+        graph.set_node_data(_corrected_subset, output_data_key)
+        offset = hi
+    
+    assert offset == corrected.shape[0]
 
 # TODO: Use consistent style for global variables (convert to CAPITALS).  
 normalization_method_fns = {
