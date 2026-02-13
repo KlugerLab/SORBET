@@ -108,6 +108,8 @@ class GCNStandardSupervised(BaseGraphModel):
     def get_loss_function(self, predictions: Tensor, labels: Tensor) -> Tensor: 
         """See base.py for specification
         """
+        predictions = predictions.squeeze()
+        labels = labels.squeeze().to(predictions.dtype)
         loss = self.loss_function(predictions, labels)
 
         if self.l1_penalty > 0:  

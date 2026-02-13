@@ -1,15 +1,15 @@
 FROM python:3.10
-ARG USER_ID
-ARG GROUP_ID
+ARG USER_ID=1000
+ARG GROUP_ID=1000
 
-RUN apt-get update
-RUN apt-get install -y --no-install-recommends
-RUN apt-get install -y r-base r-base-dev r-bioc-deseq2 r-bioc-rhdf5 libcurl4-openssl-dev libxml2-dev libssl-dev 
-RUN apt-get clean
-RUN rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        r-base r-base-dev r-bioc-deseq2 r-bioc-rhdf5 libcurl4-openssl-dev libxml2-dev libssl-dev \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
 SHELL ["/bin/bash", "-c"]
-WORKDIR /home/joe/spatial_omics_reimp
+WORKDIR /workspace
 
 COPY requirements.txt .
 RUN pip install --upgrade pip
@@ -18,8 +18,8 @@ RUN pip install --upgrade pip
 RUN pip install pandas tzlocal biopython ReportLab pytest rpy2
 RUN git clone https://github.com/wckdouglas/diffexpr.git /opt/diffexpr 
 RUN python /opt/diffexpr/setup.py install
-RUN /usr/bin/Rscript -e "BiocManager::install(c('apeglm'))"
-ENV PYTHONPATH "${PYTHONPATH}:/opt/diffexpr"
+# RUN /usr/bin/Rscript -e "BiocManager::install(c('apeglm'))"
+# ENV PYTHONPATH "${PYTHONPATH}:/opt/diffexpr"
 
 RUN pip install -r requirements.txt
 RUN pip install --no-index pyg_lib -f https://data.pyg.org/whl/torch-1.13.1+cu117.html \

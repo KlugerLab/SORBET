@@ -13,7 +13,8 @@ from torch_geometric.nn import GCNConv, MeanAggregation, pool, norm, DeepGCNLaye
 
 from .model_specification import StructureSpecification 
 from .base import BaseGraphModel 
-from ._utils import parse_pooling_function 
+from ._utils import parse_pooling_function
+from .pooling import create_attention_pooler 
 
 # NOTE: Please see model spec for a description of how these arguments correspond to model inputs.
 _VanillaSORBETSpecification = StructureSpecification(
@@ -116,8 +117,12 @@ class GCNSorbetBase(BaseGraphModel):
         else:
             self.use_topk_pooling = False
 
-        self.pooler = parse_pooling_function(pooling_fn) 
-        
+        _embed_dim = embedding_linear_channels[-1]
+        if pooling_fn in ("attention_simple", "attention_mlp", "set2set"):
+            self.pooler = create_attention_pooler(pooling_fn, _embed_dim)
+        else:
+            self.pooler = parse_pooling_function(pooling_fn)
+
         self.out_linear_layers = ModuleList()
         last_layer = embedding_linear_channels[-1]
         for i_channel, o_channel in zip([last_layer, *out_linear_channels], [*out_linear_channels, 1]):
@@ -150,6 +155,8 @@ class GCNSorbetBase(BaseGraphModel):
     def get_loss_function(self, predictions: Tensor, labels: Tensor) -> Tensor:
         """See base.py for specification
         """
+        predictions = predictions.squeeze()
+        labels = labels.squeeze().to(predictions.dtype)
         loss = self.loss_function(predictions, labels)
 
         if self.l1_penalty > 0: 

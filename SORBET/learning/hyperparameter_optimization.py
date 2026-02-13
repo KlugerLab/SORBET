@@ -66,7 +66,7 @@ def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath:
 
 def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, subgraph_dirpath: Any, subgraph_masks_fpath: Any, 
         input_data_dimension: int, model_type: Any, model_hyperparameters: Dict[str, Any], set_model: bool = False, 
-        tensorboard_dir: str = None, ray_run_config_kwargs: dict = {'verbose': 1},
+        tensorboard_dir: str = None, ray_run_config_kwargs: dict = None, ray_temp_dir: Optional[str] = None,
         num_model_evals: int = 100, n_cpus: int = 12, n_gpus: int = 6, allow_fractional: float = 0, random_seed: Optional[int] = None) -> tune.ResultGrid:
     """The central function for hyperparameter optimization. Called to set-up and run Ray-tuning.
 
@@ -103,8 +103,16 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
     if n_gpus > n_cpus:
         import warnings; warnings.warn("Passed resource indicate fewer CPUs than GPUs. This will degrade performance.")
 
-    # Initialize Ray instance:
-    ray.init()
+    if ray_run_config_kwargs is None:
+        ray_run_config_kwargs = {'verbose': 1}
+
+    # Initialize Ray instance (use unique temp dir when running multiple experiments in parallel)
+    if ray_temp_dir:
+        import os
+        os.makedirs(ray_temp_dir, exist_ok=True)
+        ray.init(_temp_dir=ray_temp_dir)
+    else:
+        ray.init()
 
     # Set-up hyperparamter search space functions:
     model_specification = model_type.get_model_specification()
@@ -136,7 +144,7 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
                 num_samples = num_model_evals,
                 max_concurrent_trials = n_concurrent 
             ),
-            run_config = RunConfig(**ray_run_config_kwargs)
+            run_config = RunConfig(**ray_run_config_kwargs) if ray_run_config_kwargs else RunConfig(verbose=1)
     )
 
     results = tuner.fit()

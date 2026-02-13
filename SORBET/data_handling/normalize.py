@@ -249,6 +249,41 @@ def normalize_dataset_by_mnn(tissue_graphs: List[OmicsGraph], batch_idxes: list 
     
     assert offset == corrected.shape[0]
 
+
+def normalize_graph_spatial_neighbor_median(tissue_graph: OmicsGraph, input_data_key: str,
+        output_data_key: str = 'spanorm', k_hop: int = 1, use_log: bool = True) -> None:
+    """Spatially-aware normalization using graph neighborhood (proxy for spatial proximity).
+
+    Per cell: size factor = median total count over k-hop neighbors; normalized = count / size_factor.
+    Optional log1p. Modifies the graph in place and sets node_data under output_data_key.
+
+    Inspired by SpaNorm (spatially-aware size factors). Uses the spatial graph structure
+    so that library size is smoothed by neighborhood before normalization.
+    """
+    _, data = tissue_graph.get_node_data(input_data_key)
+    vertices = tissue_graph.vertices
+    n_cells, n_marks = data.shape
+    total = np.sum(data, axis=1)
+    size_factors = np.zeros(n_cells, dtype=np.float64)
+    for i, vi in enumerate(vertices):
+        if k_hop == 1:
+            neighbors = list(tissue_graph.graph.neighbors(vi))
+        else:
+            neighbors = tissue_graph.get_khop_neighborhood(vi, k_hop)
+        if len(neighbors) == 0:
+            size_factors[i] = max(total[i], 1e-8)
+        else:
+            idxs = [tissue_graph._vertex_indexing[v] for v in neighbors if v in tissue_graph._vertex_indexing]
+            if len(idxs) == 0:
+                size_factors[i] = max(total[i], 1e-8)
+            else:
+                size_factors[i] = max(np.median(total[idxs]), 1e-8)
+    normed = data / size_factors[:, None]
+    if use_log:
+        normed = np.log1p(normed)
+    tissue_graph.set_node_data(normed, output_data_key)
+
+
 # TODO: Use consistent style for global variables (convert to CAPITALS).  
 normalization_method_fns = {
         'total_count': _normalize_by_total_count,

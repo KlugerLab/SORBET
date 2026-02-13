@@ -2,4 +2,4 @@ from .graph_model import OmicsGraph, dump_omicsgraph, load_omicsgraph, dump_torc
 from .subgraph_extraction import subgraph_extraction
 from .subgraph_extraction_utils import SubgraphMasking, dump_subgraph_masking_record, load_subgraph_masking_record  
 from .subgraph_extraction_utils import get_subgraphs_from_omics_graph, get_subgraphs_from_dataset 
-from .normalize import normalize_graph, normalize_dataset, normalize_dataset_by_mnn
+from .normalize import normalize_graph, normalize_dataset, normalize_dataset_by_mnn, normalize_graph_spatial_neighbor_median

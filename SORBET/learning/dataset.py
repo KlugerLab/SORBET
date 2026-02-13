@@ -80,8 +80,9 @@ class TorchOmicsDataset(Dataset):
             A torch_geomtric Data object representing a specific subgraph.    
         """
         subgraph_fname = self.processed_file_names[idx]
-        subgraph_fpath = os.path.join(self._processed_dir, subgraph_fname) 
-        return torch.load(subgraph_fpath)
+        subgraph_fpath = os.path.join(self._processed_dir, subgraph_fname)
+        # weights_only=False needed for PyTorch 2.6+ when loading torch_geometric Data objects
+        return torch.load(subgraph_fpath, weights_only=False)
 
 def preprocess_subgraphs_for_torch(graphs_fpath: str, subgraph_masks_fpath: str, 
         normalization_key: str = "non_normalized", subgraphs_dirpath: str = None, progressbar: bool = False):

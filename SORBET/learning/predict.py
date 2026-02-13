@@ -151,7 +151,8 @@ def _process_subgraph_ids(fpaths, sg_pattern: str = "_sg_(\d+)") -> List[Tuple[s
 _strategies = {
             "median": np.median,
             "mean": np.mean,
-            "geometric_mean": lambda a: np.power(np.prod(a), 1 / a.size) 
+            "max": np.max,
+            "geometric_mean": lambda a: np.power(np.prod(a), 1 / a.size)
         }
 def predict_graphs(input_dirpath: str, combination_strategy: str, 
         subgraphs_fname: str = _output_combined_subgraph_fname, tissues_fname: str = _output_combined_graph_fname

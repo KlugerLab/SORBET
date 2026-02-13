@@ -43,7 +43,7 @@ def create_data_split_record(split: List[Tuple[list]], output_directory: str) ->
     record = _get_directory_structure(output_directory)
 
     for dirpath in [record.ray_dir, record.baselines_dir, record.models_dir, record.perf_dir, record.plots_dir]:
-        os.makedirs(dirpath)
+        os.makedirs(dirpath, exist_ok=True)
     
     record.data_split = split
     with open(record.data_split_file, 'w+') as ofile:
