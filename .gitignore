@@ -1,0 +1,9 @@
+*.json
+*.log
+*.out
+*.h5py
+*.pkl
+*.p
+*.pyc
+outputs/
+*.pid
