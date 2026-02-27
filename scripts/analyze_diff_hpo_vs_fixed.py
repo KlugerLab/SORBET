@@ -17,12 +17,27 @@ def graph_auroc_from_split_json(data):
     return np.nan
 
 
+def _perf_dir_for_config_mode(output_dir: str, config: str, mode: str, repeat: int) -> str:
+    """Return path to repeat_R/perf/CONFIG_MODE; try both diff_* and differential_* naming."""
+    base = os.path.join(output_dir, f"repeat_{repeat}", "perf", f"{config}_{mode}")
+    if os.path.isdir(base):
+        return base
+    # Map to alternate naming for backward compatibility (differential_* on disk vs diff_* from script)
+    alt = {
+        "diff_subgraph_gnn_add": "differential_subgraph_gnn_add",
+        "diff_set2set": "differential_set2set",
+        "preprocessing_spanorm_differential": "differential_preprocessing_spanorm",
+    }
+    alt_base = os.path.join(output_dir, f"repeat_{repeat}", "perf", f"{alt.get(config, config)}_{mode}")
+    return alt_base if os.path.isdir(alt_base) else base
+
+
 def main():
-    # config dirnames under perf/
+    # config dirnames under perf/ (match run_diff_hpo_vs_fixed_experiment.py; analyzer also finds differential_*)
     configs = [
-        "differential_subgraph_gnn_add",
-        "differential_preprocessing_spanorm",
-        "differential_set2set",
+        "diff_subgraph_gnn_add",
+        "diff_set2set",
+        "preprocessing_spanorm_differential",
     ]
     modes = ["hpo", "fixed"]
 
@@ -32,7 +47,7 @@ def main():
             key = (config, mode)
             results[key] = []
             for r in range(N_REPEATS):
-                repeat_dir = os.path.join(OUTPUT_DIR, f"repeat_{r}", "perf", f"{config}_{mode}")
+                repeat_dir = _perf_dir_for_config_mode(OUTPUT_DIR, config, mode, r)
                 if not os.path.isdir(repeat_dir):
                     results[key].append(np.nan)
                     continue
@@ -76,6 +91,8 @@ def main():
             hpo_m, fixed_m = np.mean(hpo_vals), np.mean(fixed_vals)
             diff = hpo_m - fixed_m
             print(f"  {config}: HPO {hpo_m:.4f} vs Fixed {fixed_m:.4f} (Δ = {diff:+.4f})")
+        elif hpo_vals:
+            print(f"  {config}: HPO {np.mean(hpo_vals):.4f} (no fixed)")
     return results
 
 

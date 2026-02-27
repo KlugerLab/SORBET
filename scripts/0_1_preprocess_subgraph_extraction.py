@@ -81,6 +81,21 @@ if not opts.skip_cosmx:
         ofile = f'data/CosMx/subgraph_masks/microenvironment_{marker}_{K}_{MS}_{O}.p'
         data_handling.dump_subgraph_masking_record(smap, ofile)
 
+    # Weighted sampling by S100B: 20 subgraphs per tissue, P(seed) proportional to Mean.S100B
+    N_SUBGRAPHS = 20
+    extraction_args = {
+        "marker": "Mean.S100B",
+        "k": K,
+        "minimum_size": MS,
+        "overlap": O,
+        "n_subgraphs": N_SUBGRAPHS,
+    }
+    f = partial(data_handling.subgraph_extraction, extraction_method="microenvironment_weighted", extraction_args=extraction_args)
+    smap = data_handling.get_subgraphs_from_dataset("data/CosMx/graphs/", f)
+    ofile = f'data/CosMx/subgraph_masks/microenvironment_weighted_Mean.S100B_{K}_{MS}_{O}_{N_SUBGRAPHS}.p'
+    data_handling.dump_subgraph_masking_record(smap, ofile)
+    print("Calculated CosMx subgraphs (weighted S100B, 20 per tissue)")
+
     print("Calculated subgraphs for CosMx Marker data")
     
     marker = "Mean.S100B"

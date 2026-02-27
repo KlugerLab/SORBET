@@ -131,13 +131,21 @@ class OmicsGraph:
         """Makes a subgraph from the subset of vertices included 
 
         Args:
-            vertex_lst: a list of vertices that define the desired subgraph or a boolean mask.
+            vertex_lst: a list of vertices that define the desired subgraph or a boolean mask
+                (numpy array of length len(self.vertices)). Masks must have been computed on
+                this same graph; do not use masks from another graph set (e.g. use masks from
+                graphs_scvi when loading graphs from graphs_scvi).
 
         Returns:
             A new OmicsGraph object defined on the subset of passed vertices.
         """
-        if vertex_lst.dtype == 'bool':
-            _mask = np.copy(vertex_lst)
+        if isinstance(vertex_lst, np.ndarray) and vertex_lst.dtype.kind == "b":
+            _mask = np.asarray(vertex_lst, dtype=bool)
+            if len(_mask) != len(self.vertices):
+                raise ValueError(
+                    f"Mask length ({len(_mask)}) does not match graph vertex count ({len(self.vertices)}). "
+                    "Masks must be computed on this same graph set (e.g. for graphs_scvi, recompute masks from graphs_scvi)."
+                )
             vertex_lst = [vi for vi, bi in zip(self.vertices, _mask) if bi]
 
         subgraph = self.graph.subgraph(vertex_lst)

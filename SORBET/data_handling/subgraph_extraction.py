@@ -11,6 +11,7 @@ def subgraph_extraction(tissue_graph: OmicsGraph, extraction_method: str, extrac
 
     Options for subgraph extaction include:
         "microenvironment": _microenvironment_subgraph_extraction,
+        "microenvironment_weighted": _microenvironment_weighted_subgraph_extraction,
         "arbitrary": _arbitrary_subgraph_extraction,
         
     Args:
@@ -71,6 +72,104 @@ def _microenvironment_subgraph_extraction(tissue_graph: OmicsGraph, marker: str,
     
     if len(subgraphs) == 0:
         subgraphs.append(vertices)
+
+    return subgraphs
+
+
+def _microenvironment_weighted_subgraph_extraction(
+    tissue_graph: OmicsGraph,
+    marker: str,
+    k: int,
+    minimum_size: int,
+    n_subgraphs: int = 20,
+    node_mask_key: str = None,
+    overlap: int = 0,
+    random_state: int = None,
+) -> List[List[int]]:
+    """Subgraph extraction with seed nodes sampled with probability proportional to marker expression.
+
+    Seeds are drawn at random (without replacement) with P(cell) proportional to the marker
+    (e.g. S100B) level. Extraction stops when n_subgraphs have been extracted or no valid
+    candidates remain. Uses the same validity rules as microenvironment (median in 1-hop >= T,
+    k-hop size > minimum_size).
+
+    Args:
+        tissue_graph: input OmicsGraph object
+        marker: marker to use as weights (e.g. "Mean.S100B")
+        k: expansion size around each cell (neighborhood size)
+        minimum_size: minimum number of cells in a subgraph
+        n_subgraphs: target number of subgraphs per tissue (default 20)
+        node_mask_key: optional node mask for get_marker
+        overlap: nodes within (k + overlap)-hop of a chosen seed are excluded from future seeds
+        random_state: optional seed for reproducibility
+
+    Returns:
+        List of subgraphs, each a list of vertex ids.
+    """
+    if random_state is not None:
+        rng = np.random.default_rng(random_state)
+    else:
+        rng = np.random.default_rng()
+
+    vertices, marker_values = tissue_graph.get_marker(marker, node_mask_key=node_mask_key)
+    vertices = np.asarray(vertices)
+    marker_values = np.asarray(marker_values, dtype=float)
+
+    # Weights: non-negative; use small epsilon to avoid zero total
+    weights = np.maximum(marker_values, 0.0)
+    total = weights.sum()
+    if total <= 0:
+        probs = np.ones(len(vertices)) / len(vertices)
+    else:
+        probs = weights / total
+
+    T = np.median(marker_values)
+    subgraphs = []
+    # Candidate indices into vertices (we remove indices as we use/exclude nodes)
+    candidate_indices = set(range(len(vertices)))
+
+    while len(subgraphs) < n_subgraphs and candidate_indices:
+        probs_cand = np.array([probs[i] for i in candidate_indices], dtype=float)
+        total_cand = probs_cand.sum()
+        if total_cand <= 0 or not np.isfinite(total_cand):
+            probs_cand = np.ones(len(probs_cand)) / len(probs_cand)
+        else:
+            probs_cand /= total_cand
+        idx_list = np.array(list(candidate_indices))
+        chosen_idx = rng.choice(idx_list, p=probs_cand)
+        m = vertices[chosen_idx]
+
+        # Same validity as microenvironment: seed marker >= T, 1-hop median >= T, k-hop size > minimum_size
+        if tissue_graph.get_marker(marker, nodes=[m], node_mask_key=node_mask_key)[1][0] < T:
+            candidate_indices.discard(chosen_idx)
+            continue
+
+        neighborhood_1 = list(tissue_graph.get_khop_neighborhood(m, 1))
+        if len(neighborhood_1) == 0:
+            candidate_indices.discard(chosen_idx)
+            continue
+        _, n1_values = tissue_graph.get_marker(marker, nodes=neighborhood_1, node_mask_key=node_mask_key)
+        if np.median(n1_values) < T:
+            candidate_indices.discard(chosen_idx)
+            continue
+
+        neighborhood_k = list(tissue_graph.get_khop_neighborhood(m, k))
+        if len(neighborhood_k) <= minimum_size:
+            candidate_indices.discard(chosen_idx)
+            continue
+
+        neighborhood_exclude = set(tissue_graph.get_khop_neighborhood(m, k + overlap))
+        neighborhood_exclude.add(m)
+        neighborhood_k = list(neighborhood_k) + [m]
+
+        subgraphs.append(neighborhood_k)
+        # Remove any candidate whose vertex lies in the excluded neighborhood
+        for i in list(candidate_indices):
+            if vertices[i] in neighborhood_exclude:
+                candidate_indices.discard(i)
+
+    if len(subgraphs) == 0:
+        subgraphs.append(list(vertices))
 
     return subgraphs
 
@@ -155,6 +254,7 @@ def _arbitrary_function_subgraph_extraction(tissue_graph: OmicsGraph, prioritize
 # TODO: Use consistent style for global variables (convert to CAPITALS). See also normalize.py 
 subgraph_extraction_methods = {
         "microenvironment": _microenvironment_subgraph_extraction,
+        "microenvironment_weighted": _microenvironment_weighted_subgraph_extraction,
         "arbitrary": _arbitrary_subgraph_extraction,
         "arbitrary_ranking": _arbitrary_function_subgraph_extraction 
         }
