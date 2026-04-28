@@ -1,0 +1,409 @@
+{
+  "benchmark": {
+    "hashes": {
+      "graph_sample": "/workspace/data/CosMx/graphs/run_5612_fov_1.h5py",
+      "graph_sample_sha256": "f75216ce3bed7de796c0c8649f32946c914e7bab93502b6ae9589b009ad2ba69",
+      "graphs_dir": "/workspace/data/CosMx/graphs",
+      "overlap_edges": "/workspace/data/CosMx/subgraph_masks/overlap_edges_microenvironment_Mean.S100B_10_50_0.p",
+      "overlap_edges_sha256": "01d190539c3d1e620775e9cd921ffd572a23b8f33750668f2ab40be3633af27f",
+      "subgraph_masks": "/workspace/data/CosMx/subgraph_masks/microenvironment_Mean.S100B_10_50_0.p",
+      "subgraph_masks_sha256": "07d1c93e1daf3696b75b954fa21b3e32ebd9c2e256490b13cefcc44c2804541d"
+    },
+    "normalization_key": "spanorm_to_range",
+    "soft_label_status": {
+      "enabled": false,
+      "n_graphs": 0,
+      "reason": "sample_mapping and/or clinical_metadata not provided"
+    }
+  },
+  "created_at_utc": "2026-04-27T06:08:11+00:00",
+  "family_definitions": {
+    "dispersion_shrinkage": {
+      "description": "Set2Set with graph loss and dispersion-shrinkage graph aggregation.",
+      "family_complexity": 2,
+      "params": {
+        "aggregation_mode": [
+          "dispersion_shrinkage"
+        ],
+        "dispersion_scale": [
+          1.0
+        ],
+        "graph_loss_weight": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "pooling_fn": [
+          "set2set"
+        ]
+      }
+    },
+    "multi_head_attention": {
+      "description": "Graph-level multi-head attention readout.",
+      "family_complexity": 3,
+      "params": {
+        "graph_loss_weight": [
+          0.0,
+          0.1
+        ],
+        "pooling_fn": [
+          "multi_head_attention"
+        ]
+      }
+    },
+    "set2set_baseline": {
+      "description": "Set2Set readout without graph-level loss.",
+      "family_complexity": 0,
+      "params": {
+        "graph_loss_weight": [
+          0.0
+        ],
+        "pooling_fn": [
+          "set2set"
+        ]
+      }
+    },
+    "subgraph_attention": {
+      "description": "Set2Set backbone with learned graph-level subgraph attention.",
+      "family_complexity": 2,
+      "params": {
+        "graph_loss_weight": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "pooling_fn": [
+          "set2set"
+        ],
+        "subgraph_attention": [
+          true
+        ]
+      }
+    },
+    "subgraph_gnn_add": {
+      "description": "Graph-level SubgraphGNN additive readout.",
+      "family_complexity": 3,
+      "params": {
+        "graph_loss_weight": [
+          0.0,
+          0.1
+        ],
+        "pooling_fn": [
+          "subgraph_gnn_add"
+        ]
+      }
+    },
+    "uncertainty_head": {
+      "description": "Set2Set with graph loss and an uncertainty head; final eval uses heuristic weighting.",
+      "family_complexity": 2,
+      "params": {
+        "graph_loss_weight": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "pooling_fn": [
+          "set2set"
+        ],
+        "uncertainty_head": [
+          true
+        ]
+      }
+    },
+    "uncertainty_heuristic": {
+      "description": "Set2Set with graph loss and heuristic uncertainty weighting.",
+      "family_complexity": 1,
+      "params": {
+        "graph_loss_weight": [
+          0.05,
+          0.1,
+          0.2
+        ],
+        "pooling_fn": [
+          "set2set"
+        ],
+        "uncertainty_weighting": [
+          "heuristic"
+        ]
+      }
+    }
+  },
+  "final_ranking": [
+    {
+      "config_path": "/workspace/outputs/model_search_10x5_docker/selected_configs/subgraph_attention.json",
+      "config_sha256": "fe20d3d34972f7e692cd64077d2cbf40fc757639aa77981989688ac6937b7ea5",
+      "config_total_hidden_units": 352,
+      "config_total_layers": 7,
+      "family": "subgraph_attention",
+      "learning_rate": 0.0001,
+      "n_splits": 50,
+      "output_dirname": "subgraph_attention_final",
+      "test_graph_auc_mean": 0.8126666666666664,
+      "test_graph_auc_std": 0.158694675399019
+    },
+    {
+      "config_path": "/workspace/outputs/model_search_10x5_docker/selected_configs/uncertainty_heuristic.json",
+      "config_sha256": "94a814e407bbfaf5bedc511855de85322f25ef74b4aa0f86bc6bcc4aff95534b",
+      "config_total_hidden_units": 320,
+      "config_total_layers": 7,
+      "family": "uncertainty_heuristic",
+      "learning_rate": 0.001,
+      "n_splits": 50,
+      "output_dirname": "uncertainty_heuristic_final",
+      "test_graph_auc_mean": 0.8116666666666669,
+      "test_graph_auc_std": 0.16743157806499145
+    },
+    {
+      "config_path": "/workspace/outputs/model_search_10x5_docker/selected_configs/dispersion_shrinkage.json",
+      "config_sha256": "15e884ecb71a5a3d3a7521ee9661e38b9800d6a283c953a8a1f389baa59b083c",
+      "config_total_hidden_units": 352,
+      "config_total_layers": 7,
+      "family": "dispersion_shrinkage",
+      "learning_rate": 0.0001,
+      "n_splits": 50,
+      "output_dirname": "dispersion_shrinkage_final",
+      "test_graph_auc_mean": 0.77125,
+      "test_graph_auc_std": 0.15136703461013784
+    }
+  ],
+  "selected_configs": {
+    "dispersion_shrinkage": {
+      "config_path": "/workspace/outputs/model_search_10x5_docker/selected_configs/dispersion_shrinkage.json",
+      "config_sha256": "15e884ecb71a5a3d3a7521ee9661e38b9800d6a283c953a8a1f389baa59b083c",
+      "config_total_hidden_units": 352,
+      "config_total_layers": 7,
+      "learning_rate": 0.0001,
+      "validation_graph_auc_mean": 0.8223333333333335,
+      "validation_graph_auc_std": 0.1497816929920194
+    },
+    "subgraph_attention": {
+      "config_path": "/workspace/outputs/model_search_10x5_docker/selected_configs/subgraph_attention.json",
+      "config_sha256": "fe20d3d34972f7e692cd64077d2cbf40fc757639aa77981989688ac6937b7ea5",
+      "config_total_hidden_units": 352,
+      "config_total_layers": 7,
+      "learning_rate": 0.0001,
+      "validation_graph_auc_mean": 0.8006666666666666,
+      "validation_graph_auc_std": 0.16302556036810095
+    },
+    "uncertainty_head": {
+      "config_path": "/workspace/outputs/model_search_10x5_docker/selected_configs/uncertainty_head.json",
+      "config_sha256": "282acd9019df8f8bda5a1c65c5183491b4a8fac35b52781a79c44b30c5996a37",
+      "config_total_hidden_units": 288,
+      "config_total_layers": 7,
+      "learning_rate": 0.003,
+      "validation_graph_auc_mean": 0.7819999999999999,
+      "validation_graph_auc_std": 0.14538607605651618
+    },
+    "uncertainty_heuristic": {
+      "config_path": "/workspace/outputs/model_search_10x5_docker/selected_configs/uncertainty_heuristic.json",
+      "config_sha256": "94a814e407bbfaf5bedc511855de85322f25ef74b4aa0f86bc6bcc4aff95534b",
+      "config_total_hidden_units": 320,
+      "config_total_layers": 7,
+      "learning_rate": 0.001,
+      "validation_graph_auc_mean": 0.8173333333333332,
+      "validation_graph_auc_std": 0.17584589212653726
+    }
+  },
+  "skipped_families": [
+    {
+      "family": "soft_labels",
+      "reason": "sample_mapping and/or clinical_metadata not provided"
+    }
+  ],
+  "split_seeds": [
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51
+  ],
+  "stages": {
+    "aggregate": {
+      "final_report": "/workspace/outputs/model_search_10x5_docker/final_report.md"
+    },
+    "broad": {
+      "n_evals": 8,
+      "ranked_families": [
+        {
+          "family": "uncertainty_heuristic",
+          "family_complexity": 1,
+          "n_splits": 10,
+          "output_dirname": "broad_uncertainty_heuristic",
+          "stage": "broad",
+          "validation_graph_auc_mean": 0.9183333333333333,
+          "validation_graph_auc_std": 0.11241045819278164,
+          "validation_subgraph_auc_mean": 0.8019540335421992,
+          "validation_subgraph_auc_std": 0.11905189838251515
+        },
+        {
+          "family": "subgraph_attention",
+          "family_complexity": 2,
+          "n_splits": 10,
+          "output_dirname": "broad_subgraph_attention",
+          "stage": "broad",
+          "validation_graph_auc_mean": 0.8933333333333335,
+          "validation_graph_auc_std": 0.10460242189675469,
+          "validation_subgraph_auc_mean": 0.8229694701390822,
+          "validation_subgraph_auc_std": 0.12389798797856871
+        },
+        {
+          "family": "uncertainty_head",
+          "family_complexity": 2,
+          "n_splits": 10,
+          "output_dirname": "broad_uncertainty_head",
+          "stage": "broad",
+          "validation_graph_auc_mean": 0.8850000000000001,
+          "validation_graph_auc_std": 0.1306925994674356,
+          "validation_subgraph_auc_mean": 0.796692309217218,
+          "validation_subgraph_auc_std": 0.14091736582745862
+        },
+        {
+          "family": "dispersion_shrinkage",
+          "family_complexity": 2,
+          "n_splits": 10,
+          "output_dirname": "broad_dispersion_shrinkage",
+          "stage": "broad",
+          "validation_graph_auc_mean": 0.8695833333333333,
+          "validation_graph_auc_std": 0.09494241675879124,
+          "validation_subgraph_auc_mean": 0.7919529615968036,
+          "validation_subgraph_auc_std": 0.13369257749630492
+        },
+        {
+          "family": "set2set_baseline",
+          "family_complexity": 0,
+          "n_splits": 10,
+          "output_dirname": "broad_set2set_baseline",
+          "stage": "broad",
+          "validation_graph_auc_mean": 0.8666666666666666,
+          "validation_graph_auc_std": 0.1207039537233327,
+          "validation_subgraph_auc_mean": 0.7930681619945105,
+          "validation_subgraph_auc_std": 0.12927621332622496
+        },
+        {
+          "family": "subgraph_gnn_add",
+          "family_complexity": 3,
+          "n_splits": 10,
+          "output_dirname": "broad_subgraph_gnn_add",
+          "stage": "broad",
+          "validation_graph_auc_mean": 0.8625000000000002,
+          "validation_graph_auc_std": 0.1327722569749502,
+          "validation_subgraph_auc_mean": 0.7871921755513487,
+          "validation_subgraph_auc_std": 0.13607951999031942
+        },
+        {
+          "family": "multi_head_attention",
+          "family_complexity": 3,
+          "n_splits": 10,
+          "output_dirname": "broad_multi_head_attention",
+          "stage": "broad",
+          "validation_graph_auc_mean": 0.8441666666666666,
+          "validation_graph_auc_std": 0.13091823147802345,
+          "validation_subgraph_auc_mean": 0.7898865804342508,
+          "validation_subgraph_auc_std": 0.11783765314947503
+        }
+      ],
+      "repeats": [
+        0,
+        1
+      ],
+      "summary_csv": "/workspace/outputs/model_search_10x5_docker/broad_validation_summary.csv",
+      "top4_families": [
+        "uncertainty_heuristic",
+        "subgraph_attention",
+        "uncertainty_head",
+        "dispersion_shrinkage"
+      ]
+    },
+    "final": {
+      "finalists": [
+        "dispersion_shrinkage",
+        "uncertainty_heuristic",
+        "subgraph_attention"
+      ],
+      "repeats": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "summary_csv": "/workspace/outputs/model_search_10x5_docker/final_summary.csv"
+    },
+    "narrow": {
+      "candidate_summary_csv": "/workspace/outputs/model_search_10x5_docker/candidate_config_index.csv",
+      "n_evals": 16,
+      "ranked_families": [
+        {
+          "family": "uncertainty_heuristic",
+          "family_complexity": 1,
+          "n_splits": 25,
+          "output_dirname": "narrow_uncertainty_heuristic",
+          "stage": "narrow",
+          "validation_graph_auc_mean": 0.8853333333333333,
+          "validation_graph_auc_std": 0.13673331708109768,
+          "validation_subgraph_auc_mean": 0.7476375865099786,
+          "validation_subgraph_auc_std": 0.153810608886328
+        },
+        {
+          "family": "dispersion_shrinkage",
+          "family_complexity": 2,
+          "n_splits": 25,
+          "output_dirname": "narrow_dispersion_shrinkage",
+          "stage": "narrow",
+          "validation_graph_auc_mean": 0.8843333333333334,
+          "validation_graph_auc_std": 0.11575404960518658,
+          "validation_subgraph_auc_mean": 0.7560356751044957,
+          "validation_subgraph_auc_std": 0.16440558326973587
+        },
+        {
+          "family": "subgraph_attention",
+          "family_complexity": 2,
+          "n_splits": 25,
+          "output_dirname": "narrow_subgraph_attention",
+          "stage": "narrow",
+          "validation_graph_auc_mean": 0.8626666666666667,
+          "validation_graph_auc_std": 0.13509502828256365,
+          "validation_subgraph_auc_mean": 0.7612596966719621,
+          "validation_subgraph_auc_std": 0.15330220612825962
+        },
+        {
+          "family": "uncertainty_head",
+          "family_complexity": 2,
+          "n_splits": 25,
+          "output_dirname": "narrow_uncertainty_head",
+          "stage": "narrow",
+          "validation_graph_auc_mean": 0.8516666666666666,
+          "validation_graph_auc_std": 0.1386041525752786,
+          "validation_subgraph_auc_mean": 0.7663931646938402,
+          "validation_subgraph_auc_std": 0.1540808847937483
+        }
+      ],
+      "repeats": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "rescore_summary_csv": "/workspace/outputs/model_search_10x5_docker/rescore_validation_summary.csv",
+      "selected_configs_summary_csv": "/workspace/outputs/model_search_10x5_docker/selected_configs_summary.csv",
+      "summary_csv": "/workspace/outputs/model_search_10x5_docker/narrow_validation_summary.csv",
+      "top3_families": [
+        "dispersion_shrinkage",
+        "uncertainty_heuristic",
+        "subgraph_attention"
+      ]
+    }
+  },
+  "updated_at_utc": "2026-04-27T18:55:58+00:00"
+}

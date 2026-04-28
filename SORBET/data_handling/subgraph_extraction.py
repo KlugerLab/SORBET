@@ -12,6 +12,7 @@ def subgraph_extraction(tissue_graph: OmicsGraph, extraction_method: str, extrac
     Options for subgraph extaction include:
         "microenvironment": _microenvironment_subgraph_extraction,
         "microenvironment_weighted": _microenvironment_weighted_subgraph_extraction,
+        "microenvironment_weighted_unrestricted": _microenvironment_weighted_subgraph_extraction_unrestricted,
         "arbitrary": _arbitrary_subgraph_extraction,
         
     Args:
@@ -173,6 +174,88 @@ def _microenvironment_weighted_subgraph_extraction(
 
     return subgraphs
 
+
+def _microenvironment_weighted_subgraph_extraction_unrestricted(
+    tissue_graph: OmicsGraph,
+    marker: str,
+    k: int,
+    minimum_size: int,
+    n_subgraphs: int = 20,
+    node_mask_key: str = None,
+    random_state: int = None,
+    require_1hop_median: bool = False,
+) -> List[List[int]]:
+    """Subgraph extraction with seed nodes sampled with probability proportional to marker expression.
+    No restrictions: sampling WITH REPLACEMENT and OVERLAP allowed (same node can be seed multiple
+    times, subgraphs may overlap).
+
+    Validity: seed marker >= T, (optional) 1-hop median >= T if require_1hop_median,
+    k-hop size > minimum_size. Invalid seeds are skipped; up to max_attempts draws per slot.
+
+    Args:
+        tissue_graph: input OmicsGraph object
+        marker: marker to use as weights (e.g. "Mean.S100B")
+        k: expansion size around each cell
+        minimum_size: minimum number of cells in a subgraph
+        n_subgraphs: target number of subgraphs per tissue
+        node_mask_key: optional node mask for get_marker
+        random_state: optional seed for reproducibility
+        require_1hop_median: if True, require median marker in 1-hop neighborhood >= T (default False)
+
+    Returns:
+        List of subgraphs, each a list of vertex ids.
+    """
+    if random_state is not None:
+        rng = np.random.default_rng(random_state)
+    else:
+        rng = np.random.default_rng()
+
+    vertices, marker_values = tissue_graph.get_marker(marker, node_mask_key=node_mask_key)
+    vertices = np.asarray(vertices)
+    marker_values = np.asarray(marker_values, dtype=float)
+
+    weights = np.maximum(marker_values, 0.0)
+    total = weights.sum()
+    if total <= 0:
+        probs = np.ones(len(vertices)) / len(vertices)
+    else:
+        probs = weights / total
+
+    T = np.median(marker_values)
+    subgraphs = []
+    n_vertices = len(vertices)
+    max_attempts = max(n_subgraphs * 3, 100)
+
+    for _ in range(n_subgraphs):
+        for _ in range(max_attempts):
+            chosen_idx = rng.choice(n_vertices, p=probs)
+            m = vertices[chosen_idx]
+
+            if tissue_graph.get_marker(marker, nodes=[m], node_mask_key=node_mask_key)[1][0] < T:
+                continue
+            neighborhood_1 = list(tissue_graph.get_khop_neighborhood(m, 1))
+            if len(neighborhood_1) == 0:
+                continue
+            if require_1hop_median:
+                _, n1_values = tissue_graph.get_marker(marker, nodes=neighborhood_1, node_mask_key=node_mask_key)
+                if np.median(n1_values) < T:
+                    continue
+            neighborhood_k = list(tissue_graph.get_khop_neighborhood(m, k))
+            if len(neighborhood_k) <= minimum_size:
+                continue
+
+            neighborhood_k = list(neighborhood_k) + [m]
+            subgraphs.append(neighborhood_k)
+            break
+        else:
+            continue
+
+    if len(subgraphs) == 0:
+        subgraphs.append(list(vertices))
+
+    return subgraphs
+
+
 def _arbitrary_subgraph_extraction(tissue_graph: OmicsGraph, k: int, minimum_size: int, node_mask_key: str = None, overlap: int = 0):
     """Subgraph extraction via an arbitrary selection of (minimally-overlapping) subgraphs.
 
@@ -255,6 +338,7 @@ def _arbitrary_function_subgraph_extraction(tissue_graph: OmicsGraph, prioritize
 subgraph_extraction_methods = {
         "microenvironment": _microenvironment_subgraph_extraction,
         "microenvironment_weighted": _microenvironment_weighted_subgraph_extraction,
+        "microenvironment_weighted_unrestricted": _microenvironment_weighted_subgraph_extraction_unrestricted,
         "arbitrary": _arbitrary_subgraph_extraction,
         "arbitrary_ranking": _arbitrary_function_subgraph_extraction 
         }

@@ -13,8 +13,8 @@ import numpy as np
 import torch
 from torch_geometric.data import Data, Dataset, Batch
 
-from ..data_handling import OmicsGraph 
-from ..data_handling import load_omicsgraph, load_subgraph_masking_record
+from ..data_handling.graph_model import OmicsGraph, load_omicsgraph
+from ..data_handling.subgraph_extraction_utils import load_subgraph_masking_record
 
 class TorchOmicsDataset(Dataset):
     """The base torch_geometric dataset use for feeding data in to model training procedures
@@ -85,6 +85,9 @@ class TorchOmicsDataset(Dataset):
         # weights_only=False needed for PyTorch 2.6+ when loading torch_geometric Data objects
         data = torch.load(subgraph_fpath, weights_only=False)
         data.graph_id = self._graph_ids[idx]
+        # Multi-scale: parse scale from subgraph id (e.g. ..._s0_... -> 0, ..._s1_... -> 1)
+        subgraph_id = os.path.splitext(subgraph_fname)[0]
+        data.scale_id = 1 if "_s1_" in subgraph_id else 0
         return data
 
 def preprocess_subgraphs_for_torch(graphs_fpath: str, subgraph_masks_fpath: str, 
@@ -174,9 +177,10 @@ def _convert_masks(subgraph_masks_fpath: str, split: List[str] = None) -> Tuple[
 
 
 def make_batch_collate(overlap_edges_dict: Optional[Dict[str, np.ndarray]] = None):
-    """Return a collate_fn that adds graph_index (subgraph -> graph) and optionally meta_edge_index for SubgraphGNN.
+    """Return a collate_fn that adds graph_index, scale_index, and optionally meta_edge_index.
 
-    overlap_edges_dict: graph_id -> edge_index (2, E) in local subgraph indices. If None, only graph_index is set.
+    Sets batch.graph_index (subgraph -> graph id index) and batch.scale_index (0 or 1 for multi-scale).
+    overlap_edges_dict: graph_id -> edge_index (2, E) in local subgraph indices. If None, only graph_index and scale_index are set.
     """
     def collate_fn(batch_list: List[Data]) -> Batch:
         batch = Batch.from_data_list(batch_list)
@@ -189,6 +193,8 @@ def make_batch_collate(overlap_edges_dict: Optional[Dict[str, np.ndarray]] = Non
         graph_index = torch.tensor([gid_to_idx[g] for g in graph_ids], dtype=torch.long)
         batch.graph_index = graph_index
         batch.unique_graph_ids = unique_gids  # order matches graph_index 0, 1, ...
+        scale_ids = [getattr(d, "scale_id", 0) for d in batch_list]
+        batch.scale_index = torch.tensor(scale_ids, dtype=torch.long)
 
         if overlap_edges_dict is not None:
             meta_edges = []

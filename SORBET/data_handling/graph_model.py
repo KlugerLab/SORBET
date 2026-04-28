@@ -165,9 +165,12 @@ class OmicsGraph:
             meta_marker_data = None
 
         omics_graph = OmicsGraph(V, E, X, markers_list, self.graph_label, meta_marker_data)
-        for ki, (_markers, _data) in self.node_attributes.items():
+        for ki, attr in self.node_attributes.items():
             if ki in {KEY_metadata, KEY_unnormalized_data}:
                 continue
+            if attr is None:
+                continue
+            _markers, _data = attr
             
             omics_graph.set_node_data(np.copy(_data[node_mask]), ki, _markers)
 

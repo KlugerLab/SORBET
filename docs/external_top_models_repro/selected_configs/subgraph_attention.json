@@ -1,0 +1,23 @@
+{
+  "batch_size": 64,
+  "conv_channels_0": 64,
+  "conv_channels_1": 64,
+  "conv_channels_2": 32,
+  "conv_channels_n_layers": 3,
+  "dropout": 0.4,
+  "embedding_linear_channels_0": 32,
+  "embedding_linear_channels_n_layers": 1,
+  "epochs": 50,
+  "graph_loss_weight": 0.05,
+  "in_linear_channels_0": 64,
+  "in_linear_channels_n_layers": 1,
+  "l1_penalty": 0.0,
+  "learning_rate": 0.0001,
+  "out_linear_channels_0": 64,
+  "out_linear_channels_1": 32,
+  "out_linear_channels_n_layers": 2,
+  "pooling_fn": "set2set",
+  "restarts": 1,
+  "subgraph_attention": true,
+  "topk_pooling": 0.0
+}

@@ -54,8 +54,21 @@ def _parse_hyperparameter_type(trial: Trial, space: List[Any], hparam_name: str,
         hparam_name: name of the sampled hyperparameter
         hparam_log_space: whether the value is sampled from a logarithmic space
     """
-    # Implements assumption of categorical choice or range depending on the length of <space>
-    _choice_or_range = lambda f: f(hparam_name, *space) if len(space) == 2 else trial.suggest_categorical(hparam_name, space)
+    # Implements assumption of categorical choice or range depending on the length of <space>.
+    # A special case is needed for log-scaled floats that include zero, e.g. graph_loss_weight=[0.0, 0.1].
+    # Optuna cannot sample a logarithmic float range with low <= 0, and in this codebase those
+    # zero-inclusive two-point spaces are intended as discrete choices ("off" vs "on"), not ranges.
+    def _choice_or_range(f):
+        if len(space) != 2:
+            return trial.suggest_categorical(hparam_name, space)
+        if hparam_type == float and hparam_log_space:
+            try:
+                low, high = float(space[0]), float(space[1])
+            except Exception:
+                low, high = None, None
+            if low is not None and high is not None and (low <= 0 or high <= 0):
+                return trial.suggest_categorical(hparam_name, list(space))
+        return f(hparam_name, *space)
 
     if hparam_type == int:
         _choice_or_range(trial.suggest_int)

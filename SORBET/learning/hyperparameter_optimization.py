@@ -18,11 +18,32 @@ from ray.tune.search.optuna import OptunaSearch
 from optuna.samplers import RandomSampler, TPESampler, CmaEsSampler 
 
 from .dataset import TorchOmicsDataset, make_batch_collate, load_overlap_edges_for_masks
-from .train import train_model, _training_hyperparamters_types 
+from .train import train_model, _training_hyperparamters_types
+
+
+def get_collate_fn_for_config(config: Dict[str, Any], subgraph_masks_fpath: Optional[str] = None):
+    """Return the collate_fn that should be used for training with this config (graph_index, overlap, etc.)."""
+    pooling_fn = config.get("pooling_fn", "global_max")
+    graph_loss_weight = config.get("graph_loss_weight", 0.0)
+    uncertainty_weighting = config.get("uncertainty_weighting", "none")
+    multi_scale = config.get("multi_scale", False)
+    aggregation_mode = config.get("aggregation_mode", "heuristic")
+    subgraph_attention = config.get("subgraph_attention", False)
+    uncertainty_head = config.get("uncertainty_head", False)
+    if pooling_fn.startswith("subgraph_gnn") or pooling_fn == "multi_head_attention":
+        overlap_dict = load_overlap_edges_for_masks(subgraph_masks_fpath) if (subgraph_masks_fpath and pooling_fn.startswith("subgraph_gnn")) else None
+        return make_batch_collate(overlap_dict)
+    if (graph_loss_weight > 0 or uncertainty_weighting == "heuristic" or multi_scale or
+            aggregation_mode == "dispersion_shrinkage" or subgraph_attention or uncertainty_head):
+        return make_batch_collate(None)
+    return None
 from .hyperparameter_optimization_utils import _serialize_layer_structure, _deserialize_layer_structure, _parse_hyperparameter_type
 from .hyperparameter_optimization_utils import get_model_and_training_specifications 
 
-from .predict import predict_graphs_from_subgraphs
+from .eval_utils import summarize_graph_predictions
+
+
+_CONFIG_CONSTANT_PASSTHROUGH_KEYS = {"use_soft_labels"}
 
 
 def generate_fixed_configs(model_hyperparameters: Dict[str, Any], n_configs: int, random_seed: int = 42
@@ -72,9 +93,10 @@ def generate_fixed_configs(model_hyperparameters: Dict[str, Any], n_configs: int
     return configs
 
 
-def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath: str, subgraph_dirpath: Any, subgraph_masks_fpath: Any, 
+def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath: str, subgraph_dirpath: Any, subgraph_masks_fpath: Any,
         model_type: Any, in_data_dimension: int, random_seed: Optional[int] = None, tensorboard: Optional[str] = None,
-        fixed_configs: Optional[List[Dict[str, Any]]] = None, use_early_stopping: bool = False):
+        fixed_configs: Optional[List[Dict[str, Any]]] = None, use_early_stopping: bool = False,
+        graph_soft_labels: Optional[Dict[str, float]] = None):
     """The standard objective function, defined for use with Ray / Optuna.
     Estimated performance is reported using the tune framework (not returned), as is typical.
 
@@ -95,13 +117,7 @@ def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath:
     else:
         full_config = config
     train_params, model_structure = get_model_and_training_specifications(full_config, model_type, in_data_dimension, random_seed)
-
-    pooling_fn = full_config.get("pooling_fn", "global_max")
-    if pooling_fn.startswith("subgraph_gnn") or pooling_fn == "multi_head_attention":
-        overlap_dict = load_overlap_edges_for_masks(subgraph_masks_fpath) if pooling_fn.startswith("subgraph_gnn") else None
-        train_params["collate_fn"] = make_batch_collate(overlap_dict)
-    else:
-        train_params["collate_fn"] = None
+    train_params["collate_fn"] = get_collate_fn_for_config(full_config, subgraph_masks_fpath)
 
     graph_aurocs = list()
     aurocs = list()
@@ -125,29 +141,33 @@ def objective(config: Dict[str, any], data_split: List[Tuple[list]], root_fpath:
         report_callback = _report_callback if use_early_stopping else None
         with warnings.catch_warnings():  # Ignore warnings arising from CUDA scatter not being handled well
             warnings.filterwarnings('ignore')
-            _, (_preds, _labs, _gids), acc, tl, vl = train_model(
+            maybe_graph_soft = graph_soft_labels if full_config.get("use_soft_labels") else None
+            _, res_tuple, acc, tl, vl = train_model(
                 model_type, model_structure, [train_ds, test_ds],
                 report_callback=report_callback,
+                graph_soft_labels=maybe_graph_soft,
                 **train_params,
                 print_lvl=0, tensorboard_dir=tensorboard, random_seed=random_seed,
             )
+        _preds, _labs = res_tuple[0], res_tuple[1]
+        _test_aux = res_tuple[3] if len(res_tuple) > 3 else None
+        _subgraph_ids = [os.path.splitext(n)[0] for n in test_ds.processed_file_names]
 
         _auroc = roc_auc_score(_labs, _preds)
         aurocs.append(_auroc)
-
-        subgraph_ids_for_comb = _gids if _gids is not None else test_ds._processed_files
-        _, _ls, _ps = predict_graphs_from_subgraphs(subgraph_ids_for_comb, _labs, _preds)
-        _auroc_comb = roc_auc_score(_ls, _ps)
-        graph_aurocs.append(_auroc_comb)
+        _summary = summarize_graph_predictions(full_config, _subgraph_ids, _labs, _preds, test_aux=_test_aux)
+        graph_aurocs.append(_summary["graph_auroc_mean"])
 
     mean_auroc = np.mean(aurocs)
-    tune.report(auroc=mean_auroc) 
+    mean_graph_auroc = np.mean(graph_aurocs)
+    tune.report(auroc=mean_auroc, graph_auroc=mean_graph_auroc)
 
 def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, subgraph_dirpath: Any, subgraph_masks_fpath: Any, 
         input_data_dimension: int, model_type: Any, model_hyperparameters: Dict[str, Any], set_model: bool = False, 
         tensorboard_dir: str = None, ray_run_config_kwargs: dict = None, ray_temp_dir: Optional[str] = None,
         num_model_evals: int = 100, n_cpus: int = 12, n_gpus: int = 6, allow_fractional: float = 0, random_seed: Optional[int] = None,
-        fixed_configs: Optional[List[Dict[str, Any]]] = None, use_early_stopping: bool = True) -> tune.ResultGrid:
+        fixed_configs: Optional[List[Dict[str, Any]]] = None, use_early_stopping: bool = True,
+        graph_soft_labels: Optional[Dict[str, float]] = None, selection_metric: str = "auroc") -> tune.ResultGrid:
     """The central function for hyperparameter optimization. Called to set-up and run Ray-tuning.
 
     Args:
@@ -173,6 +193,14 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
         A ray tune ResultGrid object summarizing the results of the experiment. 
     """
 
+    if selection_metric not in {"auroc", "graph_auroc"}:
+        raise ValueError(f"Unsupported selection metric: {selection_metric}")
+    if selection_metric == "graph_auroc" and use_early_stopping:
+        raise ValueError(
+            "graph_auroc selection is incompatible with early stopping in the current objective path. "
+            "Disable early stopping for graph-level search."
+        )
+
     # Identify available resources and infer concurrent jobs:
     # NOTE: Assumes that n. GPUs <= n. CPUs. This seems like the right assumption generally, but may need to be addressed in future iterations.
     # Avoid division by zero when n_gpus=0 (e.g. CUDA_VISIBLE_DEVICES with busy/unavailable device).
@@ -189,13 +217,23 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
     if ray_run_config_kwargs is None:
         ray_run_config_kwargs = {'verbose': 1}
 
-    # Initialize Ray instance (use unique temp dir when running multiple experiments in parallel)
+    # Initialize Ray instance (use unique temp dir when running multiple experiments in parallel).
+    # The Docker training image does not include Ray dashboard extras; disabling the dashboard avoids
+    # intermittent agent-registration failures that can kill otherwise healthy local clusters.
+    if ray.is_initialized():
+        ray.shutdown()
+    ray_init_kwargs = {
+        "include_dashboard": False,
+        "ignore_reinit_error": True,
+        "log_to_driver": False,
+        "num_cpus": max(1, int(n_cpus)),
+        "num_gpus": max(0, int(n_gpus)),
+    }
+    os.environ.setdefault("RAY_USAGE_STATS_ENABLED", "0")
     if ray_temp_dir:
-        import os
         os.makedirs(ray_temp_dir, exist_ok=True)
-        ray.init(_temp_dir=ray_temp_dir)
-    else:
-        ray.init()
+        ray_init_kwargs["_temp_dir"] = ray_temp_dir
+    ray.init(**ray_init_kwargs)
 
     # Set-up: fixed configs (fair comparison) or Optuna search
     if fixed_configs is not None:
@@ -213,16 +251,17 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
             random_seed=random_seed,
             tensorboard=tensorboard_dir,
             fixed_configs=fixed_configs,
+            graph_soft_labels=graph_soft_labels,
         )
     else:
         model_specification = model_type.get_model_specification()
         hparam_suggestion_fn = partial(_define_by_run_func, model_hyperparameters=model_hyperparameters, model_specification=model_specification, pre_defined_model=set_model)
         sampler = RandomSampler(seed=random_seed if random_seed is not None else 42)
-        search = OptunaSearch(space=hparam_suggestion_fn, metric="auroc", mode="max", sampler=sampler)
+        search = OptunaSearch(space=hparam_suggestion_fn, metric=selection_metric, mode="max", sampler=sampler)
         param_space = None
         scheduler = (
             MedianStoppingRule(
-                metric="auroc",
+                metric=selection_metric,
                 mode="max",
                 time_attr="training_iteration",
                 grace_period=5,
@@ -248,6 +287,7 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
             random_seed=random_seed,
             tensorboard=tensorboard_dir,
             use_early_stopping=use_early_stopping,
+            graph_soft_labels=graph_soft_labels,
         )
 
     tuner_kw = dict(
@@ -259,10 +299,11 @@ def hyperparameter_optimization(data_split: List[Tuple[list]], root_fpath: str, 
         tuner_kw["param_space"] = param_space
     tuner = tune.Tuner(**tuner_kw)
 
-    results = tuner.fit()
-    
-    # Shutdown Ray instance:
-    ray.shutdown()
+    try:
+        results = tuner.fit()
+    finally:
+        # Always tear Ray down so sequential split runs do not inherit stale state.
+        ray.shutdown()
 
     return results
 
@@ -312,6 +353,19 @@ def _define_by_run_func(trial: optuna.trial,
             config_constants[param_name] = param_space[0]
         else:
             _parse_hyperparameter_type(trial, param_space, param_name, param_type, param_log_space)
+
+    for extra_key in _CONFIG_CONSTANT_PASSTHROUGH_KEYS:
+        if extra_key not in model_hyperparameters or extra_key in config_constants:
+            continue
+        extra_space = model_hyperparameters[extra_key]
+        if isinstance(extra_space, list):
+            if len(extra_space) != 1:
+                raise ValueError(
+                    f"Non-model passthrough key '{extra_key}' must be fixed to a single value, got: {extra_space}"
+                )
+            config_constants[extra_key] = extra_space[0]
+        else:
+            config_constants[extra_key] = extra_space
 
     if len(config_constants) > 0:
         return config_constants

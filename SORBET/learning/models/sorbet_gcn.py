@@ -20,10 +20,49 @@ from .pooling import create_attention_pooler
 _VanillaSORBETSpecification = StructureSpecification(
         model_serializable_parameters = ["in_linear_channels", "conv_channels", "embedding_linear_channels", "out_linear_channels"],
         model_non_serializable_parameters = [("dropout", float, False), ("pooling_fn", "choice", False), ("block", "choice", False),
-            ("l1_penalty", float, True), ("topk_pooling", int, False), ("label_smoothing", float, True), ("conv_type", "choice", False)],
+            ("l1_penalty", float, True), ("topk_pooling", int, False), ("label_smoothing", float, True), ("conv_type", "choice", False),
+            ("graph_loss_weight", float, True), ("uncertainty_weighting", "choice", False), ("multi_scale", bool, False),
+            ("aggregation_mode", "choice", False), ("dispersion_scale", float, True), ("subgraph_attention", bool, False), ("uncertainty_head", bool, False)],
         model_input_specifier = "in_channel",
         random_seed_specifier = "random_seed"
         )
+
+
+class SubgraphAttentionAggregator(torch.nn.Module):
+    """Learnable attention over subgraphs per graph: key from (embedding, logit), query = mean embedding per graph, value = logit."""
+
+    def __init__(self, embed_dim: int, key_dim: int = 32):
+        super().__init__()
+        self.embed_dim = embed_dim
+        self.key_dim = key_dim
+        self.key_proj = Linear(embed_dim + 1, key_dim)
+        self.query_proj = Linear(embed_dim, key_dim)
+
+    def forward(self, embedding: Tensor, logits: Tensor, graph_index: Tensor) -> Tensor:
+        # embedding: (N, C), logits: (N, 1), graph_index: (N,) -> (G, 1)
+        N = embedding.size(0)
+        G = int(graph_index.max().item()) + 1
+        key = self.key_proj(torch.cat([embedding, logits], dim=1))  # (N, key_dim)
+        query_graph = torch.zeros(G, self.embed_dim, device=embedding.device, dtype=embedding.dtype)
+        query_graph.scatter_add_(0, graph_index.unsqueeze(1).expand(-1, self.embed_dim), embedding)
+        count = torch.zeros(G, 1, device=embedding.device, dtype=embedding.dtype)
+        count.scatter_add_(0, graph_index.unsqueeze(1), torch.ones_like(graph_index, dtype=embedding.dtype).unsqueeze(1))
+        count = count.clamp(min=1)
+        query_graph = query_graph / count
+        query = self.query_proj(query_graph)  # (G, key_dim)
+        scores = (key * query[graph_index]).sum(dim=1)  # (N,)
+        # Per-graph softmax then weighted sum of logits
+        logits_flat = logits.squeeze(1)
+        out_list = []
+        for g in range(G):
+            mask = graph_index == g
+            if mask.sum() == 0:
+                out_list.append(torch.zeros(1, device=embedding.device, dtype=embedding.dtype))
+                continue
+            s_g = scores[mask]
+            alpha = torch.softmax(s_g, dim=0)
+            out_list.append((alpha * logits_flat[mask]).sum().unsqueeze(0))
+        return torch.stack(out_list, dim=0).unsqueeze(1)
 
 
 class LabelSmoothingBCEWithLogitsLoss(torch.nn.Module):
@@ -58,7 +97,14 @@ class GCNSorbetBase(BaseGraphModel):
             pooling_fn: pool = "global_mean", topk_pooling: int = None,
             loss_fn: torch.nn = BCEWithLogitsLoss, l1_penalty: Union[float, None] = None,
             label_smoothing: float = 0.0, conv_type: str = "gcn",
-            random_seed: Optional[int] = None
+            graph_loss_weight: float = 0.0,
+            uncertainty_weighting: str = "none",
+            multi_scale: bool = False,
+            aggregation_mode: str = "heuristic",
+            dispersion_scale: float = 1.0,
+            subgraph_attention: bool = False,
+            uncertainty_head: bool = False,
+            random_seed: Optional[int] = None,
             ):
         """
         Args:
@@ -157,10 +203,40 @@ class GCNSorbetBase(BaseGraphModel):
         else:
             self.loss_function = loss_fn()
         self.l1_penalty = l1_penalty if l1_penalty is not None else 0
+        self.graph_loss_weight = float(graph_loss_weight) if graph_loss_weight is not None else 0.0
+        self.uncertainty_weighting = str(uncertainty_weighting) if uncertainty_weighting is not None else "none"
+        self.multi_scale = bool(multi_scale) if multi_scale is not None else False
+        self.aggregation_mode = str(aggregation_mode) if aggregation_mode is not None else "heuristic"
+        self.dispersion_scale = float(dispersion_scale) if dispersion_scale is not None else 1.0
+        self.subgraph_attention = bool(subgraph_attention) if subgraph_attention is not None else False
+        self.uncertainty_head = bool(uncertainty_head) if uncertainty_head is not None else False
+        if self.multi_scale:
+            self.multi_scale_linear = Linear(2 * _embed_dim, 1)
+        else:
+            self.multi_scale_linear = None
+        if self.subgraph_attention:
+            self.subgraph_attention_module = SubgraphAttentionAggregator(_embed_dim)
+        else:
+            self.subgraph_attention_module = None
+        if self.uncertainty_head:
+            self.uncertainty_head_layer = Linear(_embed_dim, 1)
+        else:
+            self.uncertainty_head_layer = None
 
     def forward(self, x: Tensor, edge_index: Tensor, batch: Tensor, data=None) -> Tensor:
         """See base.py for specification. When pooling is subgraph_gnn or multi_head_attention, pass data (Batch) for data.graph_index and optionally data.meta_edge_index."""
         x = self.get_cell_embedding(x, edge_index, batch)
+        scale_index = getattr(data, "scale_index", None) if data is not None else None
+        if self.multi_scale and scale_index is not None and self.multi_scale_linear is not None:
+            x = self.get_subgraph_embedding(x, edge_index, batch)
+            graph_index = data.graph_index
+            graph_scale_index = graph_index * 2 + scale_index
+            x = global_mean_pool(x, graph_scale_index)
+            n_graphs = int(graph_index.max().item()) + 1
+            x = x.view(n_graphs, -1)
+            x = self.multi_scale_linear(x)
+            x = x[graph_index]
+            return x
         if self.returns_graph_level and data is not None and getattr(data, "graph_index", None) is not None:
             # Two-stage: node -> subgraph (mean), then subgraph -> graph (learned pooler)
             x = global_mean_pool(x, batch)
@@ -176,15 +252,29 @@ class GCNSorbetBase(BaseGraphModel):
         else:
             x = self.get_subgraph_embedding(x, edge_index, batch)
 
+        x_embed = x
         for ll in self.out_linear_layers:
             x = ll(x)
+        logits = x
 
-        return x
+        aux = None
+        if self.uncertainty_head and self.uncertainty_head_layer is not None:
+            log_var = self.uncertainty_head_layer(x_embed)
+            aux = {"log_var": log_var}
+        if self.subgraph_attention and self.subgraph_attention_module is not None and data is not None and getattr(data, "graph_index", None) is not None:
+            graph_logits = self.subgraph_attention_module(x_embed, logits, data.graph_index)
+            aux = aux or {}
+            aux["graph_logits"] = graph_logits
+
+        if aux is not None:
+            return (logits, aux)
+        return logits
     
     def predict(self, x: Tensor, edge_index: Tensor, batch: Tensor, data=None) -> Tensor:
         """See base.py for specification. Pass data when using subgraph_gnn or multi_head_attention."""
-        x = self.forward(x, edge_index, batch, data=data)
-        return self.output_nonlin(x)
+        out = self.forward(x, edge_index, batch, data=data)
+        logits = out[0] if isinstance(out, tuple) else out
+        return self.output_nonlin(logits)
 
     def get_loss_function(self, predictions: Tensor, labels: Tensor) -> Tensor:
         """See base.py for specification

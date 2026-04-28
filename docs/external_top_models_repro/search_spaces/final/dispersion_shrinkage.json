@@ -1,0 +1,79 @@
+{
+  "aggregation_mode": [
+    "dispersion_shrinkage"
+  ],
+  "batch_size": [
+    64
+  ],
+  "conv_channels": [
+    3,
+    4,
+    [
+      32,
+      64
+    ]
+  ],
+  "dispersion_scale": [
+    1.0
+  ],
+  "dropout": [
+    0.1,
+    0.2,
+    0.3,
+    0.4
+  ],
+  "embedding_linear_channels": [
+    1,
+    1,
+    [
+      32,
+      64
+    ]
+  ],
+  "epochs": [
+    50,
+    100
+  ],
+  "graph_loss_weight": [
+    0.05,
+    0.1,
+    0.2
+  ],
+  "in_linear_channels": [
+    1,
+    1,
+    [
+      32,
+      64
+    ]
+  ],
+  "input_dims": 960,
+  "is_set_model": false,
+  "l1_penalty": [
+    0.0
+  ],
+  "learning_rate": [
+    0.0001,
+    0.0003,
+    0.001,
+    0.003
+  ],
+  "out_linear_channels": [
+    1,
+    2,
+    [
+      32,
+      64
+    ]
+  ],
+  "pooling_fn": [
+    "set2set"
+  ],
+  "random_seed": 42,
+  "restarts": [
+    1
+  ],
+  "topk_pooling": [
+    0.0
+  ]
+}

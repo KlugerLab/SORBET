@@ -1,4 +1,4 @@
-from typing import List, Dict, Callable
+from typing import List, Dict, Callable, Union
 import os, sys
 import pickle
 import csv
@@ -8,6 +8,38 @@ import numpy as np
 
 from .graph_model import OmicsGraph, load_omicsgraph, dump_omicsgraph
 from .subgraph_extraction import subgraph_extraction
+
+
+def compute_overlap_edges(subgraph_masking: "SubgraphMasking") -> Dict[str, np.ndarray]:
+    """Compute overlap edges for SubgraphGNN: two subgraphs are connected if they share at least one node.
+
+    Returns:
+        overlap_edges: dict mapping graph_id -> edge_index (2, E) in local subgraph indices (0..n_subgraphs-1).
+    """
+    overlap_edges = {}
+    for graph_id, subgraph_ids in subgraph_masking.subgraph_mapping.items():
+        if not subgraph_ids:
+            overlap_edges[graph_id] = np.zeros((2, 0), dtype=np.int64)
+            continue
+        n = len(subgraph_ids)
+        masks = []
+        for sid in subgraph_ids:
+            m = subgraph_masking.masks.get(sid)
+            if m is None:
+                masks.append(np.zeros(1, dtype=bool))  # placeholder if missing
+            else:
+                masks.append(np.asarray(m, dtype=bool))
+        edges = []
+        for i in range(n):
+            for j in range(i + 1, n):
+                if (masks[i] & masks[j]).any():
+                    edges.append((i, j))
+                    edges.append((j, i))
+        if edges:
+            overlap_edges[graph_id] = np.array(edges, dtype=np.int64).T  # (2, E)
+        else:
+            overlap_edges[graph_id] = np.zeros((2, 0), dtype=np.int64)
+    return overlap_edges
         
 class SubgraphMasking:
     """
@@ -87,8 +119,36 @@ def get_subgraphs_from_omics_graph(input_graph: OmicsGraph, graph_name: str, gra
             masks = mask_mapping_dct
             )
 
+def get_multiscale_subgraph_masking(
+    complete_graphs_dirpath: str,
+    extraction_configs: List[Dict],
+) -> SubgraphMasking:
+    """Produce SubgraphMasking with two (or more) scales. Subgraph IDs get _s0_, _s1_, ... in the id for scale.
+
+    extraction_configs: list of dicts, each with "method" and extraction args (e.g. marker, k, n_subgraphs).
+    """
+    from .subgraph_extraction import subgraph_extraction
+    merged_graphs = {}
+    merged_mapping = {}
+    merged_masks = {}
+    for scale, cfg in enumerate(extraction_configs):
+        method = cfg.get("method", "microenvironment_weighted_unrestricted")
+        args = {k: v for k, v in cfg.items() if k != "method"}
+        extraction_fn = lambda g, m=method, a=args: subgraph_extraction(g, m, a)
+        masking = get_subgraphs_from_dataset(complete_graphs_dirpath, extraction_fn)
+        merged_graphs.update(masking.graphs)
+        for graph_id, subgraph_ids in masking.subgraph_mapping.items():
+            new_ids = []
+            for sid in subgraph_ids:
+                # e.g. graph_sg_0 -> graph_sg_s0_0
+                new_id = sid.replace("_sg_", "_sg_s{}_".format(scale), 1)
+                new_ids.append(new_id)
+                merged_masks[new_id] = masking.masks[sid]
+            merged_mapping[graph_id] = merged_mapping.get(graph_id, []) + new_ids
+    return SubgraphMasking(graphs=merged_graphs, subgraph_mapping=merged_mapping, masks=merged_masks)
+
+
 def get_subgraphs_from_dataset(complete_graphs_dirpath: str, subgraph_extraction_fn: Callable[[OmicsGraph], List[List[int]]]) -> SubgraphMasking:
-    pass
     """Converts OmicsGraph objects into subgraphs using a specified subgraph extraction algorithm.
     
     Args:

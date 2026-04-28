@@ -1,0 +1,16 @@
+{
+  "image": "sorbet:latest",
+  "image_id": "sha256:a97dbbb786404d265950ff20e23365156f43b0f2fa4944c1632ea3faadc4b6cc",
+  "image_created_utc": "2026-04-16T20:26:44.795741464Z",
+  "python_executable": "/usr/local/bin/python",
+  "python_version": "3.10.20",
+  "packages": {
+    "numpy": "1.26.4",
+    "optuna": "4.8.0",
+    "pandas": "2.3.3",
+    "ray": "2.6.2",
+    "sklearn": "1.7.2",
+    "torch": "1.13.1+cu117",
+    "torch_geometric": "2.7.0"
+  }
+}

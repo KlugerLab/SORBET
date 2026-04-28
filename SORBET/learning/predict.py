@@ -1,4 +1,4 @@
-from typing import List, Tuple, Any
+from typing import List, Tuple, Any, Optional
 import os
 import re
 import csv
@@ -50,7 +50,7 @@ def predict_subgraphs(input_dirpath: str, root_fpath: str, metadata_files: str, 
         subgraph_descriptors.extend(_process_subgraph_ids(fpaths))
         
         test_dataloader = DataLoader(test_ds, shuffle=False, batch_size=batch_size)
-        _preds, _labs = _test_step(model, test_dataloader, device)
+        _preds, _labs, _ = _test_step(model, test_dataloader, device)
         predictions.extend(_preds)
         labels.extend(_labs)
     
@@ -148,11 +148,35 @@ def _process_subgraph_ids(fpaths, sg_pattern: str = "_sg_(\d+)") -> List[Tuple[s
     return subgraph_descriptors 
 
 # TODO: Use consistent style for global variables (convert to CAPITALS).
+def _weighted_mean_confident(logits: np.ndarray) -> float:
+    """Heuristic uncertainty weighting: weight by confidence 2*|sigmoid(logit)-0.5|."""
+    logits = np.asarray(logits, dtype=np.float64)
+    p = 1.0 / (1.0 + np.exp(-np.clip(logits, -50, 50)))
+    w = 2 * np.abs(p - 0.5)
+    w = np.maximum(w, 1e-8)
+    return float(np.average(logits, weights=w))
+
+
+def _dispersion_shrinkage(probs: np.ndarray, dispersion_scale: float = 1.0) -> float:
+    """Per-graph: shrink mean logit toward 0 when std of logits is high. Returns probability."""
+    probs = np.asarray(probs, dtype=np.float64).clip(1e-6, 1 - 1e-6)
+    logits = np.log(probs / (1 - probs))
+    mu = float(np.mean(logits))
+    std = float(np.std(logits))
+    if std < 1e-10:
+        return float(1.0 / (1.0 + np.exp(-mu)))
+    lam = min(1.0, std / dispersion_scale)
+    out_logit = (1.0 - lam) * mu
+    return float(1.0 / (1.0 + np.exp(-np.clip(out_logit, -50, 50))))
+
+
 _strategies = {
             "median": np.median,
             "mean": np.mean,
             "max": np.max,
-            "geometric_mean": lambda a: np.power(np.prod(a), 1 / a.size)
+            "geometric_mean": lambda a: np.power(np.prod(a), 1 / a.size),
+            "weighted_mean": _weighted_mean_confident,
+            "dispersion_shrinkage": lambda a: _dispersion_shrinkage(a, 1.0),
         }
 def predict_graphs(input_dirpath: str, combination_strategy: str, 
         subgraphs_fname: str = _output_combined_subgraph_fname, tissues_fname: str = _output_combined_graph_fname
@@ -235,31 +259,38 @@ def load_graph_predictions(input_dirpath: str, tissue_fname: str = _output_combi
 
     return loaded_data
 
-def predict_graphs_from_subgraphs(subgraph_ids: List[str], labels: List[int], predictions: List[float], combination_strategy: str = "mean") -> Tuple[list, list, list]:
+def predict_graphs_from_subgraphs(
+    subgraph_ids: List[str], labels: List[int], predictions: List[float], combination_strategy: str = "mean",
+    subgraph_weights: Optional[List[float]] = None, subgraph_variances: Optional[List[float]] = None,
+) -> Tuple[list, list, list]:
     """Predicts graphs based on subgraph ID. Helper function.
 
-    Args:
-        subgraph_ids: list of subgraph IDs
-        labels: subgraph labels corresponding to subgraph_ids list
-        predictions: subgraph predictions corresponding to subgraph_ids list
-        combination_strategy: method for combining values. Can be `median`, `mean` or `geometric_mean`, corresponding to those functions
-    
-    Returns:
-        Three lists of the same size inccluding graph IDs, graph labels, and graph predictions. 
+    When subgraph_weights or subgraph_variances are provided, graph-level prediction is weighted mean
+    (weight = subgraph_weights or 1/(1+subgraph_variances)).
     """
-    combine_fn = _strategies[combination_strategy]
+    combine_fn = _strategies.get(combination_strategy, np.mean)
+    weights = None
+    if subgraph_variances is not None and len(subgraph_variances) == len(predictions):
+        weights = [1.0 / (1.0 + float(v)) for v in subgraph_variances]
+    elif subgraph_weights is not None and len(subgraph_weights) == len(predictions):
+        weights = list(subgraph_weights)
 
     _per_graph = defaultdict(list)
-    for sgi, li, pi in zip(subgraph_ids, labels, predictions):
+    for i, (sgi, li, pi) in enumerate(zip(subgraph_ids, labels, predictions)):
         gi = sgi.split("sg")[0]
-        _per_graph[gi].append((li, pi))
+        w = weights[i] if weights is not None else None
+        _per_graph[gi].append((li, pi, w))
 
     graph_ids, graph_labels, graph_predictions = list(), list(), list()
     for gi, pred_tuples in _per_graph.items():
         graph_ids.append(gi)
         graph_labels.append(pred_tuples[0][0])
-        
         _sg_predictions = np.array([t[1] for t in pred_tuples])
-        graph_predictions.append(combine_fn(_sg_predictions))
-    
+        if pred_tuples[0][2] is not None:
+            _w = np.array([t[2] for t in pred_tuples], dtype=np.float64)
+            _w = np.maximum(_w, 1e-8)
+            graph_predictions.append(float(np.average(_sg_predictions, weights=_w)))
+        else:
+            graph_predictions.append(combine_fn(_sg_predictions))
+
     return graph_ids, graph_labels, graph_predictions
