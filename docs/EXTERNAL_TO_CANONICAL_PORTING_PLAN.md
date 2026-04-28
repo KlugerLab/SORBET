@@ -16,6 +16,13 @@ Local availability note:
 
 The active source of truth for this package is therefore the external workspace at `/home/shay/SORBET`.
 
+Submission-ready external branch:
+
+- Branch: `external-top-models-submission-ready`
+- Package commit: `f7c6b3d11c283b5fb07e0cf8530d735c842e20b3`
+- Commit purpose: preserve the run-critical dirty/untracked code paths plus a compact tracked provenance package under `docs/external_top_models_repro/`
+- Note: a later documentation-only commit may sit on top of this package commit; use the branch HEAD for porting and use this commit hash to identify the first complete code/provenance snapshot.
+
 ## 1. Fixed Mask Conclusion
 
 The external top-model final runs used a fixed precomputed mask file, not stochastic anchors.

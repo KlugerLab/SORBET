@@ -35,6 +35,13 @@ Canonical porting plan:
 
 - `docs/EXTERNAL_TO_CANONICAL_PORTING_PLAN.md`
 
+Submission packaging addendum, 2026-04-28:
+
+- A clean external branch was created for porting: `external-top-models-submission-ready`
+- The first complete code/provenance package commit is `f7c6b3d11c283b5fb07e0cf8530d735c842e20b3`
+- The `Git State` section below preserves the original dirty external run state, because that is the state that produced the recorded outputs.
+- For canonical porting, use the submission branch HEAD plus the compact tracked package under `docs/external_top_models_repro/`.
+
 ## 1. Git State
 
 Repository metadata at audit time:
