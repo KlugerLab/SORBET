@@ -45,9 +45,10 @@ Reference manifest:
 
 Important distinction:
 
-- The reference graphs contain historical normalization keys including `spanorm`, `to-range`, and `z-normalize`.
-- The promoted regenerated run plan adds `spanorm_to_range` from regenerated `to-range` features using `scripts/add_spanorm_to_graphs.py`.
-- This is intentional: reference graphs validate expected counts/shapes, while regenerated graphs define the promoted-model inputs.
+- The reference run scripts use dataset-specific feature normalization, not the CosMx `spanorm_to_range` key.
+- IMC performance and downstream scripts in `/banach1/joe/share/SORBET/scripts/imc_run_perf.sh` use `z-normalize`.
+- CODEX performance scripts in `/banach1/joe/share/SORBET/scripts/codex_run_perf.sh` use `to-range`.
+- The promoted regenerated run plan follows those dataset-specific normalization choices. The earlier direct-transfer `spanorm_to_range` IMC/CODEX run is superseded and should not be cited as final.
 
 ## Current Staging Root
 
@@ -74,10 +75,9 @@ The target prints Docker commands that:
 
 1. regenerate IMC graphs from `/banach1/joe/projects/SORBET/data/IMC/raw_data`
 2. regenerate CODEX graphs from `/banach1/joe/projects/SORBET/data/CODEX/raw_data`
-3. add `spanorm_to_range` from `to-range` with `scripts/add_spanorm_to_graphs.py`
-4. regenerate IMC/CODEX masks with dataset-specific markers
-5. regenerate the CosMx fixed-mask pipeline for checksum comparison
-6. validate the regenerated artifact packet
+3. regenerate IMC/CODEX masks with dataset-specific markers
+4. regenerate the CosMx fixed-mask pipeline for checksum comparison
+5. validate the regenerated artifact packet
 
 Dataset mask policy:
 
@@ -116,7 +116,7 @@ make validate-regenerated-artifacts
 - graph count
 - graph labels
 - feature dimensions
-- `spanorm_to_range` availability
+- dataset-specific normalization-key availability (`z-normalize` for IMC, `to-range` for CODEX)
 - mask existence
 - mask graph set
 - subgraph counts
@@ -142,21 +142,64 @@ Both targets use:
 - selected config: `docs/external_top_models_repro/selected_configs/uncertainty_heuristic.json`
 - search space: `docs/external_top_models_repro/search_spaces/final/uncertainty_heuristic.json`
 - final mode: `--no_validation`
-- normalization key: `spanorm_to_range`
+- normalization keys: IMC `z-normalize`, CODEX `to-range`
 - regenerated graph/mask paths under `REGENERATED_ARTIFACT_ROOT`
 - non-overwriting output root under `SUBMISSION_STAGE_ROOT/other_dataset_runs/`
 
-Actual full run:
+Superseded full run:
 
 - smoke root: `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_smoke_001`
 - full root: `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001`
 - full protocol: 10 repeats x 5 folds for each dataset
 - missing folds: 0 for IMC, 0 for CODEX
+- status: superseded because it used `spanorm_to_range` for IMC/CODEX.
+
+Corrected dataset-normalization run:
+
+- smoke root: `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_dataset_norm_smoke_001`
+- full root: `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_dataset_norm_full_001`
+- full protocol: 10 repeats x 5 folds for each dataset
+- missing folds: 0 for IMC, 0 for CODEX
+- status: complete.
 - results: `docs/OTHER_DATASETS_RESULTS.md`
 
 Fresh result summary:
 
 | Dataset | Mean AUROC | Mean PR-AUC | Status |
 |---|---:|---:|---|
-| IMC NSCLC | 0.3350000000 | 0.4478968254 | Complete but weak transfer |
-| CODEX CRC | 0.7966666667 | 0.8498452381 | Complete and supportive |
+| IMC NSCLC | 0.7175000000 | 0.7077777778 | Complete with `z-normalize` |
+| CODEX CRC | 0.7298611111 | 0.7824682540 | Complete with `to-range` |
+
+## Explainability Run Plan
+
+Promoted explainability runs now have a non-overwriting command surface:
+
+```bash
+make run-promoted-explainability
+```
+
+The target prints Docker commands that:
+
+1. regenerate CosMx polygons from raw polygon CSVs under `/banach1/joe/SORBET_raw/data/CosMx/processed_data`
+2. regenerate IMC and CODEX cell-location pickles directly from raw files
+3. fit a combined `uncertainty_heuristic_final` model per dataset for reasoning only
+4. export cell and subgraph embeddings
+5. generate PCA/UMAP embedding plots, IDWS/CPS scores, and per-graph cell-location plots where locations exist
+
+Combined explainability training uses all graphs and is explicitly not a held-out performance estimate.
+
+Executed explainability result:
+
+| Dataset | Normalization | Graphs | Cell embeddings | Subgraph embeddings | Per-graph plots | Status |
+|---|---|---:|---:|---:|---:|---|
+| CosMx | `spanorm_to_range` | 47 | 158777 | 430 | 47 | Complete |
+| IMC | `z-normalize` | 29 | 52286 | 378 | 29 | Complete |
+| CODEX | `to-range` | 35 | 512614 | 1255 | 35 | Complete |
+
+Manifest:
+
+- `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`
+
+Implementation note:
+
+- CODEX IDWS required a chunked Euclidean IDW implementation because the original all-pairs tensor path would attempt to materialize hundreds of GB of temporary data.

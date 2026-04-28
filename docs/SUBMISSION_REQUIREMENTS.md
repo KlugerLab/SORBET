@@ -48,15 +48,16 @@ Important source-status caveat:
 | Define regeneration-first artifact policy | Done | `docs/ARTIFACT_STORAGE_POLICY.md` |
 | Add IMC/CODEX regeneration and command surface | Done | `make regenerate-dataset-artifacts`, `make run-promoted-other-datasets-smoke`, `make run-promoted-other-datasets-full`; Docker dry-runs plus executable runner |
 | Regenerate IMC/CODEX graph and mask artifacts | Done | `/banach1/shay/submission_ready_20260428/regenerated`; `docs/external_top_models_repro/manifests/regenerated_other_dataset_artifacts.csv` |
-| Run fresh promoted-architecture IMC/CODEX evaluations | Done with mixed results | `docs/OTHER_DATASETS_RESULTS.md`, `docs/external_top_models_repro/metrics/other_datasets_summary.csv`; CODEX supportive, IMC weak |
+| Run fresh promoted-architecture IMC/CODEX evaluations | Done with mixed results | `docs/OTHER_DATASETS_RESULTS.md`, `docs/external_top_models_repro/metrics/other_datasets_summary.csv`; both supportive under dataset-specific normalization, with IMC more variable |
 | Summarize existing IMC/CODEX outputs | Done | Fresh promoted summary is current; inherited outputs remain context only |
 | Validate raw/reference IMC/CODEX inputs | Done | `docs/external_top_models_repro/manifests/raw_other_dataset_inputs.csv`, `docs/external_top_models_repro/manifests/reference_other_dataset_artifacts.csv` |
+| Regenerate promoted explainability artifacts | Done with assembly remaining | `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`; CosMx/IMC/CODEX embeddings, IDWS/CPS, and per-graph plots regenerated |
 | Document figure/table deliverable status by manuscript ID | Done with blockers | `docs/FIGURE_DELIVERABLES_STATUS.md` |
 | Document manuscript protocol corrections | Done | `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md` |
 | Inventory reviewer-requested ablation status | Done with blockers | `docs/REVIEWER_ABLATION_STATUS.md` |
 | Final submission audit | Done with blockers | `docs/SUBMISSION_READY_AUDIT_REPORT.md` |
 | End-to-end regeneration of all manuscript figures | Blocked | Required source assets and figure inputs absent from this repo |
-| Fresh promoted-architecture IMC/CODEX runs | Done with mixed results | CODEX AUROC 0.7966666667; IMC AUROC 0.3350000000; see `docs/OTHER_DATASETS_RESULTS.md` |
+| Fresh promoted-architecture IMC/CODEX runs | Done with mixed results | IMC AUROC 0.7175000000; CODEX AUROC 0.7298611111; see `docs/OTHER_DATASETS_RESULTS.md` |
 
 ## Reviewer Requirement Matrix
 
@@ -110,7 +111,8 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
   - `uncertainty_heuristic_final`: 0.8116666667
   - `dispersion_shrinkage_final`: 0.77125
 - The primary promoted model is `uncertainty_heuristic_final`, chosen because it is near-tied in final 10 x 5 CV and materially stronger in the separate batch holdout.
-- Fresh promoted IMC/CODEX runs are complete from regenerated artifacts: CODEX AUROC 0.7966666667, IMC AUROC 0.3350000000.
+- Fresh promoted IMC/CODEX runs are complete from regenerated artifacts with dataset-specific preprocessing: IMC AUROC 0.7175000000 and CODEX AUROC 0.7298611111.
+- Promoted combined-model embeddings, IDWS/CPS plots, and per-graph plots are regenerated for CosMx, IMC, and CODEX; final manuscript figure panels are not assembled.
 - The `0.8223` value is validation/rescore evidence, not the final held-out benchmark.
 - Batch holdout is separate robustness evidence and does not replace the official 10 x 5 final metric.
 - The current top 10 x 5 model is `subgraph_attention_final`; it should be disclosed as the top-CV comparator, not promoted silently over the robustness choice.
@@ -121,8 +123,8 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
 - Do not report `0.8223` as final held-out performance.
 - Do not claim all reviewer-requested figures were regenerated.
 - Do not claim proven 0.81 AUROC cross-batch generalization.
-- Do not claim uniformly strong cross-dataset generalization; IMC transfer is weak under the direct promoted architecture.
-- Do not claim promoted-architecture IMC/CODEX runs are complete from this checkout.
+- Do not claim uniformly strong cross-dataset generalization without reporting dispersion/calibration; IMC is more variable than CODEX under the direct promoted architecture.
+- Do not claim final manuscript figure panels have been assembled from the regenerated explainability outputs.
 - Do not claim historical IMC/CODEX reference graphs/masks are regenerated submission artifacts.
 - Do not claim masks were generated fold-locally.
 - Do not claim `subgraph_attention_final` is the promoted paper model under the 2026-04-28.v2 decision.

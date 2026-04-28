@@ -18,7 +18,8 @@ Critical status:
 - Fresh promoted IMC/CODEX performance runs are complete from regenerated artifacts under `/banach1/shay/submission_ready_20260428/`.
 - Reference derived artifacts are not promoted as regenerated figure inputs unless regeneration remains blocked and the exception is explicitly labeled.
 - Several manuscript/response figure references still use `***` placeholders.
-- Therefore figures are mapped but not regenerated or fully validated.
+- Fresh promoted explainability artifacts have now been regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`.
+- Therefore figure inputs are substantially improved, but final manuscript image files have still not been assembled or validated against the writeup figure layout.
 
 ## Command Surface
 
@@ -36,16 +37,16 @@ This target prints candidate local scripts. It does not regenerate final manuscr
 | Manuscript artifact | Required image path in writeup | Content | Local source script / command | Local status |
 |---|---|---|---|---|
 | Main Figure 1 | `images/fig.1.overview_perf.png` | SORBET overview, CosMx performance, subgraph predictions | `make summarize-top-models`; plotting lineage not frozen | Blocked: final image absent locally; performance table validated |
-| Main Figure 3 | `images/fig.3.tissue_prioritization.png` | CPS, CNE UMAP, tissue maps, PCA/mislabeling, T-cell activation | `scripts/3_1_plot_idws_embeddings.py`, `scripts/3_2_plot_idws_cell_plots.py`, `scripts/3_3_sub_pca_mislabelling.py`, `scripts/3_3_sub_tcell_analysis.py` | Blocked: input embeddings/CPS artifacts not frozen |
+| Main Figure 3 | `images/fig.3.tissue_prioritization.png` | CPS, CNE UMAP, tissue maps, PCA/mislabeling, T-cell activation | `make run-promoted-explainability`; `scripts/3_3_sub_pca_mislabelling.py`; `scripts/3_3_sub_tcell_analysis.py` | Partial: CNE/SE embeddings, IDWS/CPS, and per-graph tissue plots regenerated; PCA/mislabeling and T-cell panels not rerun; final assembled image absent |
 | Main Figure 4 | `images/fig.4.tcn_analysis.png` | TCN patterns, CT-distance significance, marker heatmaps/violins | `scripts/4_tcn_analysis_combined_script.py` | Blocked: TCN input packet not frozen |
 | Main Figure 5 | `images/fig.5.marker_prioritization.png` | sCCA marker programs and Local Moran's I | `scripts/5_1_fit_sparse_cca_cv.py`, `scripts/5_2_fit_sparse_cca_combined.py` | Blocked: sCCA inputs/model lineage not frozen |
-| Main Figure 6 | `images/fig.6.additional_datasets.png` | IMC/CODEX performance, CPS, tissue plots, marker importance | `make regenerate-dataset-artifacts`; `make run-promoted-other-datasets-smoke`; `make summarize-promoted-other-datasets` | Partial: fresh promoted metrics complete; final rendered image and downstream panels still absent |
+| Main Figure 6 | `images/fig.6.additional_datasets.png` | IMC/CODEX performance, CPS, tissue plots, marker importance | `make regenerate-dataset-artifacts`; `make run-promoted-other-datasets-smoke`; `make summarize-promoted-other-datasets`; `make run-promoted-explainability` | Partial: fresh promoted metrics and IMC/CODEX explainability artifacts complete; final rendered image and marker-importance panel assembly still absent |
 | Supplementary Fig. 1 | `images/graph_predictions.validation.png` | CosMx held-out batch ROC | `scripts/run_top_model_batch_holdout.py`; `docs/external_top_models_repro/metrics/batch_holdout_run5612_to_run5619.csv` | Data ready; final image absent |
-| Supplementary Fig. 2 | `images/sfig.2.cosmx_tissue.png` | CosMx CPS exponent/tissue plots | `scripts/3_1_plot_idws_embeddings.py`, `scripts/3_2_plot_idws_cell_plots.py` | Blocked: figure inputs absent |
-| Supplementary Fig. 3 | `images/sfig.3.c1_tissue.png` | IMC CPS exponent/tissue plots | same reasoning scripts, regenerated IMC inputs | Blocked: performance outputs exist, CPS/tissue plot artifacts not regenerated |
-| Supplementary Fig. 4 | `images/sfig.4.CODEX_tissue.png` | CODEX CPS exponent/tissue plots | same reasoning scripts, regenerated CODEX inputs | Blocked: performance outputs exist, CPS/tissue plot artifacts not regenerated |
-| Supplementary Fig. 5 | `images/sfig.5.cell_niche_embeddings.png` | CNE embeddings for CosMx, IMC, CODEX | `scripts/2_2_plot_cell_subgraph_embeddings.py` | Blocked: combined embedding artifacts absent |
-| Supplementary Fig. 6 | `images/sfig.6.subgraph_embeddings.png` | SE embeddings for CosMx, IMC, CODEX | `scripts/2_2_plot_cell_subgraph_embeddings.py` | Blocked: combined embedding artifacts absent |
+| Supplementary Fig. 2 | `images/sfig.2.cosmx_tissue.png` | CosMx CPS exponent/tissue plots | `make run-promoted-explainability` | Partial: CosMx IDWS/CPS and 47 per-graph tissue plots regenerated; final assembled image absent |
+| Supplementary Fig. 3 | `images/sfig.3.c1_tissue.png` | IMC CPS exponent/tissue plots | `make run-promoted-explainability` | Partial: IMC IDWS/CPS and 29 per-graph tissue plots regenerated; final assembled image absent |
+| Supplementary Fig. 4 | `images/sfig.4.CODEX_tissue.png` | CODEX CPS exponent/tissue plots | `make run-promoted-explainability` | Partial: CODEX IDWS/CPS and 35 per-graph tissue plots regenerated; final assembled image absent |
+| Supplementary Fig. 5 | `images/sfig.5.cell_niche_embeddings.png` | CNE embeddings for CosMx, IMC, CODEX | `make run-promoted-explainability`; `scripts/2_2_plot_cell_subgraph_embeddings.py` | Partial: combined CNE coordinates/plots regenerated for all three datasets; final assembled image absent |
+| Supplementary Fig. 6 | `images/sfig.6.subgraph_embeddings.png` | SE embeddings for CosMx, IMC, CODEX | `make run-promoted-explainability`; `scripts/2_2_plot_cell_subgraph_embeddings.py` | Partial: combined SE coordinates/plots regenerated for all three datasets; final assembled image absent |
 | Supplementary Fig. 7 | `images/sfig.7.marker_programs.png` | Complete sCCA marker programs for all datasets | `scripts/5_2_fit_sparse_cca_combined.py` | Blocked: sCCA artifacts absent |
 | Supplementary Fig. 8 | `images/sfig.8.tcell_analysis.png` | Additional T-cell activation CPS analyses | `scripts/3_3_sub_tcell_analysis.py` | Blocked: T-cell analysis inputs absent |
 | Supplementary Fig. 9 | `images/sfig.9.pca_center.png` | PCA/mislabeling analysis | `scripts/3_3_sub_pca_mislabelling.py` | Blocked: embedding/profile inputs absent |
@@ -77,6 +78,7 @@ This target prints candidate local scripts. It does not regenerate final manuscr
 | CosMx per-fold final metrics | `docs/external_top_models_repro/metrics/per_fold_metrics.csv` |
 | CosMx separate batch holdout table | `docs/external_top_models_repro/metrics/batch_holdout_run5612_to_run5619.csv` |
 | Fresh promoted IMC/CODEX metric summary | `docs/external_top_models_repro/metrics/other_datasets_summary.csv` |
+| Promoted CosMx/IMC/CODEX explainability artifact manifest | `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv` |
 
 Current promoted model for figure/table defaults:
 
@@ -85,20 +87,30 @@ Current promoted model for figure/table defaults:
 
 ## Figure Asset Restoration Result
 
-Shared storage was searched before attempting regeneration. Raw IMC/CODEX inputs and historical graph/mask references were found, candidate IMC downstream reasoning assets were found, and fresh promoted IMC/CODEX performance runs were completed from regenerated artifacts. No final figure images were restored or regenerated in this pass; Figure 6 still needs to be rendered and should show CODEX success alongside weak IMC transfer.
+Shared storage was searched before attempting regeneration. Raw IMC/CODEX inputs and historical graph/mask references were found, candidate IMC downstream reasoning assets were found, and fresh promoted IMC/CODEX performance runs were completed from regenerated artifacts.
+
+Fresh explainability outputs were regenerated rather than copied:
+
+- Root: `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`
+- Manifest: `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`
+- CosMx: 47 per-graph tissue plots, cell embeddings `158777x64`, subgraph embeddings `430x64`
+- IMC: 29 per-graph tissue plots, cell embeddings `52286x64`, subgraph embeddings `378x64`
+- CODEX: 35 per-graph tissue plots, cell embeddings `512614x64`, subgraph embeddings `1255x64`
+
+No final manuscript figure images were restored or assembled in this pass. The generated plot files are downstream artifacts; final figure layout/export still needs manuscript-facing assembly.
 
 ## Reviewer-Driven Analyses Status
 
 | Analysis | Status | Notes |
 |---|---|---|
-| Embeddings | Blocked | candidate IMC embeddings found under `/banach1/joe/omics/IMC/reasoning`; regenerate/freeze before manuscript use |
-| IDWS/CPS plots | Blocked | candidate IMC IDWS plots found; CosMx/CODEX final CPS lineage still not frozen |
-| Cell/subgraph visualization | Blocked | final figure assets absent |
+| Embeddings | Done for promoted combined reasoning runs | regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` |
+| IDWS/CPS plots | Done for promoted combined reasoning runs | regenerated for CosMx, IMC, and CODEX; CODEX required chunked IDWS to avoid materializing a huge all-pairs tensor |
+| Cell/subgraph visualization | Partial | CNE/SE embedding plots and per-graph tissue plots regenerated; final manuscript panels absent |
 | Mislabeling/PCA analysis | Blocked | script exists, inputs not frozen |
 | T-cell analysis | Blocked | script exists, inputs not frozen |
 | Sparse CCA | Blocked | scripts exist, final sCCA inputs/outputs absent |
 | TCN figures | Blocked | script exists, final TCN packet absent |
-| Final performance summaries | Done for CosMx; partial for IMC/CODEX | Fresh promoted IMC/CODEX AUROC/PR-AUC/Brier/ECE complete; operating-point metrics and final rendered figure still pending |
+| Final performance summaries | Done for CosMx, IMC, and CODEX | Fresh promoted IMC/CODEX AUROC/PR-AUC/Brier/ECE complete; operating-point metrics and final rendered figure still pending |
 | Robustness/sensitivity analyses | Partial | CosMx batch holdout done; whole-graph/permutation/marker/k/MS/aggregation sweeps not frozen |
 
 ## Safe Figure Claims Today
@@ -107,11 +119,13 @@ Shared storage was searched before attempting regeneration. Raw IMC/CODEX inputs
 - CosMx batch holdout table values are available separately.
 - IMC/CODEX raw inputs and reference graph/mask artifacts are available and checksummed for comparison.
 - Fresh promoted IMC/CODEX output summaries are available.
+- Promoted combined-model embeddings, IDWS/CPS, and per-graph tissue plots are regenerated for CosMx, IMC, and CODEX.
 - Exact manuscript figure IDs and requested image paths are mapped.
 
 ## Not Safe Today
 
 - Do not claim all figures were regenerated.
 - Do not claim reviewer-requested ablation/sensitivity figures are complete.
-- Do not claim IMC/CODEX are uniformly strong; IMC transfer is weak under the direct promoted architecture.
+- Do not claim final manuscript figure panels were assembled from the regenerated explainability outputs.
+- Do not claim IMC/CODEX are uniformly strong; IMC is supportive but variable under the direct promoted architecture.
 - Do not leave manuscript `***` placeholders in any submission artifact.

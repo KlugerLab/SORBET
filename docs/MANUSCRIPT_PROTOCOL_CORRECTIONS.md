@@ -28,7 +28,7 @@ Regeneration-first correction:
 - Historical graph/mask artifacts from `/banach1/joe/projects/SORBET` should be described only as reference/provenance comparisons unless regeneration remains impossible and the manuscript explicitly labels the exception.
 - Mask language must stay tied to the model pipeline: IMC uses PanCK (`Cell_148Nd_PANCK`), CODEX uses Cytokeratin, and CosMx uses S100B for the validated final fixed-mask benchmark.
 
-Fresh IMC/CODEX promoted runs have now been regenerated and evaluated from raw-data-derived artifacts under `/banach1/shay/submission_ready_20260428/`. Manuscript language should report the mixed transfer result directly: CODEX is supportive, IMC is weak.
+Fresh IMC/CODEX promoted runs have now been regenerated and evaluated from raw-data-derived artifacts under `/banach1/shay/submission_ready_20260428/`. Manuscript language should report the mixed transfer result directly: both datasets are supportive under dataset-specific preprocessing, with IMC more variable and less calibration-stable than CODEX.
 
 ## Replacement Language: Preprocessing And Subgraph Masks
 
@@ -104,8 +104,8 @@ Use:
 - Replace validation/rescore numbers with final held-out 10 x 5 metrics.
 - Label batch holdout as separate robustness evidence.
 - Promote `uncertainty_heuristic_final` and report `subgraph_attention_final` as the top-CV comparator.
-- Replace inherited-only IMC/CODEX language with fresh promoted-model results from regenerated artifacts:
-  - IMC NSCLC: AUROC 0.3350000000, PR-AUC 0.4478968254 across 50 splits.
-  - CODEX CRC: AUROC 0.7966666667, PR-AUC 0.8498452381 across 50 splits.
+- Replace inherited-only IMC/CODEX language with fresh promoted-model results from regenerated artifacts and dataset-specific normalization:
+  - IMC NSCLC (`z-normalize`): AUROC 0.7175000000, PR-AUC 0.7077777778 across 50 splits.
+  - CODEX CRC (`to-range`): AUROC 0.7298611111, PR-AUC 0.7824682540 across 50 splits.
 - Do not say IMC/CODEX inputs are unavailable; raw inputs and historical reference artifacts were found under `/banach1/joe/projects/SORBET/data`, and regenerated promoted runs have now completed under `/banach1/shay/submission_ready_20260428/`.
-- Frame IMC as a limitation or failed transfer case unless follow-up dataset-specific modeling improves it.
+- Frame IMC as more variable and calibration-limited than CODEX unless follow-up dataset-specific modeling improves it.

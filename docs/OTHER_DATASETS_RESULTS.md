@@ -4,32 +4,30 @@ Generated: 2026-04-28 UTC
 
 ## Status
 
-Fresh promoted-architecture IMC/CODEX runs are now complete for `uncertainty_heuristic_final`.
+Fresh promoted-architecture IMC/CODEX runs are complete for `uncertainty_heuristic_final` using regenerated graph/mask artifacts and dataset-specific normalization.
 
-These runs used regenerated artifacts from raw data under `/banach1/joe/projects/SORBET/data`, staged under:
+Primary output root:
 
-- `/banach1/shay/submission_ready_20260428/regenerated`
-
-Full promoted-model output root:
-
-- `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001`
+- `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_dataset_norm_full_001`
 
 Summary CSV:
 
 - `docs/external_top_models_repro/metrics/other_datasets_summary.csv`
 
-## Fresh Promoted-Model Results
+The earlier run at `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001` used `spanorm_to_range` for IMC/CODEX and is superseded. It should be treated as a sensitivity run, not as the paper-aligned final other-dataset result.
 
-| Dataset | Model | Protocol | Splits | Mean AUROC | AUROC SD | Mean PR-AUC | Mean Brier | Mean ECE 10-bin | Missing splits | Status |
-|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| IMC NSCLC | `uncertainty_heuristic_final` | regenerated artifacts, 10 x 5 graph CV, `--no_validation` | 50 | 0.3350000000 | 0.2233467861 | 0.4478968254 | 0.4743654486 | 0.5440192186 | 0 | Complete; poor transfer |
-| CODEX CRC | `uncertainty_heuristic_final` | regenerated artifacts, 10 x 5 graph CV, `--no_validation` | 50 | 0.7966666667 | 0.1862018343 | 0.8498452381 | 0.2705909962 | 0.3253687554 | 0 | Complete; supportive transfer |
+## Corrected Promoted-Model Results
+
+| Dataset | Model | Protocol | Normalization | Splits | Mean AUROC | AUROC SD | Mean PR-AUC | Mean Brier | Mean ECE 10-bin | Missing splits | Status |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| IMC NSCLC | `uncertainty_heuristic_final` | regenerated artifacts, 10 x 5 graph CV, `--no_validation` | `z-normalize` | 50 | 0.7175000000 | 0.2461854678 | 0.7077777778 | 0.2673626820 | 0.3068733552 | 0 | Complete; supportive but variable |
+| CODEX CRC | `uncertainty_heuristic_final` | regenerated artifacts, 10 x 5 graph CV, `--no_validation` | `to-range` | 50 | 0.7298611111 | 0.1877714400 | 0.7824682540 | 0.3020009467 | 0.3474728906 | 0 | Complete; supportive |
 
 Interpretation:
 
-- CODEX transfers well under the promoted CosMx architecture and regenerated dataset-specific Cytokeratin mask.
-- IMC does not transfer well under the direct promoted-architecture transfer and should not be used as support for broad cross-dataset superiority without further dataset-specific investigation.
-- These results should be reported separately from CosMx and framed as cross-dataset transfer/robustness, not as replacements for the official CosMx 10 x 5 benchmark.
+- Both IMC and CODEX now support a cross-dataset transfer/robustness claim when their paper-aligned normalization pipelines are used.
+- IMC remains more variable than CODEX and should be reported with its dispersion and calibration rather than overclaimed.
+- These results are separate from the official CosMx 10 x 5 benchmark and do not replace it.
 
 ## Regenerated Inputs
 
@@ -39,8 +37,8 @@ Validated manifest:
 
 | Dataset | Graphs | Positive graphs | Feature dim | Normalization | Mask | Validation |
 |---|---:|---:|---:|---|---|---|
-| IMC NSCLC | 29 | 11 | 29 | `spanorm_to_range` | `microenvironment_Cell_148Nd_PANCK_10_50_0.p` | Passed |
-| CODEX CRC | 35 | 17 | 56 | `spanorm_to_range` | `microenvironment_Cytokeratin_10_50_0.p` | Passed |
+| IMC NSCLC | 29 | 11 | 29 | `z-normalize` | `microenvironment_Cell_148Nd_PANCK_10_50_0.p` | Passed |
+| CODEX CRC | 35 | 17 | 56 | `to-range` | `microenvironment_Cytokeratin_10_50_0.p` | Passed |
 
 CosMx fixed-mask regeneration check:
 
@@ -48,42 +46,43 @@ CosMx fixed-mask regeneration check:
 - SHA256: `07d1c93e1daf3696b75b954fa21b3e32ebd9c2e256490b13cefcc44c2804541d`
 - result: matches official source-of-truth mask
 
-## Smoke Runs
+## Explainability Outputs
 
-Smoke output root:
+Promoted explainability root:
 
-- `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_smoke_001`
+- `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`
 
-Smoke results:
+Generated/regenerated:
 
-| Dataset | Repeat | Split | AUROC | Status |
-|---|---:|---:|---:|---|
-| IMC NSCLC | 0 | 0 | 0.1667 | Passed plumbing/model path |
-| CODEX CRC | 0 | 0 | 0.6250 | Passed plumbing/model path |
+- CosMx polygons from raw polygon CSVs
+- IMC cell locations from raw ROI CSVs
+- CODEX cell locations from raw marker/neighborhood CSV
+- combined reasoning model per dataset
+- cell embeddings, subgraph embeddings, PCA/UMAP embedding plots, IDWS/CPS plots, and per-graph cell/tissue plots
 
-Smoke AUROCs are not final metrics; they only verified graph dimensions, masks, splits, predictions, and metric export before full runs.
+Combined explainability models train on all graphs for reasoning only. Their train-set metrics are not held-out performance and must not be reported as final benchmark results.
 
-## Reference Context
+## Superseded Sensitivity Result
 
-Historical reference artifacts were found and validated only as comparison/provenance:
+The superseded `spanorm_to_range` IMC/CODEX direct-transfer run produced:
 
-| Dataset | Reference graph dir | Graphs | Positive graphs | Feature dim | Reference mask |
-|---|---|---:|---:|---:|---|
-| IMC | `/banach1/joe/projects/SORBET/data/IMC/graphs` | 29 | 11 | 29 | valid reference mask |
-| CODEX | `/banach1/joe/projects/SORBET/data/CODEX/graphs` | 35 | 17 | 56 | valid reference mask |
+| Dataset | Mean AUROC | Mean PR-AUC | Status |
+|---|---:|---:|---|
+| IMC NSCLC | 0.3350000000 | 0.4478968254 | Superseded; wrong normalization for paper-aligned IMC |
+| CODEX CRC | 0.7966666667 | 0.8498452381 | Superseded; wrong normalization for paper-aligned CODEX |
 
-The fresh promoted results above do not copy those reference graph/mask artifacts; they use regenerated graph/mask artifacts in `/banach1/shay/submission_ready_20260428/regenerated`.
+Do not use these as primary manuscript results.
 
 ## Paper Safety
 
 Safe:
 
-- CODEX supports a cross-dataset transfer claim for the promoted model, with 50/50 splits complete.
-- IMC should be disclosed as a weak transfer result for this direct promoted architecture.
-- The manuscript should avoid implying uniformly strong IMC/CODEX generalization.
+- Report corrected IMC and CODEX transfer results separately from CosMx.
+- State that IMC uses `z-normalize` and CODEX uses `to-range`, following the original dataset-specific pipeline.
+- State that masks were regenerated from each dataset's own graph set and marker policy.
 
 Not safe:
 
-- Do not replace the official CosMx 10 x 5 final metric with these results.
-- Do not claim IMC validates the promoted architecture without caveat.
-- Do not use historical inherited IMC/CODEX outputs as if they were regenerated promoted-model results.
+- Do not claim the CosMx `spanorm_to_range` preprocessing was forced onto IMC/CODEX.
+- Do not replace the official CosMx 10 x 5 final metric with other-dataset results.
+- Do not treat combined explainability training metrics as held-out performance.

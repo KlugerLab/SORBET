@@ -28,7 +28,8 @@ Source-of-truth benchmark:
 | Effect sizes and confidence intervals | No frozen CI/effect-size tables found for final analyses | Absent | Do not report unless generated |
 | Calibration / PR-AUC / operating-point metrics | PR-AUC, Brier, ECE exist for selected summaries; F1/sensitivity/specificity/PPV/NPV not frozen | Partial | PR-AUC/Brier/ECE can be used where raw-score summaries are validated; operating-point metrics remain missing |
 | Subgraph overlap / sampling frequency | Mask manifest gives 47 graphs and 430 subgraphs; no reviewer-ready overlap/frequency figure found | Partial | Use counts only; do not claim overlap/frequency analysis is complete |
-| IMC/CODEX promoted-model robustness | Regenerated artifacts and fresh promoted runs complete under `/banach1/shay/submission_ready_20260428/` | Complete with mixed result | CODEX supports transfer; IMC is weak and must be disclosed |
+| IMC/CODEX promoted-model robustness | Regenerated artifacts and fresh promoted runs complete under `/banach1/shay/submission_ready_20260428/` | Complete with mixed result | Both support transfer under dataset-specific normalization; IMC is more variable and calibration-limited |
+| Promoted explainability artifacts | CosMx/IMC/CODEX combined embeddings, IDWS/CPS, and per-graph plots regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` | Complete for downstream inputs; final manuscript panels not assembled | Use as regenerated figure inputs, not as held-out performance evidence |
 
 ## Local Candidate Roots
 
@@ -101,7 +102,8 @@ Only the following robustness items are currently ready:
 - source-of-truth CosMx 10 x 5 final performance
 - separate SORBET batch holdout for the three top families
 - top-model artifact validation
-- fresh promoted IMC/CODEX transfer results, with CODEX supportive and IMC weak
+- fresh promoted IMC/CODEX transfer results, with both supportive under dataset-specific preprocessing and IMC more variable
+- promoted CosMx/IMC/CODEX explainability artifacts for embeddings, IDWS/CPS, and per-graph visualization
 
 The following remain blockers for response-ready claims:
 

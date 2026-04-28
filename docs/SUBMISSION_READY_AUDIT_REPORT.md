@@ -8,7 +8,7 @@ Not fully submission-ready yet.
 
 The core CosMx top-model reproducibility packet is frozen and validated. The promoted model is now `uncertainty_heuristic_final`. The writeup/review commit is inspected, exact reviewer/figure requirements are mapped, shared storage has been inventoried, and protocol corrections are documented.
 
-The repo is still not fully submission-ready because manuscript-response placeholders remain, final figure/downstream assets are not regenerated, IMC transfer is weak under the direct promoted architecture, and several reviewer-requested ablations are not frozen.
+The repo is still not fully submission-ready because manuscript-response placeholders remain, final manuscript figures are not assembled, and several reviewer-requested ablations are not frozen. Core top-model validation, dataset-specific IMC/CODEX transfer runs, and promoted explainability artifacts are now regenerated or validated.
 
 ## Paper / Review Commit Inspected
 
@@ -123,15 +123,23 @@ Validated manifests:
 Active staging roots:
 
 - regenerated artifacts: `/banach1/shay/submission_ready_20260428/regenerated`
-- promoted full run: `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001`
+- promoted full run: `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_dataset_norm_full_001`
+- promoted explainability run: `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`
 - `/banach1/joe/submission_ready_20260428/` is not writable and remains reference storage only.
 
 Fresh promoted results:
 
 | Dataset | Model/output dir | Splits | Mean AUROC | Mean PR-AUC | Mean Brier | Mean ECE 10-bin | Status |
 |---|---|---:|---:|---:|---:|---:|---|
-| IMC | `uncertainty_heuristic_final` | 50 | 0.3350000000 | 0.4478968254 | 0.4743654486 | 0.5440192186 | complete, weak transfer |
-| CODEX | `uncertainty_heuristic_final` | 50 | 0.7966666667 | 0.8498452381 | 0.2705909962 | 0.3253687554 | complete, supportive transfer |
+| IMC | `uncertainty_heuristic_final` | 50 | 0.7175000000 | 0.7077777778 | 0.2673626820 | 0.3068733552 | complete, supportive but variable |
+| CODEX | `uncertainty_heuristic_final` | 50 | 0.7298611111 | 0.7824682540 | 0.3020009467 | 0.3474728906 | complete, supportive |
+
+The earlier `spanorm_to_range` IMC/CODEX direct-transfer run is superseded and retained only as a sensitivity/context run:
+
+| Dataset | Mean AUROC | Mean PR-AUC | Status |
+|---|---:|---:|---|
+| IMC | 0.3350000000 | 0.4478968254 | superseded; wrong normalization for paper-aligned IMC |
+| CODEX | 0.7966666667 | 0.8498452381 | superseded; wrong normalization for paper-aligned CODEX |
 
 Existing inherited results retained as context only:
 
@@ -160,12 +168,11 @@ Validated:
 - CosMx per-fold metrics
 - CosMx batch holdout table
 - fresh promoted IMC/CODEX metric summary
+- promoted CosMx/IMC/CODEX combined explainability artifact manifest
 
 Blocked:
 
 - final manuscript image regeneration
-- embeddings/CPS/IDWS plots
-- cell/subgraph visualization
 - mislabeling/PCA figure
 - T-cell analysis figure
 - sparse CCA figures/tables
@@ -176,7 +183,9 @@ Figure restoration result:
 
 - Raw IMC/CODEX inputs and historical graph/mask reference artifacts were found under `/banach1/joe/projects/SORBET/data`.
 - Candidate IMC downstream reasoning assets were found under `/banach1/joe/omics/IMC/reasoning`.
-- No final figure images were regenerated in this pass. Fresh IMC/CODEX performance metrics are now available, but Figure 6 still needs to be rendered from the updated results and must disclose weak IMC transfer.
+- Fresh promoted explainability artifacts were regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`.
+- The explainability manifest is committed at `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`.
+- No final figure images were assembled in this pass. Figure 6 still needs to be rendered from the updated results and should report IMC as supportive but variable.
 
 ## Reviewer Ablations
 
@@ -213,6 +222,7 @@ Validated or documented:
 - historical IMC/CODEX reference graph/mask checksum manifest in `docs/external_top_models_repro/manifests/reference_other_dataset_artifacts.csv`
 - regenerated IMC/CODEX graph/mask checksum manifest in `docs/external_top_models_repro/manifests/regenerated_other_dataset_artifacts.csv`
 - fresh IMC/CODEX promoted-result summary in `docs/external_top_models_repro/metrics/other_datasets_summary.csv`
+- promoted CosMx/IMC/CODEX explainability checksum manifest in `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`
 
 ## Command Reproducibility
 
@@ -231,6 +241,7 @@ Available targets:
 - `make run-promoted-other-datasets-full`
 - `make summarize-other-datasets`
 - `make summarize-promoted-other-datasets`
+- `make run-promoted-explainability`
 - `make inventory-shared-assets`
 - `make generate-paper-figures`
 - `make regenerate-figures`
@@ -250,7 +261,8 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - The fixed mask was generated before fold subsetting. It appears deterministic and per graph, but it is not fold-local preprocessing.
 - GPU determinism is not bitwise guaranteed because PyTorch Geometric emits `scatter_reduce_cuda` deterministic warnings.
 - Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
-- IMC/CODEX regenerated promoted-model runs are complete, but IMC performance is poor and should be treated as a limitation rather than positive validation.
+- IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; IMC performance is supportive but more variable than CODEX and should be reported with dispersion/calibration.
+- Promoted explainability outputs are regenerated, but the plotting scripts emit extensionless figure files and final manuscript panel assembly/export remains outstanding.
 - `/banach1/joe/submission_ready_20260428/` is not writable by this session; active large staging is under `/banach1/shay/submission_ready_20260428/`.
 
 ## Claims Safe For The Paper
@@ -258,10 +270,12 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - The official final CosMx top-model benchmark is the held-out 10 x 5 result from `outputs/model_search_10x5_docker`.
 - The primary promoted model is `uncertainty_heuristic_final`, selected because it is near-tied in final 10 x 5 CV and materially stronger in the separate batch holdout.
 - The best final held-out mean graph AUROC remains 0.8126666667 for `subgraph_attention_final`; this is the top-CV comparator, not the promoted paper model.
+- IMC and CODEX promoted transfer runs must be reported with dataset-specific normalization: IMC `z-normalize` and CODEX `to-range`.
+- Promoted combined explainability artifacts are available for CosMx, IMC, and CODEX, but combined-model training metrics are reasoning-only and not held-out benchmark metrics.
 - Final source-of-truth runs used fixed selected configs, `--no_validation`, copied split JSONs, the fixed S100B mask, and no stochastic anchors.
 - Batch holdout was run separately and should be interpreted cautiously.
 - Reference storage was searched broadly under `/banach1/joe`; raw IMC/CODEX inputs and historical graph/mask references were found.
-- Fresh promoted IMC/CODEX runs are complete from regenerated artifacts: CODEX is supportive, IMC is weak and must be disclosed.
+- Fresh promoted IMC/CODEX runs are complete from regenerated artifacts: both are supportive under dataset-specific normalization, with IMC more variable and less calibration-stable than CODEX.
 
 ## Claims Not Safe For The Paper
 
@@ -280,5 +294,5 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 1. Edit manuscript/response to replace all `***`, `TODO: Insert`, figure ID, table ID, and URL placeholders.
 2. Apply the protocol corrections in `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md` to the manuscript/response.
 3. Restore/regenerate final manuscript figure inputs and image assets.
-4. Regenerate Figure 6 and downstream figure panels from the fresh promoted outputs, explicitly showing CODEX success and IMC weakness.
+4. Regenerate Figure 6 and downstream figure panels from the fresh promoted outputs, explicitly showing dataset-specific preprocessing and IMC variability.
 5. Freeze reviewer-requested ablations not yet source-of-truth: whole graph, permutation, marker choice, k/MS/sampling density, aggregation, baseline batch holdout, effect sizes/CIs.

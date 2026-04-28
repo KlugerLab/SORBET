@@ -4,7 +4,7 @@ Generated: 2026-04-28 UTC
 
 ## Scope
 
-This policy covers submission-ready artifacts for the external top-model revision work. It is designed for the current repository state, where the local filesystem has very little free space and `outputs/` is intentionally ignored by git.
+This policy covers submission-ready artifacts for the external top-model revision work. It is designed for the current repository state, where large regenerated artifacts live outside git and `outputs/` is intentionally ignored by git.
 
 ## Regeneration-First Policy
 
@@ -28,7 +28,7 @@ Current write status:
 
 - `/banach1/joe/submission_ready_20260428/` is not writable by the current user and remains a reference-storage root only.
 - `/banach1/shay/submission_ready_20260428/` is writable and is now the active large-artifact staging root.
-- Local `/home/shay/SORBET` and `/tmp` have only about 27 MB free and are not suitable for regenerated graph/mask/output artifacts.
+- Local `/home/shay/SORBET` has been cleaned of large derived scratch caches, but it is still not the preferred home for regenerated graph/mask/output artifacts.
 
 Legacy local staging root, for small symlinks/manifests only:
 
@@ -84,6 +84,8 @@ Current regenerated artifact result:
 - Regenerated IMC graph/mask artifacts passed `make validate-regenerated-artifacts`.
 - Regenerated CODEX graph/mask artifacts passed `make validate-regenerated-artifacts`.
 - Regenerated CosMx fixed mask matched the official source-of-truth SHA256 `07d1c93e1daf3696b75b954fa21b3e32ebd9c2e256490b13cefcc44c2804541d`.
+- Large local cleanup details are tracked in `docs/LARGE_ARTIFACT_STORAGE_CLEANUP.md`.
+- Moved local archive root: `/banach1/shay/SORBET_large_artifacts_20260428`.
 
 ## Checksum Requirements
 
@@ -115,4 +117,4 @@ The final paper model decision is:
 - primary promoted model: `uncertainty_heuristic_final`
 - top-CV comparator: `subgraph_attention_final`
 
-Large raw outputs remain referenced by path and validated through committed checksums/metrics, not copied into git. Regenerated IMC/CODEX artifacts now live under `/banach1/shay/submission_ready_20260428/regenerated`; only manifests and summaries are committed.
+Large raw outputs remain referenced by path and validated through committed checksums/metrics, not copied into git. Regenerated IMC/CODEX artifacts now live under `/banach1/shay/submission_ready_20260428/regenerated`; promoted other-dataset runs and explainability outputs live under `/banach1/shay/submission_ready_20260428/`; only manifests and summaries are committed.
