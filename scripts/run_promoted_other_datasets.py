@@ -26,13 +26,13 @@ DATASETS = {
         "graphs_rel": "IMC/graphs",
         "masks_rel": "IMC/subgraph_masks",
         "mask_name": "microenvironment_Cell_148Nd_PANCK_10_50_0.p",
-        "normalization_key": "spanorm_to_range",
+        "normalization_key": "z-normalize",
     },
     "codex": {
         "graphs_rel": "CODEX/graphs",
         "masks_rel": "CODEX/subgraph_masks",
         "mask_name": "microenvironment_Cytokeratin_10_50_0.p",
-        "normalization_key": "spanorm_to_range",
+        "normalization_key": "to-range",
     },
 }
 

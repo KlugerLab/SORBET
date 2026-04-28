@@ -35,6 +35,9 @@ for run_id, repeat_id in [("5612", "1"), ("5619", "2")]:
         if gi in vertices_per_graph and cell_id in vertices_per_graph[gi]: 
             polygons_dict[gi][int(cell_id)].append(xy)
 
+output_parent = os.path.dirname(os.path.abspath(opts.output_file))
+if output_parent:
+    os.makedirs(output_parent, exist_ok=True)
+
 with open(opts.output_file, 'wb+') as ofile:
     pickle.dump(polygons_dict, ofile)
-

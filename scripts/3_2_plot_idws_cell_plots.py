@@ -23,12 +23,13 @@ def plot_scatter(coords_dict: dict, ax: plt.axis, cell_ids: list = None, labeled
         colormapper = _idw_colormapper, scatter_kwargs: dict = {'s': 10}):
     """Plots cells as points in a scatter plot (where polygon outlines are unavailable). 
     """
-    _cell_list = cell_ids if cell_ids is not None else list(polygons_dict.keys())
+    _cell_list = cell_ids if cell_ids is not None else list(coords_dict.keys())
     
     xs, ys = list(), list()
     colors = list()
     for cell in _cell_list:
-        ci = ids_colormapper(labeled_cells.get(cell, None))
+        if cell not in coords_dict:
+            continue
         xi, yi = coords_dict[cell] 
         colors.append(colormapper(labeled_cells.get(cell, None)))
         xs.append(xi)
@@ -66,7 +67,7 @@ def plot_idw_subgraphs(coords: dict, labeled_cells_per_graph: dict, graph_labels
             ri, ci = idx // ncols, idx % ncols
             ax = axes[ri, ci]
             if is_polygon: plot_polygon(coords[gid], ax, labeled_cells = labeled_cells_per_graph[gid])
-            else: plot_scatter(coords, ax, labeled_cells = labeled_cells_per_graph[gid])
+            else: plot_scatter(coords[gid], ax, labeled_cells = labeled_cells_per_graph[gid])
             
             ax.set_title(gid)
         
@@ -87,7 +88,7 @@ def plot_idw_subgraphs(coords: dict, labeled_cells_per_graph: dict, graph_labels
         fig, ax = plt.subplots(figsize=(5,5))
 
         if is_polygon: plot_polygon(coords[gid], ax, labeled_cells = labeled_cells_per_graph[gid])
-        else: plot_scatter(coords, ax, labeled_cells = labeled_cells_per_graph[gid])
+        else: plot_scatter(coords[gid], ax, labeled_cells = labeled_cells_per_graph[gid])
                 
         if output_directory:
             ofile = os.path.join(output_directory, graph_subdir, gid) 

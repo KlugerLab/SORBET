@@ -122,7 +122,7 @@ def write_csv(rows: Sequence[Dict[str, object]], output: Path) -> None:
         "missing_splits",
     ]
     with output.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 

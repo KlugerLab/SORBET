@@ -65,6 +65,7 @@ if __name__=='__main__':
     parser.add_argument("-p", "--distance_parameters", type=float, nargs='+', default=_default_distance_weights)
     parser.add_argument("--embedding_coordinates_filename", type=str, default="{0}_embedding_dimred_coords.npz")
     parser.add_argument("--idw_scores_filename", type=str, default="idw_scores.npz")
+    parser.add_argument("--idw_chunk_size", type=int, default=None)
     opts = parser.parse_args()
 
     record = reasoning.create_data_split_record(opts.reasoning_dir)
@@ -83,7 +84,14 @@ if __name__=='__main__':
     
     _, subgraph_labels, _ = reasoning.load_model_precomputed_embedding(record.subgraph_embedding_file)
 
-    scores = reasoning.cell_niche_significance_idw(cell_niche_pcs, subgraph_pcs, subgraph_labels, distance='euclidean', p=opts.distance_parameters)
+    scores = reasoning.cell_niche_significance_idw(
+        cell_niche_pcs,
+        subgraph_pcs,
+        subgraph_labels,
+        distance='euclidean',
+        p=opts.distance_parameters,
+        chunk_size=opts.idw_chunk_size,
+    )
     output_scores = {f'p_{p}':v for p,v in scores.items()}
     idws_output_ofile = os.path.join(record.embeddings_dir, opts.idw_scores_filename)
     np.savez(idws_output_ofile, **output_scores)

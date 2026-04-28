@@ -20,7 +20,7 @@ OTHER_DATASETS = {
         "graphs_rel": "IMC/graphs",
         "masks_rel": "IMC/subgraph_masks",
         "mask_name": "microenvironment_Cell_148Nd_PANCK_10_50_0.p",
-        "normalization_key": "spanorm_to_range",
+        "normalization_key": "z-normalize",
         "marker": "Cell_148Nd_PANCK",
         "preprocess_script": "scripts/0_preprocess_imc_nsclc.py",
     },
@@ -30,7 +30,7 @@ OTHER_DATASETS = {
         "graphs_rel": "CODEX/graphs",
         "masks_rel": "CODEX/subgraph_masks",
         "mask_name": "microenvironment_Cytokeratin_10_50_0.p",
-        "normalization_key": "spanorm_to_range",
+        "normalization_key": "to-range",
         "marker": "Cytokeratin",
         "preprocess_script": "scripts/0_preprocess_codex_crc.py",
     },
@@ -168,18 +168,6 @@ def regenerate_dataset_artifacts(args: argparse.Namespace) -> None:
             f"/reference_data/{'IMC' if cfg['display_name'] == 'IMC' else 'CODEX'}/raw_data",
             "--output_data_dir",
             container_stage_path(graphs_dir, stage_root),
-        ]))
-        print(shell_join(docker_workspace_only + [
-            "python",
-            "scripts/add_spanorm_to_graphs.py",
-            "--graphs_dir",
-            container_stage_path(graphs_dir, stage_root),
-            "--input_key",
-            "to-range",
-            "--output_key",
-            "spanorm_to_range",
-            "--k_hop",
-            "1",
         ]))
         print()
     print(shell_join(docker_workspace_only + [
@@ -325,6 +313,7 @@ def submission_audit(args: argparse.Namespace) -> None:
     print("- make run-promoted-other-datasets-full")
     print("- make summarize-other-datasets")
     print("- make summarize-promoted-other-datasets")
+    print("- make run-promoted-explainability")
     print("- make inventory-shared-assets")
     print("- make inventory-all-references")
     print("- make regenerate-dataset-artifacts")

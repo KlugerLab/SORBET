@@ -38,8 +38,8 @@ DATASETS: Mapping[str, DatasetSpec] = {
         raw_required=(Path("IMC/raw_data/DCB"), Path("IMC/raw_data/NDB")),
         expected_graphs=29,
         expected_positive=11,
-        normalization_key="spanorm_to_range",
-        reference_normalization_key="spanorm",
+        normalization_key="z-normalize",
+        reference_normalization_key="z-normalize",
         marker="Cell_148Nd_PANCK",
         mask_name="microenvironment_Cell_148Nd_PANCK_10_50_0.p",
     ),
@@ -48,8 +48,8 @@ DATASETS: Mapping[str, DatasetSpec] = {
         raw_required=(Path("CODEX/raw_data/CRC_clusters_neighborhoods_markers.csv"),),
         expected_graphs=35,
         expected_positive=17,
-        normalization_key="spanorm_to_range",
-        reference_normalization_key="spanorm",
+        normalization_key="to-range",
+        reference_normalization_key="to-range",
         marker="Cytokeratin",
         mask_name="microenvironment_Cytokeratin_10_50_0.p",
     ),
@@ -265,7 +265,7 @@ def write_manifest(rows: Sequence[Mapping[str, object]], output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = sorted({key for row in rows for key in row})
     with output.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
