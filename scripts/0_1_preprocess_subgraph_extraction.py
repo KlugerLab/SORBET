@@ -13,6 +13,12 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--skip_imc", action='store_true', default=False)
 parser.add_argument("--skip_codex", action='store_true', default=False)
 parser.add_argument("--skip_cosmx", action='store_true', default=False)
+parser.add_argument("--imc_graphs_dir", default="data/IMC/graphs/")
+parser.add_argument("--imc_masks_dir", default="data/IMC/subgraph_masks")
+parser.add_argument("--codex_graphs_dir", default="data/CODEX/graphs/")
+parser.add_argument("--codex_masks_dir", default="data/CODEX/subgraph_masks")
+parser.add_argument("--cosmx_graphs_dir", default="data/CosMx/graphs/")
+parser.add_argument("--cosmx_masks_dir", default="data/CosMx/subgraph_masks")
 opts = parser.parse_args()
 
 K = 10
@@ -21,7 +27,7 @@ O = 0
 
 ## IMC Subgraphs
 if not opts.skip_imc:
-    output_directory = "data/IMC/subgraph_masks"
+    output_directory = opts.imc_masks_dir
     if not os.path.exists(output_directory):
         os.makedirs(output_directory)
     
@@ -33,16 +39,16 @@ if not opts.skip_imc:
                 "overlap": O 
             }
     f = partial(data_handling.subgraph_extraction, extraction_method="microenvironment", extraction_args=extraction_args)
-    smap = data_handling.get_subgraphs_from_dataset("data/IMC/graphs/", f)
+    smap = data_handling.get_subgraphs_from_dataset(opts.imc_graphs_dir, f)
     
-    ofile = f'data/IMC/subgraph_masks/microenvironment_{marker}_{K}_{MS}_{O}.p'
+    ofile = os.path.join(output_directory, f'microenvironment_{marker}_{K}_{MS}_{O}.p')
     data_handling.dump_subgraph_masking_record(smap, ofile)
     
     print("Calculated subgraphs for IMC data")
 
 ## CODEX Subgraphs
 if not opts.skip_codex:
-    output_directory = "data/CODEX/subgraph_masks"
+    output_directory = opts.codex_masks_dir
     if not os.path.exists(output_directory):
         os.makedirs(output_directory)
     
@@ -54,16 +60,16 @@ if not opts.skip_codex:
                 "overlap": O 
             }
     f = partial(data_handling.subgraph_extraction, extraction_method="microenvironment", extraction_args=extraction_args)
-    smap = data_handling.get_subgraphs_from_dataset("data/CODEX/graphs/", f)
+    smap = data_handling.get_subgraphs_from_dataset(opts.codex_graphs_dir, f)
     
-    ofile = f'data/CODEX/subgraph_masks/microenvironment_{marker}_{K}_{MS}_{O}.p'
+    ofile = os.path.join(output_directory, f'microenvironment_{marker}_{K}_{MS}_{O}.p')
     data_handling.dump_subgraph_masking_record(smap, ofile)
     
     print("Calculated subgraphs for CODEX data")
 
 ## CosMx 
 if not opts.skip_cosmx:
-    output_directory = "data/CosMx/subgraph_masks"
+    output_directory = opts.cosmx_masks_dir
     if not os.path.exists(output_directory):
         os.makedirs(output_directory)
     
@@ -76,9 +82,9 @@ if not opts.skip_cosmx:
                     "overlap": O 
                 }
         f = partial(data_handling.subgraph_extraction, extraction_method="microenvironment", extraction_args=extraction_args)
-        smap = data_handling.get_subgraphs_from_dataset("data/CosMx/graphs/", f)
+        smap = data_handling.get_subgraphs_from_dataset(opts.cosmx_graphs_dir, f)
         
-        ofile = f'data/CosMx/subgraph_masks/microenvironment_{marker}_{K}_{MS}_{O}.p'
+        ofile = os.path.join(output_directory, f'microenvironment_{marker}_{K}_{MS}_{O}.p')
         data_handling.dump_subgraph_masking_record(smap, ofile)
 
     # Weighted sampling by S100B: 20 subgraphs per tissue, P(seed) proportional to Mean.S100B
@@ -91,8 +97,8 @@ if not opts.skip_cosmx:
         "n_subgraphs": N_SUBGRAPHS,
     }
     f = partial(data_handling.subgraph_extraction, extraction_method="microenvironment_weighted", extraction_args=extraction_args)
-    smap = data_handling.get_subgraphs_from_dataset("data/CosMx/graphs/", f)
-    ofile = f'data/CosMx/subgraph_masks/microenvironment_weighted_Mean.S100B_{K}_{MS}_{O}_{N_SUBGRAPHS}.p'
+    smap = data_handling.get_subgraphs_from_dataset(opts.cosmx_graphs_dir, f)
+    ofile = os.path.join(output_directory, f'microenvironment_weighted_Mean.S100B_{K}_{MS}_{O}_{N_SUBGRAPHS}.p')
     data_handling.dump_subgraph_masking_record(smap, ofile)
     print("Calculated CosMx subgraphs (weighted S100B, 20 per tissue)")
 
@@ -101,15 +107,15 @@ if not opts.skip_cosmx:
     marker = "Mean.S100B"
     for overlap in [-2, -1, 1, 2]: # 0 already handled above.
         extraction_args = {
-                    "marker": marker, 
-                    "k": K, 
-                    "minimum_size": MS, 
-                    "overlap": overlap 
-                }
+            "marker": marker,
+            "k": K,
+            "minimum_size": MS,
+            "overlap": overlap
+        }
         f = partial(data_handling.subgraph_extraction, extraction_method="microenvironment", extraction_args=extraction_args)
-        smap = data_handling.get_subgraphs_from_dataset("data/CosMx/graphs/", f)
+        smap = data_handling.get_subgraphs_from_dataset(opts.cosmx_graphs_dir, f)
         
-        ofile = f'data/CosMx/subgraph_masks/microenvironment_{marker}_{K}_{MS}_{overlap}.p'
+        ofile = os.path.join(output_directory, f'microenvironment_{marker}_{K}_{MS}_{overlap}.p')
         data_handling.dump_subgraph_masking_record(smap, ofile)
 
     print("Calculated subgraphs for CosMx Overlap data")
@@ -117,15 +123,15 @@ if not opts.skip_cosmx:
     marker = "Mean.S100B"
     for overlap, min_size in product([-2, -1, 0], [0, 50, 100]):  
         extraction_args = {
-                    "marker": marker, 
-                    "k": K, 
-                    "minimum_size": min_size, 
-                    "overlap": overlap 
-                }
+            "marker": marker,
+            "k": K,
+            "minimum_size": min_size,
+            "overlap": overlap
+        }
         f = partial(data_handling.subgraph_extraction, extraction_method="microenvironment", extraction_args=extraction_args)
-        smap = data_handling.get_subgraphs_from_dataset("data/CosMx/graphs/", f)
+        smap = data_handling.get_subgraphs_from_dataset(opts.cosmx_graphs_dir, f)
         
-        ofile = f'data/CosMx/subgraph_masks/microenvironment_{marker}_{K}_{min_size}_{overlap}.p'
+        ofile = os.path.join(output_directory, f'microenvironment_{marker}_{K}_{min_size}_{overlap}.p')
         data_handling.dump_subgraph_masking_record(smap, ofile)
     
     print("Calculated subgraphs for CosMx variable density data")
@@ -138,7 +144,7 @@ if not opts.skip_cosmx:
             }
     
     f = partial(data_handling.subgraph_extraction, extraction_method="arbitrary", extraction_args=extraction_args)
-    smap = data_handling.get_subgraphs_from_dataset("data/CosMx/graphs/", f)
+    smap = data_handling.get_subgraphs_from_dataset(opts.cosmx_graphs_dir, f)
     
     ofile = os.path.join(output_directory, f'microenvironment_random_{K}_{MS}_{O}.p')
     data_handling.dump_subgraph_masking_record(smap, ofile)
@@ -157,7 +163,7 @@ if not opts.skip_cosmx:
             }
     
     f = partial(data_handling.subgraph_extraction, extraction_method="arbitrary_ranking", extraction_args=extraction_args)
-    smap = data_handling.get_subgraphs_from_dataset("data/CosMx/graphs/", f)
+    smap = data_handling.get_subgraphs_from_dataset(opts.cosmx_graphs_dir, f)
     
     ofile = os.path.join(output_directory, f'microenvironment_quality_{K}_{MS}_{O}.p')
     data_handling.dump_subgraph_masking_record(smap, ofile)

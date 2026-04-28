@@ -10,16 +10,28 @@ from typing import Iterable, List
 
 
 FAMILIES = ("subgraph_attention", "uncertainty_heuristic", "dispersion_shrinkage")
+DEFAULT_STAGE_ROOT = Path("/banach1/joe/submission_ready_20260428")
+DEFAULT_REGENERATED_ARTIFACT_ROOT = DEFAULT_STAGE_ROOT / "regenerated"
 OTHER_DATASETS = {
     "imc": {
-        "graphs_dir": "/workspace/data/IMC/graphs",
-        "subgraph_masks": "/workspace/data/IMC/subgraph_masks/microenvironment_Cell_148Nd_PANCK_10_50_0.p",
+        "display_name": "IMC",
+        "raw_dir": "/banach1/joe/projects/SORBET/data/IMC/raw_data",
+        "graphs_rel": "IMC/graphs",
+        "masks_rel": "IMC/subgraph_masks",
+        "mask_name": "microenvironment_Cell_148Nd_PANCK_10_50_0.p",
         "normalization_key": "spanorm_to_range",
+        "marker": "Cell_148Nd_PANCK",
+        "preprocess_script": "scripts/0_preprocess_imc_nsclc.py",
     },
     "codex": {
-        "graphs_dir": "/workspace/data/CODEX/graphs",
-        "subgraph_masks": "/workspace/data/CODEX/subgraph_masks/microenvironment_Cytokeratin_10_50_0.p",
+        "display_name": "CODEX",
+        "raw_dir": "/banach1/joe/projects/SORBET/data/CODEX/raw_data",
+        "graphs_rel": "CODEX/graphs",
+        "masks_rel": "CODEX/subgraph_masks",
+        "mask_name": "microenvironment_Cytokeratin_10_50_0.p",
         "normalization_key": "spanorm_to_range",
+        "marker": "Cytokeratin",
+        "preprocess_script": "scripts/0_preprocess_codex_crc.py",
     },
 }
 
@@ -28,8 +40,8 @@ def timestamp() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def docker_prefix(repo_root: Path, image: str) -> List[str]:
-    return [
+def docker_prefix(repo_root: Path, image: str, stage_root: Path | None = None) -> List[str]:
+    cmd = [
         "docker",
         "run",
         "--rm",
@@ -46,14 +58,21 @@ def docker_prefix(repo_root: Path, image: str) -> List[str]:
         f"{repo_root}:/workspace",
         "-w",
         "/workspace",
-        image,
     ]
+    if stage_root is not None:
+        cmd.extend(["-v", f"{stage_root}:/submission_ready_20260428"])
+    cmd.append(image)
+    return cmd
+
+
+def container_stage_path(path: Path, stage_root: Path) -> str:
+    return "/submission_ready_20260428/" + str(path.resolve().relative_to(stage_root.resolve()))
 
 
 def shell_join(parts: Iterable[str]) -> str:
     escaped = []
     for part in parts:
-        if part.replace("/", "").replace(".", "").replace("_", "").replace("-", "").replace(":", "").isalnum():
+        if part.replace("/", "").replace(".", "").replace("_", "").replace("-", "").replace(":", "").replace("=", "").isalnum():
             escaped.append(part)
         else:
             escaped.append("'" + part.replace("'", "'\"'\"'") + "'")
@@ -101,12 +120,89 @@ def reproduce_top_models(args: argparse.Namespace) -> None:
             print(shell_join(cmd))
 
 
+def regenerate_dataset_artifacts(args: argparse.Namespace) -> None:
+    artifact_root = Path(args.artifact_root)
+    if artifact_root.exists() and not args.allow_existing:
+        raise SystemExit(f"Refusing to overwrite existing regenerated artifact root: {artifact_root}")
+    print(f"# Regenerate dataset artifacts from raw inputs into: {artifact_root}")
+    print("# These commands are intentionally printed, not executed, by this target.")
+    print("# Reference graphs/masks under /banach1/joe/projects/SORBET are comparison targets only.")
+    print()
+    for cfg in OTHER_DATASETS.values():
+        graphs_dir = artifact_root / cfg["graphs_rel"]
+        masks_dir = artifact_root / cfg["masks_rel"]
+        print(f"mkdir -p {shell_join([str(graphs_dir), str(masks_dir)])}")
+        print(shell_join([
+            "PYTHONDONTWRITEBYTECODE=1",
+            "python",
+            cfg["preprocess_script"],
+            "--processed_data_dir",
+            cfg["raw_dir"],
+            "--output_data_dir",
+            str(graphs_dir),
+        ]))
+        print(shell_join([
+            "PYTHONDONTWRITEBYTECODE=1",
+            "python",
+            "scripts/add_spanorm_to_graphs.py",
+            "--graphs_dir",
+            str(graphs_dir),
+            "--input_key",
+            "to-range",
+            "--output_key",
+            "spanorm_to_range",
+            "--k_hop",
+            "1",
+        ]))
+        print()
+    print(shell_join([
+        "PYTHONDONTWRITEBYTECODE=1",
+        "python",
+        "scripts/0_1_preprocess_subgraph_extraction.py",
+        "--skip_cosmx",
+        "--imc_graphs_dir",
+        str(artifact_root / OTHER_DATASETS["imc"]["graphs_rel"]),
+        "--imc_masks_dir",
+        str(artifact_root / OTHER_DATASETS["imc"]["masks_rel"]),
+        "--codex_graphs_dir",
+        str(artifact_root / OTHER_DATASETS["codex"]["graphs_rel"]),
+        "--codex_masks_dir",
+        str(artifact_root / OTHER_DATASETS["codex"]["masks_rel"]),
+    ]))
+    print(shell_join([
+        "PYTHONDONTWRITEBYTECODE=1",
+        "python",
+        "scripts/0_1_preprocess_subgraph_extraction.py",
+        "--skip_imc",
+        "--skip_codex",
+        "--cosmx_graphs_dir",
+        "data/CosMx/graphs",
+        "--cosmx_masks_dir",
+        str(artifact_root / "CosMx" / "subgraph_masks"),
+    ]))
+    print(shell_join([
+        "python",
+        "scripts/validate_other_dataset_inputs.py",
+        "--scope",
+        "regenerated",
+        "--artifact-root",
+        str(artifact_root),
+        "--write-manifest",
+        "docs/external_top_models_repro/manifests/regenerated_other_dataset_artifacts.csv",
+    ]))
+    print("# Compare regenerated CosMx fixed mask with official source-of-truth SHA256:")
+    print(shell_join([
+        "sha256sum",
+        str(artifact_root / "CosMx" / "subgraph_masks" / "microenvironment_Mean.S100B_10_50_0.p"),
+    ]))
+
+
 def generate_paper_figures(args: argparse.Namespace) -> None:
     output_root = Path(args.figure_output_root)
     if output_root.exists():
         raise SystemExit(f"Refusing to overwrite existing figure output root: {output_root}")
     print(f"# Paper figure command surface. Suggested output root: {output_root}")
-    print("# Figure generation is not executed here because several manuscript inputs are not in this repo.")
+    print("# Figure generation is not executed here. Use regenerated artifacts as inputs once validators pass.")
     print("# See docs/FIGURE_DELIVERABLES_STATUS.md for status and blockers.")
     commands = [
         "python scripts/1_2_plot_cv_summary.py",
@@ -128,25 +224,39 @@ def run_other_datasets(args: argparse.Namespace) -> None:
     if output_root.exists():
         raise SystemExit(f"Refusing to overwrite existing output root: {output_root}")
     repo_root = Path(args.repo_root).resolve()
+    artifact_root = Path(args.artifact_root).resolve()
+    stage_root = Path(args.stage_root).resolve()
     family = args.family
     print(f"# Other-dataset command surface for promoted family: {family}")
     print(f"# Suggested non-overwriting output root: {output_root}")
     print("# These commands are intentionally printed, not executed, by this target.")
-    print("# They require dataset graph files and dataset-specific masks to exist first.")
+    print("# They require regenerated dataset graph files and dataset-specific masks to exist first.")
     print()
+    print(shell_join([
+        "python",
+        "scripts/validate_other_dataset_inputs.py",
+        "--scope",
+        "regenerated",
+        "--artifact-root",
+        str(artifact_root),
+    ]))
     for dataset, cfg in OTHER_DATASETS.items():
         print(f"# {dataset.upper()}")
         print(f"mkdir -p {shell_join([str(output_root / dataset)])}")
-        for repeat in range(10):
-            cmd = docker_prefix(repo_root, args.docker_image) + [
+        repeat_range = range(1) if args.smoke else range(10)
+        splits = "0" if args.smoke else "0,1,2,3,4"
+        for repeat in repeat_range:
+            graphs_dir = artifact_root / cfg["graphs_rel"]
+            mask_path = artifact_root / cfg["masks_rel"] / cfg["mask_name"]
+            cmd = docker_prefix(repo_root, args.docker_image, stage_root=stage_root) + [
                 "python",
                 "scripts/run_baseline_export_perf.py",
                 "--graphs_dir",
-                cfg["graphs_dir"],
+                container_stage_path(graphs_dir, stage_root),
                 "--output_dir",
-                f"/workspace/{output_root}/{dataset}",
+                container_stage_path(output_root / dataset, stage_root),
                 "--subgraph_masks",
-                cfg["subgraph_masks"],
+                container_stage_path(mask_path, stage_root),
                 "--normalization_key",
                 cfg["normalization_key"],
                 "--params_file",
@@ -156,7 +266,7 @@ def run_other_datasets(args: argparse.Namespace) -> None:
                 "--repeat",
                 str(repeat),
                 "--splits",
-                "0,1,2,3,4",
+                splits,
                 "--stage2_readout",
                 "none",
                 "--fixed_config",
@@ -172,9 +282,14 @@ def submission_audit(args: argparse.Namespace) -> None:
     print("- make summarize-top-models")
     print("- make run-other-datasets")
     print("- make run-promoted-other-datasets")
+    print("- make run-promoted-other-datasets-smoke")
+    print("- make run-promoted-other-datasets-full")
     print("- make summarize-other-datasets")
     print("- make summarize-promoted-other-datasets")
     print("- make inventory-shared-assets")
+    print("- make inventory-all-references")
+    print("- make regenerate-dataset-artifacts")
+    print("- make validate-regenerated-artifacts")
     print("- make regenerate-figures")
     print("- make reviewer-ablation-status")
     print("- docs/SUBMISSION_REQUIREMENTS.md")
@@ -202,12 +317,23 @@ def parse_args() -> argparse.Namespace:
     reproduce.set_defaults(func=reproduce_top_models)
 
     figures = subparsers.add_parser("generate-paper-figures")
-    figures.add_argument("--figure-output-root", default=f"submission_artifacts/paper_figures_{timestamp()}")
+    figures.add_argument("--figure-output-root", default=str(DEFAULT_STAGE_ROOT / "paper_figures" / timestamp()))
     figures.set_defaults(func=generate_paper_figures)
 
+    regenerate = subparsers.add_parser("regenerate-dataset-artifacts")
+    regenerate.add_argument("--artifact-root", default=str(DEFAULT_REGENERATED_ARTIFACT_ROOT))
+    regenerate.add_argument("--allow-existing", action="store_true")
+    regenerate.set_defaults(func=regenerate_dataset_artifacts)
+
     other = subparsers.add_parser("run-other-datasets")
-    other.add_argument("--output-root", default=f"outputs/submission_uncertainty_heuristic_other_datasets_{timestamp()}")
+    other.add_argument(
+        "--output-root",
+        default=str(DEFAULT_STAGE_ROOT / "other_dataset_runs" / f"submission_uncertainty_heuristic_other_datasets_{timestamp()}"),
+    )
+    other.add_argument("--artifact-root", default=str(DEFAULT_REGENERATED_ARTIFACT_ROOT))
+    other.add_argument("--stage-root", default=str(DEFAULT_STAGE_ROOT))
     other.add_argument("--family", default="uncertainty_heuristic", choices=FAMILIES)
+    other.add_argument("--smoke", action="store_true")
     other.set_defaults(func=run_other_datasets)
 
     audit = subparsers.add_parser("submission-audit")
