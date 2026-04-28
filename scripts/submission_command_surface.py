@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 from pathlib import Path
 from typing import Iterable, List
 
 
 FAMILIES = ("subgraph_attention", "uncertainty_heuristic", "dispersion_shrinkage")
-DEFAULT_STAGE_ROOT = Path("/banach1/joe/submission_ready_20260428")
+DEFAULT_STAGE_ROOT = Path("/banach1/shay/submission_ready_20260428")
 DEFAULT_REGENERATED_ARTIFACT_ROOT = DEFAULT_STAGE_ROOT / "regenerated"
 OTHER_DATASETS = {
     "imc": {
@@ -40,7 +41,12 @@ def timestamp() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def docker_prefix(repo_root: Path, image: str, stage_root: Path | None = None) -> List[str]:
+def docker_prefix(
+    repo_root: Path,
+    image: str,
+    stage_root: Path | None = None,
+    extra_mounts: Iterable[tuple[Path, str, str | None]] = (),
+) -> List[str]:
     cmd = [
         "docker",
         "run",
@@ -48,6 +54,12 @@ def docker_prefix(repo_root: Path, image: str, stage_root: Path | None = None) -
         "--gpus",
         "all",
         "--shm-size=16g",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "-e",
+        "PYTHONPATH=/workspace",
+        "-e",
+        "PYTHONDONTWRITEBYTECODE=1",
         "-e",
         "MPLCONFIGDIR=/tmp/matplotlib",
         "-e",
@@ -61,6 +73,11 @@ def docker_prefix(repo_root: Path, image: str, stage_root: Path | None = None) -
     ]
     if stage_root is not None:
         cmd.extend(["-v", f"{stage_root}:/submission_ready_20260428"])
+    for host_path, container_path, mode in extra_mounts:
+        mount = f"{host_path}:{container_path}"
+        if mode:
+            mount = f"{mount}:{mode}"
+        cmd.extend(["-v", mount])
     cmd.append(image)
     return cmd
 
@@ -123,30 +140,40 @@ def reproduce_top_models(args: argparse.Namespace) -> None:
 def regenerate_dataset_artifacts(args: argparse.Namespace) -> None:
     artifact_root = Path(args.artifact_root)
     if artifact_root.exists() and not args.allow_existing:
-        raise SystemExit(f"Refusing to overwrite existing regenerated artifact root: {artifact_root}")
+        print(f"# Regenerated artifact root already exists: {artifact_root}")
+        print("# Dry-run commands are still printed. Do not execute them against an existing root unless intentionally resuming.")
+        print()
     print(f"# Regenerate dataset artifacts from raw inputs into: {artifact_root}")
     print("# These commands are intentionally printed, not executed, by this target.")
     print("# Reference graphs/masks under /banach1/joe/projects/SORBET are comparison targets only.")
     print()
+    repo_root = Path(args.repo_root).resolve()
+    stage_root = artifact_root.resolve().parent
+    reference_data_root = Path("/banach1/joe/projects/SORBET/data")
+    docker_base = docker_prefix(
+        repo_root,
+        args.docker_image,
+        stage_root=stage_root,
+        extra_mounts=((reference_data_root, "/reference_data", "ro"),),
+    )
+    docker_workspace_only = docker_prefix(repo_root, args.docker_image, stage_root=stage_root)
     for cfg in OTHER_DATASETS.values():
         graphs_dir = artifact_root / cfg["graphs_rel"]
         masks_dir = artifact_root / cfg["masks_rel"]
         print(f"mkdir -p {shell_join([str(graphs_dir), str(masks_dir)])}")
-        print(shell_join([
-            "PYTHONDONTWRITEBYTECODE=1",
+        print(shell_join(docker_base + [
             "python",
             cfg["preprocess_script"],
             "--processed_data_dir",
-            cfg["raw_dir"],
+            f"/reference_data/{'IMC' if cfg['display_name'] == 'IMC' else 'CODEX'}/raw_data",
             "--output_data_dir",
-            str(graphs_dir),
+            container_stage_path(graphs_dir, stage_root),
         ]))
-        print(shell_join([
-            "PYTHONDONTWRITEBYTECODE=1",
+        print(shell_join(docker_workspace_only + [
             "python",
             "scripts/add_spanorm_to_graphs.py",
             "--graphs_dir",
-            str(graphs_dir),
+            container_stage_path(graphs_dir, stage_root),
             "--input_key",
             "to-range",
             "--output_key",
@@ -155,22 +182,20 @@ def regenerate_dataset_artifacts(args: argparse.Namespace) -> None:
             "1",
         ]))
         print()
-    print(shell_join([
-        "PYTHONDONTWRITEBYTECODE=1",
+    print(shell_join(docker_workspace_only + [
         "python",
         "scripts/0_1_preprocess_subgraph_extraction.py",
         "--skip_cosmx",
         "--imc_graphs_dir",
-        str(artifact_root / OTHER_DATASETS["imc"]["graphs_rel"]),
+        container_stage_path(artifact_root / OTHER_DATASETS["imc"]["graphs_rel"], stage_root),
         "--imc_masks_dir",
-        str(artifact_root / OTHER_DATASETS["imc"]["masks_rel"]),
+        container_stage_path(artifact_root / OTHER_DATASETS["imc"]["masks_rel"], stage_root),
         "--codex_graphs_dir",
-        str(artifact_root / OTHER_DATASETS["codex"]["graphs_rel"]),
+        container_stage_path(artifact_root / OTHER_DATASETS["codex"]["graphs_rel"], stage_root),
         "--codex_masks_dir",
-        str(artifact_root / OTHER_DATASETS["codex"]["masks_rel"]),
+        container_stage_path(artifact_root / OTHER_DATASETS["codex"]["masks_rel"], stage_root),
     ]))
-    print(shell_join([
-        "PYTHONDONTWRITEBYTECODE=1",
+    print(shell_join(docker_workspace_only + [
         "python",
         "scripts/0_1_preprocess_subgraph_extraction.py",
         "--skip_imc",
@@ -178,7 +203,7 @@ def regenerate_dataset_artifacts(args: argparse.Namespace) -> None:
         "--cosmx_graphs_dir",
         "data/CosMx/graphs",
         "--cosmx_masks_dir",
-        str(artifact_root / "CosMx" / "subgraph_masks"),
+        container_stage_path(artifact_root / "CosMx" / "subgraph_masks", stage_root),
     ]))
     print(shell_join([
         "python",
@@ -242,9 +267,23 @@ def run_other_datasets(args: argparse.Namespace) -> None:
     ]))
     for dataset, cfg in OTHER_DATASETS.items():
         print(f"# {dataset.upper()}")
-        print(f"mkdir -p {shell_join([str(output_root / dataset)])}")
         repeat_range = range(1) if args.smoke else range(10)
         splits = "0" if args.smoke else "0,1,2,3,4"
+        print(f"mkdir -p {shell_join([str(output_root / dataset)])}")
+        print(shell_join([
+            "python",
+            "scripts/create_dataset_splits.py",
+            "--graphs-dir",
+            str(artifact_root / cfg["graphs_rel"]),
+            "--output-dir",
+            str(output_root / dataset),
+            "--n-repeats",
+            str(len(repeat_range)),
+            "--n-folds",
+            "5",
+            "--seed-base",
+            "42",
+        ]))
         for repeat in repeat_range:
             graphs_dir = artifact_root / cfg["graphs_rel"]
             mask_path = artifact_root / cfg["masks_rel"] / cfg["mask_name"]

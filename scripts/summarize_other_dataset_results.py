@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Sequence
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
 
 
-DATASETS = {
+DEFAULT_DATASETS = {
     "imc": Path("outputs/imc_learning_external"),
     "codex": Path("outputs/codex_learning_external"),
 }
@@ -74,7 +74,7 @@ def model_dirs(root: Path) -> Iterable[Path]:
 
 def summarize_dataset(repo_root: Path, dataset: str, root: Path) -> List[Dict[str, object]]:
     rows: List[Dict[str, object]] = []
-    abs_root = repo_root / root
+    abs_root = root if root.is_absolute() else repo_root / root
     if not abs_root.exists():
         return rows
     for model_template in sorted(model_dirs(abs_root), key=lambda p: p.name):
@@ -134,6 +134,13 @@ def parse_args() -> argparse.Namespace:
         "--output",
         default="docs/external_top_models_repro/metrics/other_datasets_summary.csv",
     )
+    parser.add_argument(
+        "--dataset-root",
+        action="append",
+        default=[],
+        metavar="DATASET=PATH",
+        help="Additional or replacement dataset result root. DATASET must be imc or codex.",
+    )
     parser.add_argument("--no-write", action="store_true")
     return parser.parse_args()
 
@@ -141,8 +148,16 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     repo_root = Path(args.repo_root).resolve()
+    dataset_roots = dict(DEFAULT_DATASETS)
+    for item in args.dataset_root:
+        if "=" not in item:
+            raise SystemExit(f"--dataset-root must be DATASET=PATH, got {item!r}")
+        dataset, root = item.split("=", 1)
+        if dataset not in DEFAULT_DATASETS:
+            raise SystemExit(f"Unsupported dataset {dataset!r}; expected one of {sorted(DEFAULT_DATASETS)}")
+        dataset_roots[dataset] = Path(root)
     rows: List[Dict[str, object]] = []
-    for dataset, root in DATASETS.items():
+    for dataset, root in dataset_roots.items():
         rows.extend(summarize_dataset(repo_root, dataset, root))
     if not args.no_write:
         write_csv(rows, repo_root / args.output)

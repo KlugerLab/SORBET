@@ -2,10 +2,17 @@ PYTHON ?= python
 SUBMISSION_OUTPUT_ROOT ?= outputs/model_search_10x5_docker
 BATCH_HOLDOUT_OUTPUT_ROOT ?= outputs/model_search_10x5_docker_batch_holdout_$(shell date -u +%Y%m%dT%H%M%SZ)
 REPRO_OUTPUT_ROOT ?= outputs/model_search_10x5_docker_repro_$(shell date -u +%Y%m%dT%H%M%SZ)
-SUBMISSION_STAGE_ROOT ?= /banach1/joe/submission_ready_20260428
+SUBMISSION_STAGE_ROOT ?= /banach1/shay/submission_ready_20260428
 REGENERATED_ARTIFACT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/regenerated
 OTHER_DATASETS_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_$(shell date -u +%Y%m%dT%H%M%SZ)
+PROMOTED_OTHER_DATASETS_RESULT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001
 PROMOTED_FAMILY ?= uncertainty_heuristic
+GPUS ?= 0
+MAX_PARALLEL ?= 1
+EXECUTE ?=
+RESUME ?=
+EXECUTE_FLAG := $(if $(EXECUTE),--execute,)
+RESUME_FLAG := $(if $(RESUME),--resume,)
 
 .PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
@@ -19,19 +26,20 @@ reproduce-top-models:
 	$(PYTHON) scripts/submission_command_surface.py reproduce-top-models --output-root $(REPRO_OUTPUT_ROOT)
 
 run-other-datasets:
-	$(PYTHON) scripts/submission_command_surface.py run-other-datasets --output-root $(OTHER_DATASETS_OUTPUT_ROOT) --artifact-root $(REGENERATED_ARTIFACT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --family $(PROMOTED_FAMILY)
+	$(PYTHON) scripts/run_promoted_other_datasets.py --output-root $(OTHER_DATASETS_OUTPUT_ROOT) --artifact-root $(REGENERATED_ARTIFACT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --family $(PROMOTED_FAMILY) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(EXECUTE_FLAG) $(RESUME_FLAG)
 
 run-promoted-other-datasets: run-other-datasets
 
 run-promoted-other-datasets-smoke:
-	$(PYTHON) scripts/submission_command_surface.py run-other-datasets --smoke --output-root $(OTHER_DATASETS_OUTPUT_ROOT)_smoke --artifact-root $(REGENERATED_ARTIFACT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --family $(PROMOTED_FAMILY)
+	$(PYTHON) scripts/run_promoted_other_datasets.py --smoke --output-root $(OTHER_DATASETS_OUTPUT_ROOT)_smoke --artifact-root $(REGENERATED_ARTIFACT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --family $(PROMOTED_FAMILY) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(EXECUTE_FLAG) $(RESUME_FLAG)
 
 run-promoted-other-datasets-full: run-other-datasets
 
 summarize-other-datasets:
 	$(PYTHON) scripts/summarize_other_dataset_results.py
 
-summarize-promoted-other-datasets: summarize-other-datasets
+summarize-promoted-other-datasets:
+	$(PYTHON) scripts/summarize_other_dataset_results.py --dataset-root imc=$(PROMOTED_OTHER_DATASETS_RESULT_ROOT)/imc --dataset-root codex=$(PROMOTED_OTHER_DATASETS_RESULT_ROOT)/codex
 
 inventory-all-references:
 	$(PYTHON) scripts/inventory_submission_references.py --write-doc docs/SHARED_STORAGE_ASSET_INVENTORY.md
@@ -57,8 +65,9 @@ regenerate-figures: generate-paper-figures
 
 submission-audit:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
-	$(PYTHON) scripts/summarize_other_dataset_results.py
+	$(PYTHON) scripts/summarize_other_dataset_results.py --dataset-root imc=$(PROMOTED_OTHER_DATASETS_RESULT_ROOT)/imc --dataset-root codex=$(PROMOTED_OTHER_DATASETS_RESULT_ROOT)/codex
 	$(PYTHON) scripts/validate_other_dataset_inputs.py --scope raw --write-manifest docs/external_top_models_repro/manifests/raw_other_dataset_inputs.csv
+	$(PYTHON) scripts/validate_other_dataset_inputs.py --scope regenerated --artifact-root $(REGENERATED_ARTIFACT_ROOT) --write-manifest docs/external_top_models_repro/manifests/regenerated_other_dataset_artifacts.csv
 	$(PYTHON) scripts/submission_command_surface.py submission-audit
 
 batch-holdout-top-models:

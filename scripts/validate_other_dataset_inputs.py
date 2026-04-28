@@ -16,7 +16,7 @@ from typing import Dict, Iterable, List, Mapping, Sequence
 import h5py
 
 
-DEFAULT_ARTIFACT_ROOT = Path("/banach1/joe/submission_ready_20260428/regenerated")
+DEFAULT_ARTIFACT_ROOT = Path("/banach1/shay/submission_ready_20260428/regenerated")
 DEFAULT_REFERENCE_DATA_ROOT = Path("/banach1/joe/projects/SORBET/data")
 
 
