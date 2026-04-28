@@ -46,15 +46,17 @@ Important source-status caveat:
 | Inventory IMC/CODEX data and plan runs | Done | `docs/OTHER_DATASETS_RUN_PLAN.md`; raw inputs found under `/banach1/joe/projects/SORBET/data` |
 | Inventory reference storage for missing inputs/assets | Done | `docs/SHARED_STORAGE_ASSET_INVENTORY.md`; broader `/banach1/joe` scan complete |
 | Define regeneration-first artifact policy | Done | `docs/ARTIFACT_STORAGE_POLICY.md` |
-| Add IMC/CODEX regeneration and command surface | Done | `make regenerate-dataset-artifacts`, `make run-promoted-other-datasets-smoke`, `make run-promoted-other-datasets-full`; dry-run until writable staging root exists |
-| Summarize existing IMC/CODEX outputs | Done | `docs/OTHER_DATASETS_RESULTS.md`, `docs/external_top_models_repro/metrics/other_datasets_summary.csv` |
+| Add IMC/CODEX regeneration and command surface | Done | `make regenerate-dataset-artifacts`, `make run-promoted-other-datasets-smoke`, `make run-promoted-other-datasets-full`; Docker dry-runs plus executable runner |
+| Regenerate IMC/CODEX graph and mask artifacts | Done | `/banach1/shay/submission_ready_20260428/regenerated`; `docs/external_top_models_repro/manifests/regenerated_other_dataset_artifacts.csv` |
+| Run fresh promoted-architecture IMC/CODEX evaluations | Done with mixed results | `docs/OTHER_DATASETS_RESULTS.md`, `docs/external_top_models_repro/metrics/other_datasets_summary.csv`; CODEX supportive, IMC weak |
+| Summarize existing IMC/CODEX outputs | Done | Fresh promoted summary is current; inherited outputs remain context only |
 | Validate raw/reference IMC/CODEX inputs | Done | `docs/external_top_models_repro/manifests/raw_other_dataset_inputs.csv`, `docs/external_top_models_repro/manifests/reference_other_dataset_artifacts.csv` |
 | Document figure/table deliverable status by manuscript ID | Done with blockers | `docs/FIGURE_DELIVERABLES_STATUS.md` |
 | Document manuscript protocol corrections | Done | `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md` |
 | Inventory reviewer-requested ablation status | Done with blockers | `docs/REVIEWER_ABLATION_STATUS.md` |
 | Final submission audit | Done with blockers | `docs/SUBMISSION_READY_AUDIT_REPORT.md` |
 | End-to-end regeneration of all manuscript figures | Blocked | Required source assets and figure inputs absent from this repo |
-| Fresh promoted-architecture IMC/CODEX runs | Blocked | raw inputs and reference artifacts found; regeneration blocked by lack of writable large artifact root |
+| Fresh promoted-architecture IMC/CODEX runs | Done with mixed results | CODEX AUROC 0.7966666667; IMC AUROC 0.3350000000; see `docs/OTHER_DATASETS_RESULTS.md` |
 
 ## Reviewer Requirement Matrix
 
@@ -64,7 +66,7 @@ Important source-status caveat:
 | R1.2 | Quantify overlap/oversampling of subgraphs. | Subgraph overlap or cell sampling frequency summary. | Partial. Fixed mask manifest gives 47 graphs and 430 subgraphs; no reviewer-ready overlap/sampling frequency figure is frozen. |
 | R1.3 | Clarify multiple-testing correction for CT-distance pairs. | TCN method text and figure captions with adjusted p-values. | Partial. Manuscript states Benjamini-Hochberg for TCN marker aggregation and Benjamini-Yekutieli in figure captions; consistency needs review. |
 | R1.4 | Fix ROC/AUROC terminology. | Text edits using receiver operating characteristic curve and AUROC scalar language. | Partial. Validated docs use AUROC correctly; manuscript still includes at least one caption saying `Receiver-Operator Characteristic`. |
-| R1.5 | Add micro/macro F1 and broader metrics. | Supplementary metric tables with AUROC, PR-AUC, F1, Brier/ECE or calibration. | Partial. CosMx and inherited IMC/CODEX summaries include AUROC, PR-AUC, Brier, ECE where raw scores exist; F1/operating-point metrics not yet frozen. |
+| R1.5 | Add micro/macro F1 and broader metrics. | Supplementary metric tables with AUROC, PR-AUC, F1, Brier/ECE or calibration. | Partial. CosMx and fresh IMC/CODEX summaries include AUROC, PR-AUC, Brier, ECE where raw scores exist; F1/operating-point metrics not yet frozen. |
 | R1.6 | Quantify tissue heterogeneity and relate to predictions. | Heterogeneity metric/table/figure. | Not started in frozen packet. Response contains `See ***`. |
 | R1.7 | Batch CosMx comparison and baseline drops. | Batch holdout for SORBET and baselines. | Partial. SORBET batch holdout complete; baseline batch-holdout comparison not frozen. |
 | R1.8 | Remove inline comments/placeholders and finish edits. | Clean manuscript/response. | Blocked. The inspected commit still contains multiple `***` and `TODO: Insert` placeholders. |
@@ -77,7 +79,7 @@ Important source-status caveat:
 | R2.3 | External validation, batch/site generalization, label permutation. | Batch holdout, confounding checks, permutation controls. | Partial. Batch holdout done separately; permutation and baseline batch comparisons are not frozen. |
 | R2.4 | Add PR-AUC, sensitivity/specificity, PPV/NPV, calibration, CIs. | Metric tables and calibration plots. | Partial. PR-AUC/Brier/ECE summaries exist for available raw scores; CIs and operating-point metrics are not frozen. |
 | R2.5 | Systematic ablation of subgraph parameters, edge thresholds, CPS exponent, aggregation, label noise. | Sensitivity/ablation figures and tables. | Partial/blocked. Some older outputs exist; not source-of-truth and not mapped to final figures. |
-| R2.6 | Consolidated reproducibility appendix/table. | Seeds, software versions, exact configs, preprocessing/QC, run scripts. | Partial. CosMx source-of-truth packet has runtime/config/split details; IMC/CODEX raw/reference manifests and regeneration command surface are ready, but fresh runs are blocked by storage permissions. |
+| R2.6 | Consolidated reproducibility appendix/table. | Seeds, software versions, exact configs, preprocessing/QC, run scripts. | Partial. CosMx source-of-truth packet has runtime/config/split details; IMC/CODEX raw/reference/regenerated manifests and fresh promoted runs are ready, but figure/downstream artifacts remain incomplete. |
 | R2.7 | Baseline parity and additional baselines. | Baseline configs/results and fair-comparison explanation. | Partial. Existing baseline outputs are inventoried; fresh response-ready baseline comparison not validated. |
 | R2.8 | Effect sizes and CIs with multiple-testing family definitions. | TCN/CPS statistical tables. | Not frozen. |
 | R2.9 | Figures/tables: colorbars, CPS exponent p, sCCA annotations/ranked lists, Fig. 1 lettering. | Regenerated figure set and supplemental ranked lists. | Blocked. Figure source assets are absent locally except `assets/Overview.png`. |
@@ -108,6 +110,7 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
   - `uncertainty_heuristic_final`: 0.8116666667
   - `dispersion_shrinkage_final`: 0.77125
 - The primary promoted model is `uncertainty_heuristic_final`, chosen because it is near-tied in final 10 x 5 CV and materially stronger in the separate batch holdout.
+- Fresh promoted IMC/CODEX runs are complete from regenerated artifacts: CODEX AUROC 0.7966666667, IMC AUROC 0.3350000000.
 - The `0.8223` value is validation/rescore evidence, not the final held-out benchmark.
 - Batch holdout is separate robustness evidence and does not replace the official 10 x 5 final metric.
 - The current top 10 x 5 model is `subgraph_attention_final`; it should be disclosed as the top-CV comparator, not promoted silently over the robustness choice.
@@ -118,6 +121,7 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
 - Do not report `0.8223` as final held-out performance.
 - Do not claim all reviewer-requested figures were regenerated.
 - Do not claim proven 0.81 AUROC cross-batch generalization.
+- Do not claim uniformly strong cross-dataset generalization; IMC transfer is weak under the direct promoted architecture.
 - Do not claim promoted-architecture IMC/CODEX runs are complete from this checkout.
 - Do not claim historical IMC/CODEX reference graphs/masks are regenerated submission artifacts.
 - Do not claim masks were generated fold-locally.
