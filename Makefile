@@ -1,0 +1,25 @@
+PYTHON ?= python
+SUBMISSION_OUTPUT_ROOT ?= outputs/model_search_10x5_docker
+BATCH_HOLDOUT_OUTPUT_ROOT ?= outputs/model_search_10x5_docker_batch_holdout_$(shell date -u +%Y%m%dT%H%M%SZ)
+REPRO_OUTPUT_ROOT ?= outputs/model_search_10x5_docker_repro_$(shell date -u +%Y%m%dT%H%M%SZ)
+
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models generate-paper-figures submission-audit batch-holdout-top-models
+
+validate-submission-artifacts:
+	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
+
+summarize-top-models:
+	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT) --summarize-only
+
+reproduce-top-models:
+	$(PYTHON) scripts/submission_command_surface.py reproduce-top-models --output-root $(REPRO_OUTPUT_ROOT)
+
+generate-paper-figures:
+	$(PYTHON) scripts/submission_command_surface.py generate-paper-figures
+
+submission-audit:
+	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
+	$(PYTHON) scripts/submission_command_surface.py submission-audit
+
+batch-holdout-top-models:
+	$(PYTHON) scripts/run_top_model_batch_holdout.py --output-root $(BATCH_HOLDOUT_OUTPUT_ROOT) --dry-run
