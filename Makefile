@@ -5,7 +5,7 @@ REPRO_OUTPUT_ROOT ?= outputs/model_search_10x5_docker_repro_$(shell date -u +%Y%
 OTHER_DATASETS_OUTPUT_ROOT ?= outputs/submission_uncertainty_heuristic_other_datasets_$(shell date -u +%Y%m%dT%H%M%SZ)
 PROMOTED_FAMILY ?= uncertainty_heuristic
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models run-other-datasets run-promoted-other-datasets summarize-other-datasets summarize-promoted-other-datasets generate-paper-figures submission-audit batch-holdout-top-models
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models run-other-datasets run-promoted-other-datasets summarize-other-datasets summarize-promoted-other-datasets generate-paper-figures submission-audit batch-holdout-top-models inventory-shared-assets
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -25,6 +25,9 @@ summarize-other-datasets:
 	$(PYTHON) scripts/summarize_other_dataset_results.py
 
 summarize-promoted-other-datasets: summarize-other-datasets
+
+inventory-shared-assets:
+	$(PYTHON) scripts/inventory_shared_assets.py --write-doc docs/SHARED_STORAGE_ASSET_INVENTORY.md
 
 generate-paper-figures:
 	$(PYTHON) scripts/submission_command_surface.py generate-paper-figures
