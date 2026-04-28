@@ -1,0 +1,5 @@
+dataset,output_root,model,n_splits,mean_graph_auroc,std_graph_auroc,mean_graph_pr_auc,mean_brier,mean_ece_10bin,min_test_graphs,max_test_graphs,missing_splits
+imc,outputs/imc_learning_external,pdcd1_variant_soft_labels_fixed,50,0.3516666666666667,0.19636723429062153,0.4383888888888889,0.47840214507063356,0.5232182927921981,5,7,0
+imc,outputs/imc_learning_external,pdcd1_variant_uncertainty_heuristic_fixed,50,0.3516666666666667,0.19636723429062153,0.4383888888888889,0.47840214507063356,0.5232182927921981,5,7,0
+codex,outputs/codex_learning_external,pdcd1_variant_soft_labels_fixed,50,0.7659722222222223,0.18929054975355086,0.799781746031746,0.27523466865367896,0.31395220858999273,6,8,0
+codex,outputs/codex_learning_external,pdcd1_variant_uncertainty_heuristic_fixed,50,0.7659722222222223,0.18929054975355086,0.799781746031746,0.27523466865367896,0.31395220858999273,6,8,0
