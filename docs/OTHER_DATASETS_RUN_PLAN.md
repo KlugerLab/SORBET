@@ -20,6 +20,32 @@ The current promoted CosMx model policy is in `docs/MODEL_PROMOTION_DECISION.md`
 
 Fresh IMC/CODEX training is therefore blocked in this checkout until graph files and dataset-specific masks are restored or regenerated.
 
+## Shared Storage Restoration Check
+
+Inventory source:
+
+- `docs/SHARED_STORAGE_ASSET_INVENTORY.md`
+- scanned root: `/banach1/joe/share`
+
+Shared-storage result:
+
+| Required input | Shared-storage status | Interpretation |
+|---|---|---|
+| IMC graph `.h5py` files | 0 found | Fresh IMC smoke/full runs cannot start from shared storage as scanned |
+| CODEX graph `.h5py` files | 0 found | Fresh CODEX smoke/full runs cannot start from shared storage as scanned |
+| IMC/CODEX dataset masks | 0 found | Must regenerate after graphs exist |
+| IMC previous learning outputs | present under `/banach1/joe/share/outputs/IMC/learning` | Useful comparison/provenance only |
+| CODEX previous learning outputs | present under `/banach1/joe/share/outputs/CODEX/learning` | Useful comparison/provenance only |
+| Downstream reasoning outputs | reasoning directories exist but contain 0 files | Figure/downstream packets still blocked |
+
+Regeneration scripts and required raw inputs:
+
+| Dataset | Graph generation script | Raw input expected by script | Current local/shared status |
+|---|---|---|---|
+| IMC | `scripts/0_preprocess_imc_nsclc.py` | `data/IMC/raw_data/DCB/*.csv` and `data/IMC/raw_data/NDB/*.csv` | not found locally or in scanned shared storage |
+| CODEX | `scripts/0_preprocess_codex_crc.py` | `data/CODEX/raw_data/CRC_clusters_neighborhoods_markers.csv` | not found locally or in scanned shared storage |
+| IMC/CODEX masks | `scripts/0_1_preprocess_subgraph_extraction.py` | populated graph directories | blocked until graphs exist |
+
 ## Manuscript Dataset Requirements
 
 From `Wrteup/sn-article.tex` at writeup commit `a9c58c81ad313c19823fb4b3453f4edfb972e817`:
@@ -83,12 +109,13 @@ The target prints non-overwriting Docker commands under a timestamped output roo
 - `outputs/submission_uncertainty_heuristic_other_datasets_<timestamp>/imc`
 - `outputs/submission_uncertainty_heuristic_other_datasets_<timestamp>/codex`
 
-Because the current graph directories are empty, these commands must not be executed until the data/masks are restored.
+Because the current graph directories are empty and shared storage did not contain usable graph/mask inputs, these commands must not be executed until raw data are restored and graph/mask generation succeeds.
 
 ## Required Before Fresh Execution
 
-- Restore or regenerate `data/IMC/graphs/*.h5py`
-- Restore or regenerate `data/CODEX/graphs/*.h5py`
+- Restore raw IMC/CODEX source CSVs or locate a different shared-storage input root.
+- Regenerate `data/IMC/graphs/*.h5py`
+- Regenerate `data/CODEX/graphs/*.h5py`
 - Restore or regenerate dataset-specific subgraph masks
 - Confirm node feature keys include `spanorm_to_range` or adjust normalization key honestly
 - Confirm split policy and whether splits should be copied from existing output roots or regenerated

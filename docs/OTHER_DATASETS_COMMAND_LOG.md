@@ -25,6 +25,7 @@ Fresh promoted-architecture IMC/CODEX runs were not executed in this pass becaus
 - `data/IMC/graphs` contains 0 `.h5py` files
 - `data/CODEX/graphs` contains 0 `.h5py` files
 - expected IMC/CODEX subgraph masks are missing locally
+- `/banach1/joe/share` was scanned and did not contain IMC/CODEX graph `.h5py` files, raw source CSVs, or dataset-specific subgraph masks
 
 ## Intended Fresh-Run Template
 
@@ -56,3 +57,15 @@ Output:
 - `docs/external_top_models_repro/metrics/other_datasets_summary.csv`
 
 These rows are useful context, but they are not fresh promoted-architecture reruns.
+
+## Restoration Commands Still Needed
+
+Once raw data are restored, regenerate graphs and masks before any smoke run:
+
+```bash
+python scripts/0_preprocess_imc_nsclc.py --processed_data_dir data/IMC/raw_data --output_data_dir data/IMC/graphs
+python scripts/0_preprocess_codex_crc.py --processed_data_dir data/CODEX/raw_data --output_data_dir data/CODEX/graphs
+python scripts/0_1_preprocess_subgraph_extraction.py --skip_cosmx
+```
+
+These commands are not safe to run in the current checkout because the raw data inputs are absent.

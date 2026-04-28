@@ -9,6 +9,8 @@ Fresh promoted-architecture IMC/CODEX runs are blocked in this checkout because 
 - `data/IMC/graphs`: 0 `.h5py` files
 - `data/CODEX/graphs`: 0 `.h5py` files
 
+Shared storage was also checked via `docs/SHARED_STORAGE_ASSET_INVENTORY.md`; it contains previous learning outputs but no IMC/CODEX graph `.h5py` files, no dataset masks, and no raw source CSVs required by the preprocessing scripts.
+
 The table below summarizes existing inherited output roots. These results should be treated as previous-protocol context, not as final promoted-architecture results from this submission pass.
 
 Summary CSV:
@@ -33,6 +35,7 @@ Summary CSV:
 ## Required To Mark Final
 
 - Restore or regenerate IMC/CODEX graph files and masks.
+- If regenerating, first restore IMC/CODEX raw CSV inputs; they were not found locally or under `/banach1/joe/share`.
 - Run smoke test repeat 0 split 0 for each dataset.
 - Run 10 repeats x 5 folds for the promoted `uncertainty_heuristic_final` model and, if needed, the top-CV `subgraph_attention_final` comparator.
 - Compare against existing paper baselines.
