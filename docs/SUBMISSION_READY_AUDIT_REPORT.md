@@ -6,7 +6,23 @@ Generated: 2026-04-28 UTC
 
 Not fully submission-ready yet.
 
-The core external top-model performance claim is now frozen and validated, and a separate batch holdout has been run. The remaining blockers are the inaccessible writeup/review commit and incomplete end-to-end manuscript figure validation.
+The core CosMx top-model reproducibility packet is frozen and validated. The writeup/review commit is now inspected and exact reviewer/figure requirements are mapped. The remaining blockers are manuscript-response placeholders, missing final figure assets/inputs, and absent local IMC/CODEX graph data for fresh promoted-architecture reruns.
+
+## Paper / Review Commit Inspected
+
+- Repo: `https://github.com/jmcunnin/SORBET_writeup`
+- Commit: `a9c58c81ad313c19823fb4b3453f4edfb972e817`
+- Commit date: `2026-03-31T21:10:49Z`
+- Commit message: `changes due to new revision.`
+- Files inspected:
+  - `Wrteup/sn-article.tex`
+  - `reviews/nature_communications/round_1/README.md`
+  - `reviews/nature_communications/round_1/TODO.md`
+  - `reviews/nature_communications/round_1/reviews.tex`
+
+Requirement matrix:
+
+- `docs/SUBMISSION_REQUIREMENTS.md`
 
 ## Source-Of-Truth Experiment
 
@@ -18,17 +34,40 @@ The core external top-model performance claim is now frozen and validated, and a
 - Graph checksums: `outputs/model_search_10x5_docker/reproduction_bundle/provenance/input_file_inventory.csv`
 - Validator: `make validate-submission-artifacts`
 
-## Final 10 x 5 Results
+Important mismatch with writeup text:
+
+- The writeup commit describes stochastic S100B-weighted anchor sampling and 10 subgraphs per slide per epoch.
+- The validated final 0.8+ top-model runs used a fixed mask, no `--stochastic_anchors`, copied split JSONs, and `--no_validation`.
+- The manuscript/response must be edited to match the validated protocol or the final experiment must be rerun under the manuscript protocol.
+
+## Promoted Model Decision
+
+Decision file:
+
+- `docs/MODEL_PROMOTION_DECISION.md`
+
+Decision:
+
+- Promote `subgraph_attention_final` for the primary official CosMx 10 x 5 held-out benchmark.
+- Report `uncertainty_heuristic_final` alongside it as the batch-robust comparator.
+
+Reason:
+
+- `subgraph_attention_final` has the best final 10 x 5 AUROC.
+- `uncertainty_heuristic_final` is nearly tied in 10 x 5 CV and is stronger in batch holdout.
+- This tension should be explicit in the paper and response.
+
+## Final CosMx 10 x 5 Results
 
 | Family | Final output dir | Mean graph AUROC | Status |
 |---|---|---:|---|
 | `subgraph_attention` | `subgraph_attention_final` | 0.8126666667 | Official final held-out result |
-| `uncertainty_heuristic` | `uncertainty_heuristic_final` | 0.8116666667 | Official final held-out result |
+| `uncertainty_heuristic` | `uncertainty_heuristic_final` | 0.8116666667 | Official final held-out result / robustness comparator |
 | `dispersion_shrinkage` | `dispersion_shrinkage_final` | 0.77125 | Official final held-out result |
 
 Do not report `0.8223` as final performance. It is validation/rescore-stage selection evidence.
 
-## Batch Holdout
+## CosMx Batch Holdout
 
 Separate run:
 
@@ -44,6 +83,62 @@ Separate run:
 | `dispersion_shrinkage` | 0.7264957265 | 0.8240740741 |
 
 These are robustness results only and do not replace the official 10 x 5 final metric.
+
+## IMC / CODEX Status
+
+Run plan:
+
+- `docs/OTHER_DATASETS_RUN_PLAN.md`
+
+Command log:
+
+- `docs/OTHER_DATASETS_COMMAND_LOG.md`
+
+Results:
+
+- `docs/OTHER_DATASETS_RESULTS.md`
+- `docs/external_top_models_repro/metrics/other_datasets_summary.csv`
+
+Fresh promoted-architecture runs are blocked because `data/IMC/graphs` and `data/CODEX/graphs` contain 0 `.h5py` files and expected dataset-specific masks are missing.
+
+Existing inherited results:
+
+| Dataset | Model/output dir | Splits | Mean AUROC | Mean PR-AUC | Status |
+|---|---|---:|---:|---:|---|
+| IMC | `pdcd1_variant_soft_labels_fixed` | 50 | 0.3516666667 | 0.4383888889 | inherited, not final |
+| IMC | `pdcd1_variant_uncertainty_heuristic_fixed` | 50 | 0.3516666667 | 0.4383888889 | inherited, not final |
+| CODEX | `pdcd1_variant_soft_labels_fixed` | 50 | 0.7659722222 | 0.7997817460 | inherited context |
+| CODEX | `pdcd1_variant_uncertainty_heuristic_fixed` | 50 | 0.7659722222 | 0.7997817460 | inherited context |
+
+## Figure / Table Manifest
+
+Figure status:
+
+- `docs/FIGURE_DELIVERABLES_STATUS.md`
+
+Mapped from manuscript:
+
+- Main figures: `fig.1.overview_perf.png`, `fig.3.tissue_prioritization.png`, `fig.4.tcn_analysis.png`, `fig.5.marker_prioritization.png`, `fig.6.additional_datasets.png`
+- Supplementary figures: batch holdout, CosMx/IMC/CODEX tissue plots, CNE/SE embeddings, marker programs, T-cell analysis, PCA/mislabeling, CosMx QC, TCN patterns/significance/marker heatmaps, marker-per-cell-type violins
+- Supplementary tables: melanoma characteristics, dataset summary, model search spaces, hyperparameters, per-dataset performance, reproducibility appendix, ranked sCCA lists
+
+Validated:
+
+- CosMx final performance table
+- CosMx per-fold metrics
+- CosMx batch holdout table
+- inherited IMC/CODEX metric summary
+
+Blocked:
+
+- final manuscript image regeneration
+- embeddings/CPS/IDWS plots
+- cell/subgraph visualization
+- mislabeling/PCA figure
+- T-cell analysis figure
+- sparse CCA figures/tables
+- TCN figures/tables
+- IMC/CODEX promoted-architecture Figure 6 update
 
 ## Artifact Hashes
 
@@ -62,62 +157,47 @@ Available targets:
 - `make validate-submission-artifacts`
 - `make summarize-top-models`
 - `make reproduce-top-models`
+- `make run-other-datasets`
+- `make summarize-other-datasets`
 - `make generate-paper-figures`
 - `make submission-audit`
 - `make batch-holdout-top-models`
 
-All command surfaces are designed not to overwrite existing outputs. Full reproduction commands use a timestamped output root or refuse to run when the target output root already exists.
-
-## Figure/Table Manifest
-
-Figure status is tracked in:
-
-- `docs/FIGURE_DELIVERABLES_STATUS.md`
-
-Ready:
-
-- final performance table
-- per-fold metric table
-- separate batch holdout robustness table
-
-Blocked/not regenerated:
-
-- exact reviewer-specific figure/table list
-- embeddings figures
-- IDWS figures
-- cell/subgraph visualizations
-- mislabeling analysis figure
-- T-cell analysis figure
-- sparse CCA outputs
-- TCN figures
+All run command surfaces are designed not to overwrite existing outputs. Full reproduction commands use timestamped output roots or refuse to run when the target output root already exists.
 
 ## Limitations
 
-- The writeup/review commit is inaccessible in this environment, so exact reviewer commitments cannot yet be certified.
+- The writeup/review commit still contains unresolved `***` placeholders.
+- The paper protocol text and validated final top-model protocol do not currently match.
 - The original model-search run depends on a dirty external repo state.
 - Exact reproduction requires copied split JSONs; current seeded split regeneration does not match.
 - The fixed mask was generated before fold subsetting. It appears deterministic and per graph, but it is not fold-local preprocessing.
 - GPU determinism is not bitwise guaranteed because PyTorch Geometric emits `scatter_reduce_cuda` deterministic warnings.
-- Batch holdout performance is lower than the official mixed-batch 10 x 5 CV top score, so cross-batch generalization should be described cautiously.
+- Batch holdout performance is lower than the official mixed-batch 10 x 5 CV top score for the promoted primary model.
+- IMC/CODEX graph files and masks are absent locally, preventing fresh promoted-architecture runs.
 
 ## Claims Safe For The Paper
 
 - The official final CosMx top-model benchmark is the held-out 10 x 5 result from `outputs/model_search_10x5_docker`.
 - The best final held-out mean graph AUROC is 0.8126666667 for `subgraph_attention_final`.
-- Final runs used fixed selected configs, `--no_validation`, copied split JSONs, the fixed S100B mask, and no stochastic anchors.
-- Batch holdout was run separately and is lower than the mixed-batch 10 x 5 top score.
+- `uncertainty_heuristic_final` is nearly tied in 10 x 5 CV and stronger in the separate batch holdout.
+- Final source-of-truth runs used fixed selected configs, `--no_validation`, copied split JSONs, the fixed S100B mask, and no stochastic anchors.
+- Batch holdout was run separately and should be interpreted cautiously.
 
 ## Claims Not Safe For The Paper
 
 - "The final AUROC is 0.8223."
 - "All reviewer-requested figures are regenerated."
-- "The final model has proven cross-batch generalization at 0.81 AUROC."
+- "The promoted model has proven cross-batch generalization at 0.81 AUROC."
+- "The final top-model runs used stochastic anchors."
 - "The source-of-truth run is reproducible from a clean checkout at commit `9957a92` alone."
 - "Masks were generated fold-locally."
+- "IMC/CODEX promoted-architecture reruns are complete."
 
 ## Remaining Blockers
 
-1. Make the writeup/review commit available and update `docs/SUBMISSION_REQUIREMENTS.md`.
-2. Confirm exact manuscript figure/table numbering and captions.
-3. Regenerate or verify all manuscript figures from frozen inputs.
-4. Decide whether batch holdout belongs in main text, supplement, or response only.
+1. Edit manuscript/response to replace all `***`, `TODO: Insert`, figure ID, table ID, and URL placeholders.
+2. Resolve the protocol mismatch between writeup stochastic-anchor language and validated fixed-mask final runs.
+3. Restore/regenerate final manuscript figure inputs and image assets.
+4. Restore/regenerate IMC/CODEX graph files and masks, then run smoke and full promoted-architecture evaluations.
+5. Freeze reviewer-requested ablations not yet source-of-truth: whole graph, permutation, marker choice, k/MS/sampling density, aggregation, baseline batch holdout, effect sizes/CIs.
