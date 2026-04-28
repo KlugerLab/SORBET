@@ -44,12 +44,16 @@ Important source-status caveat:
 | Map exact reviewer concerns and response commitments | Done with blockers | This file; source contains unresolved placeholders |
 | Decide promoted model policy | Done | `docs/MODEL_PROMOTION_DECISION.md` |
 | Inventory IMC/CODEX data and plan runs | Done | `docs/OTHER_DATASETS_RUN_PLAN.md` |
+| Inventory shared storage for missing inputs/assets | Done | `docs/SHARED_STORAGE_ASSET_INVENTORY.md` |
+| Define copy/reference artifact policy | Done | `docs/ARTIFACT_STORAGE_POLICY.md` |
 | Add IMC/CODEX command surface | Done | `make run-other-datasets`, dry-run only unless data/masks exist |
 | Summarize existing IMC/CODEX outputs | Done | `docs/OTHER_DATASETS_RESULTS.md`, `docs/external_top_models_repro/metrics/other_datasets_summary.csv` |
 | Document figure/table deliverable status by manuscript ID | Done with blockers | `docs/FIGURE_DELIVERABLES_STATUS.md` |
+| Document manuscript protocol corrections | Done | `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md` |
+| Inventory reviewer-requested ablation status | Done with blockers | `docs/REVIEWER_ABLATION_STATUS.md` |
 | Final submission audit | Done with blockers | `docs/SUBMISSION_READY_AUDIT_REPORT.md` |
 | End-to-end regeneration of all manuscript figures | Blocked | Required source assets and figure inputs absent from this repo |
-| Fresh promoted-architecture IMC/CODEX runs | Blocked pending shared-storage restoration | local `data/IMC/graphs` and `data/CODEX/graphs` are empty; shared storage inventory required |
+| Fresh promoted-architecture IMC/CODEX runs | Blocked | local and scanned shared-storage graph/mask/raw CSV inputs are absent |
 
 ## Reviewer Requirement Matrix
 

@@ -6,7 +6,9 @@ Generated: 2026-04-28 UTC
 
 Not fully submission-ready yet.
 
-The core CosMx top-model reproducibility packet is frozen and validated. The writeup/review commit is now inspected and exact reviewer/figure requirements are mapped. The remaining blockers are manuscript-response placeholders, missing final figure assets/inputs, and absent verified local IMC/CODEX graph data for fresh promoted-architecture reruns.
+The core CosMx top-model reproducibility packet is frozen and validated. The promoted model is now `uncertainty_heuristic_final`. The writeup/review commit is inspected, exact reviewer/figure requirements are mapped, shared storage has been inventoried, and protocol corrections are documented.
+
+The repo is still not fully submission-ready because manuscript-response placeholders remain, final figure/downstream assets are absent, fresh IMC/CODEX promoted-model runs are blocked by missing raw/graph/mask inputs, and several reviewer-requested ablations are not frozen.
 
 ## Paper / Review Commit Inspected
 
@@ -24,6 +26,10 @@ Requirement matrix:
 
 - `docs/SUBMISSION_REQUIREMENTS.md`
 
+Protocol correction memo:
+
+- `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md`
+
 ## Source-Of-Truth Experiment
 
 - Source-of-truth root: `outputs/model_search_10x5_docker`
@@ -33,6 +39,7 @@ Requirement matrix:
 - Fixed mask SHA256: `07d1c93e1daf3696b75b954fa21b3e32ebd9c2e256490b13cefcc44c2804541d`
 - Graph checksums: `outputs/model_search_10x5_docker/reproduction_bundle/provenance/input_file_inventory.csv`
 - Validator: `make validate-submission-artifacts`
+- Primary promoted model: `uncertainty_heuristic_final`
 
 Important mismatch with writeup text:
 
@@ -101,6 +108,12 @@ Results:
 
 Fresh promoted-architecture runs are blocked because `data/IMC/graphs` and `data/CODEX/graphs` contain 0 `.h5py` files and expected dataset-specific masks are missing.
 
+Shared-storage inventory:
+
+- `docs/SHARED_STORAGE_ASSET_INVENTORY.md`
+- scanned root: `/banach1/joe/share`
+- result: previous learning outputs exist for CosMx/IMC/CODEX, but no graph `.h5py` inputs, dataset-specific masks, raw IMC/CODEX CSVs, downstream reasoning outputs, or manuscript figure images were found.
+
 Existing inherited results:
 
 | Dataset | Model/output dir | Splits | Mean AUROC | Mean PR-AUC | Status |
@@ -140,6 +153,33 @@ Blocked:
 - TCN figures/tables
 - IMC/CODEX promoted-architecture Figure 6 update
 
+Figure restoration result:
+
+- No manuscript-ready figure images or downstream output packets were found under `/banach1/joe/share`.
+- No figures were regenerated in this pass because required graph/mask and downstream analysis inputs are absent.
+
+## Reviewer Ablations
+
+Status document:
+
+- `docs/REVIEWER_ABLATION_STATUS.md`
+
+Ready:
+
+- source-of-truth CosMx 10 x 5 final performance
+- separate SORBET batch holdout for top families
+- artifact validation
+
+Not frozen:
+
+- whole-graph/no-subgraph ablation
+- label permutation control
+- marker/k/MS/sampling sensitivity with non-leaky inputs
+- aggregation/pooling sensitivity as a response-ready ablation
+- baseline batch holdout
+- effect sizes/confidence intervals
+- operating-point metrics beyond available PR-AUC/Brier/ECE summaries
+
 ## Artifact Hashes
 
 Validated or documented:
@@ -158,8 +198,13 @@ Available targets:
 - `make summarize-top-models`
 - `make reproduce-top-models`
 - `make run-other-datasets`
+- `make run-promoted-other-datasets`
 - `make summarize-other-datasets`
+- `make summarize-promoted-other-datasets`
+- `make inventory-shared-assets`
 - `make generate-paper-figures`
+- `make regenerate-figures`
+- `make reviewer-ablation-status`
 - `make submission-audit`
 - `make batch-holdout-top-models`
 
@@ -169,12 +214,14 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 
 - The writeup/review commit still contains unresolved `***` placeholders.
 - The paper protocol text and validated final top-model protocol do not currently match.
+- Protocol replacement language is documented, but the manuscript itself has not been edited in this repo.
 - The original model-search run depends on a dirty external repo state.
 - Exact reproduction requires copied split JSONs; current seeded split regeneration does not match.
 - The fixed mask was generated before fold subsetting. It appears deterministic and per graph, but it is not fold-local preprocessing.
 - GPU determinism is not bitwise guaranteed because PyTorch Geometric emits `scatter_reduce_cuda` deterministic warnings.
 - Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
-- IMC/CODEX graph files and masks are absent locally, preventing fresh promoted-architecture runs.
+- IMC/CODEX graph files, masks, and raw source CSVs are absent locally and were not found in scanned shared storage, preventing fresh promoted-architecture runs.
+- Local disk space is nearly exhausted, so large artifact copying was intentionally avoided.
 
 ## Claims Safe For The Paper
 
@@ -183,6 +230,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - The best final held-out mean graph AUROC remains 0.8126666667 for `subgraph_attention_final`; this is the top-CV comparator, not the promoted paper model.
 - Final source-of-truth runs used fixed selected configs, `--no_validation`, copied split JSONs, the fixed S100B mask, and no stochastic anchors.
 - Batch holdout was run separately and should be interpreted cautiously.
+- Shared storage was searched and did not resolve the missing IMC/CODEX input or figure-output blockers.
 
 ## Claims Not Safe For The Paper
 
@@ -194,11 +242,12 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - "The source-of-truth run is reproducible from a clean checkout at commit `9957a92` alone."
 - "Masks were generated fold-locally."
 - "IMC/CODEX promoted-architecture reruns are complete."
+- "Reviewer-requested whole-graph, permutation, sensitivity, and CI/effect-size ablations are complete."
 
 ## Remaining Blockers
 
 1. Edit manuscript/response to replace all `***`, `TODO: Insert`, figure ID, table ID, and URL placeholders.
-2. Resolve the protocol mismatch between writeup stochastic-anchor language and validated fixed-mask final runs.
+2. Apply the protocol corrections in `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md` to the manuscript/response.
 3. Restore/regenerate final manuscript figure inputs and image assets.
-4. Restore/regenerate IMC/CODEX graph files and masks, then run smoke and full promoted-architecture evaluations.
+4. Restore raw IMC/CODEX source CSVs, regenerate graph files and masks, then run smoke and full promoted-architecture evaluations.
 5. Freeze reviewer-requested ablations not yet source-of-truth: whole graph, permutation, marker choice, k/MS/sampling density, aggregation, baseline batch holdout, effect sizes/CIs.
