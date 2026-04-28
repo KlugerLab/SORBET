@@ -1,0 +1,99 @@
+# Manuscript Protocol Corrections
+
+Generated: 2026-04-28 UTC
+
+## Purpose
+
+The inspected writeup/review commit (`a9c58c81ad313c19823fb4b3453f4edfb972e817`) describes stochastic S100B-weighted anchor sampling and 10 subgraphs per slide per epoch. The validated source-of-truth top-model runs do not use that protocol.
+
+Validated final-run facts:
+
+- source root: `outputs/model_search_10x5_docker`
+- final evaluation: 10 repeats x 5 folds
+- split source: copied split JSONs from `outputs/baselines_vs_sorbet`
+- final mode: `--no_validation`
+- mask: `data/CosMx/subgraph_masks/microenvironment_Mean.S100B_10_50_0.p`
+- mask SHA256: `07d1c93e1daf3696b75b954fa21b3e32ebd9c2e256490b13cefcc44c2804541d`
+- stochastic anchors: not used in final top-model runs
+- primary promoted model: `uncertainty_heuristic_final`
+- top-CV comparator: `subgraph_attention_final`
+
+## Required Correction
+
+The manuscript and response letter must not claim that the final 0.8+ AUROC top-model benchmark used stochastic anchors unless those final runs are rerun under that protocol. The safest revision is to describe the validated final benchmark as fixed-mask subgraph learning and treat stochastic-anchor language as future/alternative sensitivity work only if supported by separate results.
+
+## Replacement Language: Preprocessing And Subgraph Masks
+
+Replace stochastic-anchor CosMx final-run text with:
+
+> For the final CosMx benchmark, we precomputed tissue-specific subgraph masks using the S100B protein marker. For each graph, anchor neighborhoods were extracted from that graph's own cell features and topology with radius `k = 10`, minimum size `MS = 50`, and overlap parameter `SO = 0`. The resulting fixed mask contained 430 subgraphs across 47 graphs and was reused across all final cross-validation folds.
+
+Optional caveat sentence:
+
+> Because the mask was generated before fold subsetting, it is a fixed preprocessing dependency rather than fold-local preprocessing; however, the extraction is per graph and does not use response labels or cross-graph outcome statistics.
+
+## Replacement Language: No Stochastic Anchors
+
+Replace claims that anchors are redrawn each epoch in the final benchmark with:
+
+> The final source-of-truth benchmark used fixed precomputed subgraph masks and did not redraw stochastic anchors during training. We therefore interpret the benchmark as fixed subgraph-based learning, not stochastic subgraph augmentation.
+
+If the response letter still needs to address the reviewer request for randomness/diversity:
+
+> Reviewer-requested stochastic anchor sampling remains a proposed or separate sensitivity analysis unless rerun and validated. It should not be used to explain the reported 10 x 5 final AUROC values.
+
+## Replacement Language: Final Evaluation
+
+Use:
+
+> Final CosMx performance was evaluated with 10 repeats of 5-fold held-out graph-level cross-validation. For final scoring, the validation fold from the model-selection split was merged back into training (`data_split_no_val.json`), and the held-out test fold remained unchanged. Final runs used fixed selected hyperparameters, copied split JSONs, and `--no_validation`.
+
+Avoid:
+
+> The model was selected and reported using validation/rescore AUROC.
+
+Use:
+
+> Validation/rescore metrics were used only during model selection. The final reported AUROCs come from the held-out test folds in `outputs/model_search_10x5_docker/final_summary.csv`.
+
+## Replacement Language: CV Versus Batch Holdout
+
+Use:
+
+> The official CosMx final benchmark is the 10 repeats x 5 folds held-out graph-level CV result. Because this CV split mixes sequencing runs across folds, we also report a separate batch-holdout robustness analysis in which models are trained on `run_5612` and tested on `run_5619`. The batch holdout is reported separately and does not replace the 10 x 5 final benchmark.
+
+Batch holdout values:
+
+| Family | Graph AUROC | Graph PR-AUC |
+|---|---:|---:|
+| `uncertainty_heuristic_final` | 0.7435897436 | 0.7106227106 |
+| `subgraph_attention_final` | 0.6752136752 | 0.7538645088 |
+| `dispersion_shrinkage_final` | 0.7264957265 | 0.8240740741 |
+
+## Replacement Language: Promoted Model Choice
+
+Use:
+
+> We promote `uncertainty_heuristic_final` as the primary paper model because it is near-tied with the top 10 x 5 CV model (mean graph AUROC 0.8117 versus 0.8127 for `subgraph_attention_final`) and performs better in the separate batch holdout (AUROC 0.7436 versus 0.6752). We report `subgraph_attention_final` as the top-CV comparator.
+
+Avoid:
+
+> `subgraph_attention_final` is the promoted model.
+
+Avoid:
+
+> `uncertainty_heuristic_final` is best under every evaluation protocol.
+
+## Replacement Language: Robustness Caveats
+
+Use:
+
+> The batch-holdout analysis supports the robustness-motivated model choice but also shows lower performance than mixed-batch CV, so cross-batch generalization should be presented cautiously. Baseline batch-holdout comparisons and reviewer-requested sensitivity analyses remain separate requirements before making broad cross-site superiority claims.
+
+## Required Manuscript Edits
+
+- Replace stochastic anchor language in the CosMx methods and Figure 1 caption unless a new stochastic-anchor final benchmark is run.
+- Replace validation/rescore numbers with final held-out 10 x 5 metrics.
+- Label batch holdout as separate robustness evidence.
+- Promote `uncertainty_heuristic_final` and report `subgraph_attention_final` as the top-CV comparator.
+- Keep IMC/CODEX claims limited to inherited previous-protocol context until fresh promoted-model runs can be completed.
