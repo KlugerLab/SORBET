@@ -10,6 +10,18 @@ from typing import Iterable, List
 
 
 FAMILIES = ("subgraph_attention", "uncertainty_heuristic", "dispersion_shrinkage")
+OTHER_DATASETS = {
+    "imc": {
+        "graphs_dir": "/workspace/data/IMC/graphs",
+        "subgraph_masks": "/workspace/data/IMC/subgraph_masks/microenvironment_Cell_148Nd_PANCK_10_50_0.p",
+        "normalization_key": "spanorm_to_range",
+    },
+    "codex": {
+        "graphs_dir": "/workspace/data/CODEX/graphs",
+        "subgraph_masks": "/workspace/data/CODEX/subgraph_masks/microenvironment_Cytokeratin_10_50_0.p",
+        "normalization_key": "spanorm_to_range",
+    },
+}
 
 
 def timestamp() -> str:
@@ -111,12 +123,60 @@ def generate_paper_figures(args: argparse.Namespace) -> None:
         print(command)
 
 
+def run_other_datasets(args: argparse.Namespace) -> None:
+    output_root = Path(args.output_root)
+    if output_root.exists():
+        raise SystemExit(f"Refusing to overwrite existing output root: {output_root}")
+    repo_root = Path(args.repo_root).resolve()
+    family = args.family
+    print(f"# Other-dataset command surface for promoted family: {family}")
+    print(f"# Suggested non-overwriting output root: {output_root}")
+    print("# These commands are intentionally printed, not executed, by this target.")
+    print("# They require dataset graph files and dataset-specific masks to exist first.")
+    print()
+    for dataset, cfg in OTHER_DATASETS.items():
+        print(f"# {dataset.upper()}")
+        print(f"mkdir -p {shell_join([str(output_root / dataset)])}")
+        for repeat in range(10):
+            cmd = docker_prefix(repo_root, args.docker_image) + [
+                "python",
+                "scripts/run_baseline_export_perf.py",
+                "--graphs_dir",
+                cfg["graphs_dir"],
+                "--output_dir",
+                f"/workspace/{output_root}/{dataset}",
+                "--subgraph_masks",
+                cfg["subgraph_masks"],
+                "--normalization_key",
+                cfg["normalization_key"],
+                "--params_file",
+                f"/workspace/docs/external_top_models_repro/search_spaces/final/{family}.json",
+                "--output_dirname",
+                f"{family}_final",
+                "--repeat",
+                str(repeat),
+                "--splits",
+                "0,1,2,3,4",
+                "--stage2_readout",
+                "none",
+                "--fixed_config",
+                f"/workspace/docs/external_top_models_repro/selected_configs/{family}.json",
+                "--no_validation",
+            ]
+            print(shell_join(cmd))
+
+
 def submission_audit(args: argparse.Namespace) -> None:
     print("Submission audit entry points:")
     print("- make validate-submission-artifacts")
     print("- make summarize-top-models")
+    print("- make run-other-datasets")
+    print("- make summarize-other-datasets")
     print("- docs/SUBMISSION_REQUIREMENTS.md")
     print("- docs/SOURCE_OF_TRUTH_MODEL_SEARCH_10X5_DOCKER.md")
+    print("- docs/MODEL_PROMOTION_DECISION.md")
+    print("- docs/OTHER_DATASETS_RUN_PLAN.md")
+    print("- docs/OTHER_DATASETS_RESULTS.md")
     print("- docs/LEAKAGE_AND_PROTOCOL_AUDIT.md")
     print("- docs/FIGURE_DELIVERABLES_STATUS.md")
     print("- docs/SUBMISSION_READY_AUDIT_REPORT.md")
@@ -135,6 +195,11 @@ def parse_args() -> argparse.Namespace:
     figures = subparsers.add_parser("generate-paper-figures")
     figures.add_argument("--figure-output-root", default=f"submission_artifacts/paper_figures_{timestamp()}")
     figures.set_defaults(func=generate_paper_figures)
+
+    other = subparsers.add_parser("run-other-datasets")
+    other.add_argument("--output-root", default=f"outputs/submission_external_top_model_other_datasets_{timestamp()}")
+    other.add_argument("--family", default="subgraph_attention", choices=FAMILIES)
+    other.set_defaults(func=run_other_datasets)
 
     audit = subparsers.add_parser("submission-audit")
     audit.set_defaults(func=submission_audit)
