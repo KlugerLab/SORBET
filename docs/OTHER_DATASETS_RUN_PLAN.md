@@ -9,115 +9,140 @@ Evaluate the promoted CosMx top-model architecture on the paper's additional dat
 - IMC NSCLC response to PD-1 / PD-L1 immunotherapy
 - CODEX colorectal cancer CLR versus DII histologic phenotype
 
-The current promoted CosMx model policy is in `docs/MODEL_PROMOTION_DECISION.md`.
+Primary promoted model:
 
-## Current Local Data Inventory
+- `uncertainty_heuristic_final`
 
-| Dataset | Graph directory | Local status | Dataset-specific mask path expected by existing scripts | Local status |
-|---|---|---|---|---|
-| IMC | `data/IMC/graphs` | Directory exists but contains 0 `.h5py` files | `data/IMC/subgraph_masks/microenvironment_Cell_148Nd_PANCK_10_50_0.p` | Missing |
-| CODEX | `data/CODEX/graphs` | Directory exists but contains 0 `.h5py` files | `data/CODEX/subgraph_masks/microenvironment_Cytokeratin_10_50_0.p` | Missing |
+Policy:
 
-Fresh IMC/CODEX training is therefore blocked in this checkout until graph files and dataset-specific masks are restored or regenerated.
+- Regenerate graph and mask artifacts from raw data with this repo whenever possible.
+- Use historical SORBET, SORBET-rev, and `/banach1/joe` derived artifacts only as reference/provenance comparisons.
+- Do not copy historical graph/mask artifacts into the promoted-model run unless regeneration is blocked and the exception is documented.
 
-## Shared Storage Restoration Check
+## Raw And Reference Inputs Found
 
 Inventory source:
 
 - `docs/SHARED_STORAGE_ASSET_INVENTORY.md`
-- scanned root: `/banach1/joe/share`
 
-Shared-storage result:
+Raw inputs found:
 
-| Required input | Shared-storage status | Interpretation |
+| Dataset | Raw input location | Raw validation |
 |---|---|---|
-| IMC graph `.h5py` files | 0 found | Fresh IMC smoke/full runs cannot start from shared storage as scanned |
-| CODEX graph `.h5py` files | 0 found | Fresh CODEX smoke/full runs cannot start from shared storage as scanned |
-| IMC/CODEX dataset masks | 0 found | Must regenerate after graphs exist |
-| IMC previous learning outputs | present under `/banach1/joe/share/outputs/IMC/learning` | Useful comparison/provenance only |
-| CODEX previous learning outputs | present under `/banach1/joe/share/outputs/CODEX/learning` | Useful comparison/provenance only |
-| Downstream reasoning outputs | reasoning directories exist but contain 0 files | Figure/downstream packets still blocked |
+| IMC | `/banach1/joe/projects/SORBET/data/IMC/raw_data/DCB`, `/banach1/joe/projects/SORBET/data/IMC/raw_data/NDB` | 11 responder CSVs, 18 non-responder CSVs |
+| CODEX | `/banach1/joe/projects/SORBET/data/CODEX/raw_data/CRC_clusters_neighborhoods_markers.csv` | SHA256 recorded in `docs/external_top_models_repro/manifests/raw_other_dataset_inputs.csv` |
 
-Regeneration scripts and required raw inputs:
+Historical derived reference artifacts found and validated:
 
-| Dataset | Graph generation script | Raw input expected by script | Current local/shared status |
-|---|---|---|---|
-| IMC | `scripts/0_preprocess_imc_nsclc.py` | `data/IMC/raw_data/DCB/*.csv` and `data/IMC/raw_data/NDB/*.csv` | not found locally or in scanned shared storage |
-| CODEX | `scripts/0_preprocess_codex_crc.py` | `data/CODEX/raw_data/CRC_clusters_neighborhoods_markers.csv` | not found locally or in scanned shared storage |
-| IMC/CODEX masks | `scripts/0_1_preprocess_subgraph_extraction.py` | populated graph directories | blocked until graphs exist |
+| Dataset | Reference graph dir | Graphs | Positive graphs | Feature dim | Reference mask |
+|---|---|---:|---:|---:|---|
+| IMC | `/banach1/joe/projects/SORBET/data/IMC/graphs` | 29 | 11 | 29 | `/banach1/joe/projects/SORBET/data/IMC/subgraph_masks/microenvironment_Cell_148Nd_PANCK_10_50_0.p` |
+| CODEX | `/banach1/joe/projects/SORBET/data/CODEX/graphs` | 35 | 17 | 56 | `/banach1/joe/projects/SORBET/data/CODEX/subgraph_masks/microenvironment_Cytokeratin_10_50_0.p` |
 
-## Manuscript Dataset Requirements
+Reference manifest:
 
-From `Wrteup/sn-article.tex` at writeup commit `a9c58c81ad313c19823fb4b3453f4edfb972e817`:
+- `docs/external_top_models_repro/manifests/reference_other_dataset_artifacts.csv`
 
-| Dataset | Task | Technology | Samples / features stated in manuscript | Graph/mask policy |
-|---|---|---|---|---|
-| IMC NSCLC | immunotherapy response | Imaging Mass Cytometry | 29 patients, 29 retained protein markers, 11 responders / 18 non-responders | Cell contacts pre-annotated; PanCK anchor marker; per-graph to-range normalization |
-| CODEX CRC | CLR versus DII phenotype | CODEX | 35 patients / 140 tissues, 49 retained features in manuscript table, 17 CLR / 18 DII | Cytokeratin anchors; no CosMx fixed masks |
+Important distinction:
 
-Do not force the CosMx S100B mask onto IMC or CODEX. Use the dataset-specific graph and mask generation paths already established for those datasets.
+- The reference graphs contain historical normalization keys including `spanorm`, `to-range`, and `z-normalize`.
+- The promoted regenerated run plan adds `spanorm_to_range` from regenerated `to-range` features using `scripts/add_spanorm_to_graphs.py`.
+- This is intentional: reference graphs validate expected counts/shapes, while regenerated graphs define the promoted-model inputs.
 
-## Existing Local Protocol Surface
+## Current Execution Blocker
 
-Relevant scripts:
+Fresh regeneration did not run in this pass because no writable large-artifact root is available:
 
-- `scripts/0_preprocess_imc_nsclc.py`
-- `scripts/0_preprocess_codex_crc.py`
-- `scripts/0_1_preprocess_subgraph_extraction.py`
-- `scripts/run_baseline_export_perf.py`
-- `scripts/run_baselines_vs_sorbet_all_datasets.py`
-- `scripts/summarize_other_dataset_results.py`
+- `/banach1/joe/submission_ready_20260428/` could not be created: permission denied.
+- `/home/shay/SORBET` and `/tmp` have about 15 MB free and cannot hold regenerated graph/mask/output artifacts.
 
-Existing output roots:
-
-- `outputs/imc_learning_external`
-- `outputs/codex_learning_external`
-
-These existing outputs contain 10 repeats x 5 folds of `pdcd1_variant_soft_labels_fixed` and `pdcd1_variant_uncertainty_heuristic_fixed`, but they are inherited previous-protocol results, not fresh promoted-model reruns from this pass.
-
-## Fresh Run Policy
-
-Starting model:
-
-- Primary: `uncertainty_heuristic_final`, using the selected config and search-space files in `docs/external_top_models_repro/`
-- Optional top-CV comparator: `subgraph_attention_final`, because it remains the highest final CosMx 10 x 5 CV AUROC by 0.001
-
-Dataset-required adaptations only:
-
-- infer `input_dims` from the dataset graph node feature key at runtime
-- use IMC/CODEX graph directories
-- use IMC/CODEX masks
-- use IMC/CODEX normalization keys already established locally
-- preserve graph-level split separation
-
-Evaluation protocol:
-
-- Preferred: 10 repeats x 5 folds, matching manuscript and existing output roots
-- Smoke test first: repeat 0, split 0 only
-- Full run only after smoke verifies graph count, labels, feature dimensions, masks, predictions, and metric export
-
-## Command Surface
-
-Dry-run command:
+Before running regeneration, provide a writable large filesystem and set:
 
 ```bash
-make run-other-datasets
+SUBMISSION_STAGE_ROOT=/path/to/writable/submission_ready_20260428
+REGENERATED_ARTIFACT_ROOT=$SUBMISSION_STAGE_ROOT/regenerated
 ```
 
-The target prints non-overwriting Docker commands under a timestamped output root:
+## Regeneration Commands
 
-- `outputs/submission_uncertainty_heuristic_other_datasets_<timestamp>/imc`
-- `outputs/submission_uncertainty_heuristic_other_datasets_<timestamp>/codex`
+Dry-run command surface:
 
-Because the current graph directories are empty and shared storage did not contain usable graph/mask inputs, these commands must not be executed until raw data are restored and graph/mask generation succeeds.
+```bash
+make regenerate-dataset-artifacts
+```
 
-## Required Before Fresh Execution
+The target prints commands that:
 
-- Restore raw IMC/CODEX source CSVs or locate a different shared-storage input root.
-- Regenerate `data/IMC/graphs/*.h5py`
-- Regenerate `data/CODEX/graphs/*.h5py`
-- Restore or regenerate dataset-specific subgraph masks
-- Confirm node feature keys include `spanorm_to_range` or adjust normalization key honestly
-- Confirm split policy and whether splits should be copied from existing output roots or regenerated
-- Run smoke commands for repeat 0 split 0
-- Only then run the 10 x 5 protocol
+1. regenerate IMC graphs from `/banach1/joe/projects/SORBET/data/IMC/raw_data`
+2. regenerate CODEX graphs from `/banach1/joe/projects/SORBET/data/CODEX/raw_data`
+3. add `spanorm_to_range` from `to-range` with `scripts/add_spanorm_to_graphs.py`
+4. regenerate IMC/CODEX masks with dataset-specific markers
+5. regenerate the CosMx fixed-mask pipeline for checksum comparison
+6. validate the regenerated artifact packet
+
+Dataset mask policy:
+
+| Dataset | Marker | Mask command source | Expected mask name |
+|---|---|---|---|
+| IMC | `Cell_148Nd_PANCK` | `scripts/0_1_preprocess_subgraph_extraction.py` | `microenvironment_Cell_148Nd_PANCK_10_50_0.p` |
+| CODEX | `Cytokeratin` | `scripts/0_1_preprocess_subgraph_extraction.py` | `microenvironment_Cytokeratin_10_50_0.p` |
+| CosMx checksum comparison | `Mean.S100B` | `scripts/0_1_preprocess_subgraph_extraction.py` | `microenvironment_Mean.S100B_10_50_0.p` |
+
+Do not force the CosMx S100B mask onto IMC or CODEX.
+
+## Validation Commands
+
+Raw inputs:
+
+```bash
+make validate-other-dataset-inputs
+```
+
+Regenerated artifacts after successful regeneration:
+
+```bash
+make validate-regenerated-artifacts
+```
+
+The regenerated validator checks:
+
+- graph count
+- graph labels
+- feature dimensions
+- `spanorm_to_range` availability
+- mask existence
+- mask graph set
+- subgraph counts
+- mask lengths versus graph vertex counts
+
+## Promoted-Model Run Commands
+
+Smoke dry-run:
+
+```bash
+make run-promoted-other-datasets-smoke
+```
+
+Full dry-run:
+
+```bash
+make run-promoted-other-datasets-full
+```
+
+Both targets use:
+
+- family: `uncertainty_heuristic`
+- selected config: `docs/external_top_models_repro/selected_configs/uncertainty_heuristic.json`
+- search space: `docs/external_top_models_repro/search_spaces/final/uncertainty_heuristic.json`
+- final mode: `--no_validation`
+- normalization key: `spanorm_to_range`
+- regenerated graph/mask paths under `REGENERATED_ARTIFACT_ROOT`
+- non-overwriting output root under `SUBMISSION_STAGE_ROOT/other_dataset_runs/`
+
+Full results should be marked final only after:
+
+- regeneration succeeds
+- `make validate-regenerated-artifacts` passes
+- smoke runs produce predictions and metrics for IMC and CODEX
+- the agreed full protocol completes without missing folds
+- `docs/OTHER_DATASETS_RESULTS.md` is updated with final metrics and artifact hashes

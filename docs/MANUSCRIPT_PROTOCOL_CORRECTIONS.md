@@ -22,6 +22,12 @@ Validated final-run facts:
 
 The manuscript and response letter must not claim that the final 0.8+ AUROC top-model benchmark used stochastic anchors unless those final runs are rerun under that protocol. The safest revision is to describe the validated final benchmark as fixed-mask subgraph learning and treat stochastic-anchor language as future/alternative sensitivity work only if supported by separate results.
 
+Regeneration-first correction:
+
+- For new IMC/CODEX and downstream analyses, describe graph and mask artifacts as regenerated from raw data with the current codebase when that has actually been done.
+- Historical graph/mask artifacts from `/banach1/joe/projects/SORBET` should be described only as reference/provenance comparisons unless regeneration remains impossible and the manuscript explicitly labels the exception.
+- Mask language must stay tied to the model pipeline: IMC uses PanCK (`Cell_148Nd_PANCK`), CODEX uses Cytokeratin, and CosMx uses S100B for the validated final fixed-mask benchmark.
+
 ## Replacement Language: Preprocessing And Subgraph Masks
 
 Replace stochastic-anchor CosMx final-run text with:
@@ -97,3 +103,4 @@ Use:
 - Label batch holdout as separate robustness evidence.
 - Promote `uncertainty_heuristic_final` and report `subgraph_attention_final` as the top-CV comparator.
 - Keep IMC/CODEX claims limited to inherited previous-protocol context until fresh promoted-model runs can be completed.
+- Do not say IMC/CODEX inputs are unavailable; raw inputs and historical reference artifacts were found under `/banach1/joe/projects/SORBET/data`. The current blocker is lack of a writable large staging root for regenerated artifacts and runs.

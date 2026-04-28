@@ -8,7 +8,7 @@ Not fully submission-ready yet.
 
 The core CosMx top-model reproducibility packet is frozen and validated. The promoted model is now `uncertainty_heuristic_final`. The writeup/review commit is inspected, exact reviewer/figure requirements are mapped, shared storage has been inventoried, and protocol corrections are documented.
 
-The repo is still not fully submission-ready because manuscript-response placeholders remain, final figure/downstream assets are absent, fresh IMC/CODEX promoted-model runs are blocked by missing raw/graph/mask inputs, and several reviewer-requested ablations are not frozen.
+The repo is still not fully submission-ready because manuscript-response placeholders remain, final figure/downstream assets are not regenerated, fresh IMC/CODEX promoted-model runs are blocked by the lack of a writable large staging root, and several reviewer-requested ablations are not frozen.
 
 ## Paper / Review Commit Inspected
 
@@ -106,13 +106,23 @@ Results:
 - `docs/OTHER_DATASETS_RESULTS.md`
 - `docs/external_top_models_repro/metrics/other_datasets_summary.csv`
 
-Fresh promoted-architecture runs are blocked because `data/IMC/graphs` and `data/CODEX/graphs` contain 0 `.h5py` files and expected dataset-specific masks are missing.
+Fresh promoted-architecture runs are blocked because regenerated graph/mask artifacts have not yet been produced from raw data.
 
 Shared-storage inventory:
 
 - `docs/SHARED_STORAGE_ASSET_INVENTORY.md`
-- scanned root: `/banach1/joe/share`
-- result: previous learning outputs exist for CosMx/IMC/CODEX, but no graph `.h5py` inputs, dataset-specific masks, raw IMC/CODEX CSVs, downstream reasoning outputs, or manuscript figure images were found.
+- scanned roots: `/banach1/joe/share`, `/banach1/joe/projects/SORBET`, `/banach1/joe/SORBET_raw`, `/banach1/joe/omics/IMC/reasoning`, and historical reimplementation roots.
+- result: raw IMC/CODEX inputs and historical graph/mask reference artifacts were found and validated; candidate IMC reasoning assets were found; manuscript-ready final figure set was not found.
+
+Validated input/reference manifests:
+
+- `docs/external_top_models_repro/manifests/raw_other_dataset_inputs.csv`
+- `docs/external_top_models_repro/manifests/reference_other_dataset_artifacts.csv`
+
+Current execution blocker:
+
+- `/banach1/joe/submission_ready_20260428/` is not writable by this session.
+- local `/home/shay/SORBET` and `/tmp` have about 15 MB free, so regenerated graph/mask/training artifacts cannot safely be staged locally.
 
 Existing inherited results:
 
@@ -155,8 +165,9 @@ Blocked:
 
 Figure restoration result:
 
-- No manuscript-ready figure images or downstream output packets were found under `/banach1/joe/share`.
-- No figures were regenerated in this pass because required graph/mask and downstream analysis inputs are absent.
+- Raw IMC/CODEX inputs and historical graph/mask reference artifacts were found under `/banach1/joe/projects/SORBET/data`.
+- Candidate IMC downstream reasoning assets were found under `/banach1/joe/omics/IMC/reasoning`.
+- No figures were regenerated in this pass because regenerated promoted-model artifacts require a writable large staging root.
 
 ## Reviewer Ablations
 
@@ -189,6 +200,8 @@ Validated or documented:
 - selected config SHA256s in `model_search_manifest.json`
 - final summary SHA256 in `input_file_inventory.csv`
 - Docker runtime in `docker_runtime_manifest.json`
+- raw IMC/CODEX input manifest in `docs/external_top_models_repro/manifests/raw_other_dataset_inputs.csv`
+- historical IMC/CODEX reference graph/mask checksum manifest in `docs/external_top_models_repro/manifests/reference_other_dataset_artifacts.csv`
 
 ## Command Reproducibility
 
@@ -197,8 +210,14 @@ Available targets:
 - `make validate-submission-artifacts`
 - `make summarize-top-models`
 - `make reproduce-top-models`
+- `make inventory-all-references`
+- `make validate-other-dataset-inputs`
+- `make regenerate-dataset-artifacts`
+- `make validate-regenerated-artifacts`
 - `make run-other-datasets`
 - `make run-promoted-other-datasets`
+- `make run-promoted-other-datasets-smoke`
+- `make run-promoted-other-datasets-full`
 - `make summarize-other-datasets`
 - `make summarize-promoted-other-datasets`
 - `make inventory-shared-assets`
@@ -220,8 +239,8 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - The fixed mask was generated before fold subsetting. It appears deterministic and per graph, but it is not fold-local preprocessing.
 - GPU determinism is not bitwise guaranteed because PyTorch Geometric emits `scatter_reduce_cuda` deterministic warnings.
 - Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
-- IMC/CODEX graph files, masks, and raw source CSVs are absent locally and were not found in scanned shared storage, preventing fresh promoted-architecture runs.
-- Local disk space is nearly exhausted, so large artifact copying was intentionally avoided.
+- IMC/CODEX raw inputs and historical reference graph/mask artifacts are available under `/banach1/joe`, but they have not yet been regenerated by this checkout for promoted-model runs.
+- `/banach1/joe/submission_ready_20260428/` is not writable by this session, and local disk space is nearly exhausted, so regenerated artifacts could not be staged.
 
 ## Claims Safe For The Paper
 
@@ -230,7 +249,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - The best final held-out mean graph AUROC remains 0.8126666667 for `subgraph_attention_final`; this is the top-CV comparator, not the promoted paper model.
 - Final source-of-truth runs used fixed selected configs, `--no_validation`, copied split JSONs, the fixed S100B mask, and no stochastic anchors.
 - Batch holdout was run separately and should be interpreted cautiously.
-- Shared storage was searched and did not resolve the missing IMC/CODEX input or figure-output blockers.
+- Reference storage was searched broadly under `/banach1/joe`; raw IMC/CODEX inputs and historical graph/mask references were found, but final regenerated promoted-model outputs and full manuscript figure artifacts remain pending.
 
 ## Claims Not Safe For The Paper
 
@@ -249,5 +268,5 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 1. Edit manuscript/response to replace all `***`, `TODO: Insert`, figure ID, table ID, and URL placeholders.
 2. Apply the protocol corrections in `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md` to the manuscript/response.
 3. Restore/regenerate final manuscript figure inputs and image assets.
-4. Restore raw IMC/CODEX source CSVs, regenerate graph files and masks, then run smoke and full promoted-architecture evaluations.
+4. Provide a writable large staging root, regenerate IMC/CODEX graph files and masks from raw data, then run smoke and full promoted-architecture evaluations.
 5. Freeze reviewer-requested ablations not yet source-of-truth: whole graph, permutation, marker choice, k/MS/sampling density, aggregation, baseline batch holdout, effect sizes/CIs.
