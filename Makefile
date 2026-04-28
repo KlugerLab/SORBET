@@ -2,10 +2,10 @@ PYTHON ?= python
 SUBMISSION_OUTPUT_ROOT ?= outputs/model_search_10x5_docker
 BATCH_HOLDOUT_OUTPUT_ROOT ?= outputs/model_search_10x5_docker_batch_holdout_$(shell date -u +%Y%m%dT%H%M%SZ)
 REPRO_OUTPUT_ROOT ?= outputs/model_search_10x5_docker_repro_$(shell date -u +%Y%m%dT%H%M%SZ)
-OTHER_DATASETS_OUTPUT_ROOT ?= outputs/submission_external_top_model_other_datasets_$(shell date -u +%Y%m%dT%H%M%SZ)
-PROMOTED_FAMILY ?= subgraph_attention
+OTHER_DATASETS_OUTPUT_ROOT ?= outputs/submission_uncertainty_heuristic_other_datasets_$(shell date -u +%Y%m%dT%H%M%SZ)
+PROMOTED_FAMILY ?= uncertainty_heuristic
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models run-other-datasets summarize-other-datasets generate-paper-figures submission-audit batch-holdout-top-models
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models run-other-datasets run-promoted-other-datasets summarize-other-datasets summarize-promoted-other-datasets generate-paper-figures submission-audit batch-holdout-top-models
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -19,8 +19,12 @@ reproduce-top-models:
 run-other-datasets:
 	$(PYTHON) scripts/submission_command_surface.py run-other-datasets --output-root $(OTHER_DATASETS_OUTPUT_ROOT) --family $(PROMOTED_FAMILY)
 
+run-promoted-other-datasets: run-other-datasets
+
 summarize-other-datasets:
 	$(PYTHON) scripts/summarize_other_dataset_results.py
+
+summarize-promoted-other-datasets: summarize-other-datasets
 
 generate-paper-figures:
 	$(PYTHON) scripts/submission_command_surface.py generate-paper-figures

@@ -6,7 +6,7 @@ Generated: 2026-04-28 UTC
 
 Not fully submission-ready yet.
 
-The core CosMx top-model reproducibility packet is frozen and validated. The writeup/review commit is now inspected and exact reviewer/figure requirements are mapped. The remaining blockers are manuscript-response placeholders, missing final figure assets/inputs, and absent local IMC/CODEX graph data for fresh promoted-architecture reruns.
+The core CosMx top-model reproducibility packet is frozen and validated. The writeup/review commit is now inspected and exact reviewer/figure requirements are mapped. The remaining blockers are manuscript-response placeholders, missing final figure assets/inputs, and absent verified local IMC/CODEX graph data for fresh promoted-architecture reruns.
 
 ## Paper / Review Commit Inspected
 
@@ -48,21 +48,21 @@ Decision file:
 
 Decision:
 
-- Promote `subgraph_attention_final` for the primary official CosMx 10 x 5 held-out benchmark.
-- Report `uncertainty_heuristic_final` alongside it as the batch-robust comparator.
+- Primary promoted model: `uncertainty_heuristic_final`.
+- Report `subgraph_attention_final` alongside it as the top-CV comparator.
 
 Reason:
 
-- `subgraph_attention_final` has the best final 10 x 5 AUROC.
-- `uncertainty_heuristic_final` is nearly tied in 10 x 5 CV and is stronger in batch holdout.
-- This tension should be explicit in the paper and response.
+- `uncertainty_heuristic_final` has nearly identical final 10 x 5 CV AUROC to `subgraph_attention_final` (0.8116666667 versus 0.8126666667).
+- `uncertainty_heuristic_final` is materially stronger in the separate batch holdout (0.7435897436 versus 0.6752136752).
+- The paper should prioritize robustness/generalization over a 0.001 CV difference and should disclose this tension explicitly.
 
 ## Final CosMx 10 x 5 Results
 
 | Family | Final output dir | Mean graph AUROC | Status |
 |---|---|---:|---|
-| `subgraph_attention` | `subgraph_attention_final` | 0.8126666667 | Official final held-out result |
-| `uncertainty_heuristic` | `uncertainty_heuristic_final` | 0.8116666667 | Official final held-out result / robustness comparator |
+| `subgraph_attention` | `subgraph_attention_final` | 0.8126666667 | Official final held-out result / top-CV comparator |
+| `uncertainty_heuristic` | `uncertainty_heuristic_final` | 0.8116666667 | Official final held-out result / primary promoted model |
 | `dispersion_shrinkage` | `dispersion_shrinkage_final` | 0.77125 | Official final held-out result |
 
 Do not report `0.8223` as final performance. It is validation/rescore-stage selection evidence.
@@ -173,14 +173,14 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - Exact reproduction requires copied split JSONs; current seeded split regeneration does not match.
 - The fixed mask was generated before fold subsetting. It appears deterministic and per graph, but it is not fold-local preprocessing.
 - GPU determinism is not bitwise guaranteed because PyTorch Geometric emits `scatter_reduce_cuda` deterministic warnings.
-- Batch holdout performance is lower than the official mixed-batch 10 x 5 CV top score for the promoted primary model.
+- Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
 - IMC/CODEX graph files and masks are absent locally, preventing fresh promoted-architecture runs.
 
 ## Claims Safe For The Paper
 
 - The official final CosMx top-model benchmark is the held-out 10 x 5 result from `outputs/model_search_10x5_docker`.
-- The best final held-out mean graph AUROC is 0.8126666667 for `subgraph_attention_final`.
-- `uncertainty_heuristic_final` is nearly tied in 10 x 5 CV and stronger in the separate batch holdout.
+- The primary promoted model is `uncertainty_heuristic_final`, selected because it is near-tied in final 10 x 5 CV and materially stronger in the separate batch holdout.
+- The best final held-out mean graph AUROC remains 0.8126666667 for `subgraph_attention_final`; this is the top-CV comparator, not the promoted paper model.
 - Final source-of-truth runs used fixed selected configs, `--no_validation`, copied split JSONs, the fixed S100B mask, and no stochastic anchors.
 - Batch holdout was run separately and should be interpreted cautiously.
 
@@ -189,6 +189,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - "The final AUROC is 0.8223."
 - "All reviewer-requested figures are regenerated."
 - "The promoted model has proven cross-batch generalization at 0.81 AUROC."
+- "`subgraph_attention_final` is the promoted paper model."
 - "The final top-model runs used stochastic anchors."
 - "The source-of-truth run is reproducible from a clean checkout at commit `9957a92` alone."
 - "Masks were generated fold-locally."

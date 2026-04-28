@@ -49,7 +49,7 @@ Important source-status caveat:
 | Document figure/table deliverable status by manuscript ID | Done with blockers | `docs/FIGURE_DELIVERABLES_STATUS.md` |
 | Final submission audit | Done with blockers | `docs/SUBMISSION_READY_AUDIT_REPORT.md` |
 | End-to-end regeneration of all manuscript figures | Blocked | Required source assets and figure inputs absent from this repo |
-| Fresh promoted-architecture IMC/CODEX runs | Blocked | `data/IMC/graphs` and `data/CODEX/graphs` are empty |
+| Fresh promoted-architecture IMC/CODEX runs | Blocked pending shared-storage restoration | local `data/IMC/graphs` and `data/CODEX/graphs` are empty; shared storage inventory required |
 
 ## Reviewer Requirement Matrix
 
@@ -102,9 +102,10 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
   - `subgraph_attention_final`: 0.8126666667
   - `uncertainty_heuristic_final`: 0.8116666667
   - `dispersion_shrinkage_final`: 0.77125
+- The primary promoted model is `uncertainty_heuristic_final`, chosen because it is near-tied in final 10 x 5 CV and materially stronger in the separate batch holdout.
 - The `0.8223` value is validation/rescore evidence, not the final held-out benchmark.
 - Batch holdout is separate robustness evidence and does not replace the official 10 x 5 final metric.
-- The current best 10 x 5 model and the current best batch-holdout model differ; this must be disclosed.
+- The current top 10 x 5 model is `subgraph_attention_final`; it should be disclosed as the top-CV comparator, not promoted silently over the robustness choice.
 
 ## Claims Not Safe For The Paper Today
 
@@ -114,6 +115,7 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
 - Do not claim proven 0.81 AUROC cross-batch generalization.
 - Do not claim promoted-architecture IMC/CODEX runs are complete from this checkout.
 - Do not claim masks were generated fold-locally.
+- Do not claim `subgraph_attention_final` is the promoted paper model under the 2026-04-28.v2 decision.
 
 ## Minimum Submission Gate
 

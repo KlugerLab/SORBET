@@ -47,14 +47,14 @@ Existing output roots:
 - `outputs/imc_learning_external`
 - `outputs/codex_learning_external`
 
-These existing outputs contain 10 repeats x 5 folds of `pdcd1_variant_soft_labels_fixed` and `pdcd1_variant_uncertainty_heuristic_fixed`, but they are inherited previous-protocol results, not fresh promoted-architecture reruns from this pass.
+These existing outputs contain 10 repeats x 5 folds of `pdcd1_variant_soft_labels_fixed` and `pdcd1_variant_uncertainty_heuristic_fixed`, but they are inherited previous-protocol results, not fresh promoted-model reruns from this pass.
 
 ## Fresh Run Policy
 
 Starting model:
 
-- Primary: `subgraph_attention_final`, using the selected config and search-space files in `docs/external_top_models_repro/`
-- Required comparator: `uncertainty_heuristic_final`, because it is stronger on CosMx batch holdout
+- Primary: `uncertainty_heuristic_final`, using the selected config and search-space files in `docs/external_top_models_repro/`
+- Optional top-CV comparator: `subgraph_attention_final`, because it remains the highest final CosMx 10 x 5 CV AUROC by 0.001
 
 Dataset-required adaptations only:
 
@@ -80,8 +80,8 @@ make run-other-datasets
 
 The target prints non-overwriting Docker commands under a timestamped output root:
 
-- `outputs/submission_external_top_model_other_datasets_<timestamp>/imc`
-- `outputs/submission_external_top_model_other_datasets_<timestamp>/codex`
+- `outputs/submission_uncertainty_heuristic_other_datasets_<timestamp>/imc`
+- `outputs/submission_uncertainty_heuristic_other_datasets_<timestamp>/codex`
 
 Because the current graph directories are empty, these commands must not be executed until the data/masks are restored.
 

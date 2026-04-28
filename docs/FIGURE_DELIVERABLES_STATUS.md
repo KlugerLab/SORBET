@@ -74,6 +74,11 @@ This target prints candidate local scripts. It does not regenerate final manuscr
 | CosMx separate batch holdout table | `docs/external_top_models_repro/metrics/batch_holdout_run5612_to_run5619.csv` |
 | Existing inherited IMC/CODEX metric summary | `docs/external_top_models_repro/metrics/other_datasets_summary.csv` |
 
+Current promoted model for figure/table defaults:
+
+- Primary promoted model: `uncertainty_heuristic_final`
+- Top-CV comparator: `subgraph_attention_final`
+
 ## Reviewer-Driven Analyses Status
 
 | Analysis | Status | Notes |

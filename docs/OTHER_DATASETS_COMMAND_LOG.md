@@ -30,9 +30,9 @@ Fresh promoted-architecture IMC/CODEX runs were not executed in this pass becaus
 
 The command surface uses:
 
-- promoted family: `subgraph_attention`
-- comparator to run manually by setting `PROMOTED_FAMILY=uncertainty_heuristic`
-- output root: `outputs/submission_external_top_model_other_datasets_<timestamp>`
+- promoted family: `uncertainty_heuristic`
+- top-CV comparator to run manually by setting `PROMOTED_FAMILY=subgraph_attention`
+- output root: `outputs/submission_uncertainty_heuristic_other_datasets_<timestamp>`
 - script: `scripts/run_baseline_export_perf.py`
 - evaluation: 10 repeats x 5 folds, `--no_validation`, fixed selected config
 
@@ -40,7 +40,7 @@ Example dry-runs:
 
 ```bash
 make run-other-datasets
-PROMOTED_FAMILY=uncertainty_heuristic make run-other-datasets
+PROMOTED_FAMILY=subgraph_attention make run-other-datasets
 ```
 
 ## Existing Results Summarized

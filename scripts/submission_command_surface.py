@@ -197,8 +197,8 @@ def parse_args() -> argparse.Namespace:
     figures.set_defaults(func=generate_paper_figures)
 
     other = subparsers.add_parser("run-other-datasets")
-    other.add_argument("--output-root", default=f"outputs/submission_external_top_model_other_datasets_{timestamp()}")
-    other.add_argument("--family", default="subgraph_attention", choices=FAMILIES)
+    other.add_argument("--output-root", default=f"outputs/submission_uncertainty_heuristic_other_datasets_{timestamp()}")
+    other.add_argument("--family", default="uncertainty_heuristic", choices=FAMILIES)
     other.set_defaults(func=run_other_datasets)
 
     audit = subparsers.add_parser("submission-audit")

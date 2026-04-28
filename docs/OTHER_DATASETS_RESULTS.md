@@ -34,6 +34,6 @@ Summary CSV:
 
 - Restore or regenerate IMC/CODEX graph files and masks.
 - Run smoke test repeat 0 split 0 for each dataset.
-- Run 10 repeats x 5 folds for the promoted model and the uncertainty comparator.
+- Run 10 repeats x 5 folds for the promoted `uncertainty_heuristic_final` model and, if needed, the top-CV `subgraph_attention_final` comparator.
 - Compare against existing paper baselines.
 - Update this file and `docs/FIGURE_DELIVERABLES_STATUS.md` with final artifact paths and hashes.
