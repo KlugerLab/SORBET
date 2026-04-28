@@ -305,7 +305,7 @@ def build_doc(repo_root: Path, roots: list[Path], max_samples: int) -> str:
             "- IMC and CODEX historical graph/mask artifacts are present under `/banach1/joe/projects/SORBET/data`, but they should be used as reference comparisons after regeneration from raw data.",
             "- CosMx historical raw/processed inputs, graphs, and masks are present under `/banach1/joe/projects/SORBET/data/CosMx`; the official source-of-truth benchmark remains `outputs/model_search_10x5_docker`.",
             "- `/banach1/joe/omics/IMC/reasoning` contains candidate downstream IMC embeddings/plots; use them for provenance comparison or inherited-context labeling only unless regenerated.",
-            "- New regenerated artifacts should be written outside this repo, preferably under `/banach1/joe/submission_ready_20260428/`, with committed small manifests and checksums.",
+            "- New regenerated artifacts should be written outside this repo. The active writable staging root for this pass is `/banach1/shay/submission_ready_20260428/`, with committed small manifests and checksums.",
         ]
     )
     return "\n".join(lines) + "\n"

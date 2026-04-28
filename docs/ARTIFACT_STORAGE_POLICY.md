@@ -22,13 +22,13 @@ The official CosMx final 10 x 5 benchmark remains the frozen source-of-truth res
 
 Preferred non-git artifact staging root:
 
-- `/banach1/joe/submission_ready_20260428/`
+- `/banach1/shay/submission_ready_20260428/`
 
 Current write status:
 
-- `/banach1/joe/submission_ready_20260428/` could not be created from this session because `/banach1/joe` is not writable by the current user.
-- Local `/home/shay/SORBET` and `/tmp` have only about 15 MB free and are not suitable for regenerated graph/mask/output artifacts.
-- Set `SUBMISSION_STAGE_ROOT` and `REGENERATED_ARTIFACT_ROOT` to a writable large filesystem before executing regeneration commands.
+- `/banach1/joe/submission_ready_20260428/` is not writable by the current user and remains a reference-storage root only.
+- `/banach1/shay/submission_ready_20260428/` is writable and is now the active large-artifact staging root.
+- Local `/home/shay/SORBET` and `/tmp` have only about 27 MB free and are not suitable for regenerated graph/mask/output artifacts.
 
 Legacy local staging root, for small symlinks/manifests only:
 
@@ -78,6 +78,13 @@ Current reference-storage result:
 - These artifacts are reference/comparison sources, not regenerated submission artifacts.
 - No large reference assets were copied into this repo during this pass.
 
+Current regenerated artifact result:
+
+- Regenerated artifact root: `/banach1/shay/submission_ready_20260428/regenerated`
+- Regenerated IMC graph/mask artifacts passed `make validate-regenerated-artifacts`.
+- Regenerated CODEX graph/mask artifacts passed `make validate-regenerated-artifacts`.
+- Regenerated CosMx fixed mask matched the official source-of-truth SHA256 `07d1c93e1daf3696b75b954fa21b3e32ebd9c2e256490b13cefcc44c2804541d`.
+
 ## Checksum Requirements
 
 For any large artifact used in a submission claim:
@@ -108,4 +115,4 @@ The final paper model decision is:
 - primary promoted model: `uncertainty_heuristic_final`
 - top-CV comparator: `subgraph_attention_final`
 
-Large raw outputs remain referenced by path and validated through committed checksums/metrics, not copied into git. Regenerated IMC/CODEX artifacts remain pending until a writable large staging root is provided.
+Large raw outputs remain referenced by path and validated through committed checksums/metrics, not copied into git. Regenerated IMC/CODEX artifacts now live under `/banach1/shay/submission_ready_20260428/regenerated`; only manifests and summaries are committed.

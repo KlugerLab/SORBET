@@ -49,21 +49,20 @@ Important distinction:
 - The promoted regenerated run plan adds `spanorm_to_range` from regenerated `to-range` features using `scripts/add_spanorm_to_graphs.py`.
 - This is intentional: reference graphs validate expected counts/shapes, while regenerated graphs define the promoted-model inputs.
 
-## Current Execution Blocker
+## Current Staging Root
 
-Fresh regeneration did not run in this pass because no writable large-artifact root is available:
+The writable large-artifact root used for regeneration and promoted runs is:
 
-- `/banach1/joe/submission_ready_20260428/` could not be created: permission denied.
-- `/home/shay/SORBET` and `/tmp` have about 15 MB free and cannot hold regenerated graph/mask/output artifacts.
+- `SUBMISSION_STAGE_ROOT=/banach1/shay/submission_ready_20260428`
+- `REGENERATED_ARTIFACT_ROOT=/banach1/shay/submission_ready_20260428/regenerated`
 
-Before running regeneration, provide a writable large filesystem and set:
+Notes:
 
-```bash
-SUBMISSION_STAGE_ROOT=/path/to/writable/submission_ready_20260428
-REGENERATED_ARTIFACT_ROOT=$SUBMISSION_STAGE_ROOT/regenerated
-```
+- `/banach1/joe/submission_ready_20260428/` is not writable and remains reference storage only.
+- Local `/home/shay/SORBET` and `/tmp` are too full for large artifacts.
+- Large regenerated artifacts are staged outside git; only manifests and summary CSVs are committed.
 
-## Regeneration Commands
+## Regeneration Commands And Status
 
 Dry-run command surface:
 
@@ -71,7 +70,7 @@ Dry-run command surface:
 make regenerate-dataset-artifacts
 ```
 
-The target prints commands that:
+The target prints Docker commands that:
 
 1. regenerate IMC graphs from `/banach1/joe/projects/SORBET/data/IMC/raw_data`
 2. regenerate CODEX graphs from `/banach1/joe/projects/SORBET/data/CODEX/raw_data`
@@ -90,6 +89,14 @@ Dataset mask policy:
 
 Do not force the CosMx S100B mask onto IMC or CODEX.
 
+Executed regeneration result:
+
+| Dataset | Regenerated artifact | Status |
+|---|---|---|
+| IMC | graphs from raw DCB/NDB CSVs plus PanCK mask | Complete |
+| CODEX | graphs from raw CRC marker/neighborhood CSV plus Cytokeratin mask | Complete |
+| CosMx | fixed S100B mask regeneration for checksum comparison | Complete; SHA256 matched official mask |
+
 ## Validation Commands
 
 Raw inputs:
@@ -98,13 +105,13 @@ Raw inputs:
 make validate-other-dataset-inputs
 ```
 
-Regenerated artifacts after successful regeneration:
+Regenerated artifacts:
 
 ```bash
 make validate-regenerated-artifacts
 ```
 
-The regenerated validator checks:
+`make validate-regenerated-artifacts` passed. The regenerated validator checks:
 
 - graph count
 - graph labels
@@ -115,7 +122,7 @@ The regenerated validator checks:
 - subgraph counts
 - mask lengths versus graph vertex counts
 
-## Promoted-Model Run Commands
+## Promoted-Model Run Commands And Status
 
 Smoke dry-run:
 
@@ -139,10 +146,17 @@ Both targets use:
 - regenerated graph/mask paths under `REGENERATED_ARTIFACT_ROOT`
 - non-overwriting output root under `SUBMISSION_STAGE_ROOT/other_dataset_runs/`
 
-Full results should be marked final only after:
+Actual full run:
 
-- regeneration succeeds
-- `make validate-regenerated-artifacts` passes
-- smoke runs produce predictions and metrics for IMC and CODEX
-- the agreed full protocol completes without missing folds
-- `docs/OTHER_DATASETS_RESULTS.md` is updated with final metrics and artifact hashes
+- smoke root: `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_smoke_001`
+- full root: `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001`
+- full protocol: 10 repeats x 5 folds for each dataset
+- missing folds: 0 for IMC, 0 for CODEX
+- results: `docs/OTHER_DATASETS_RESULTS.md`
+
+Fresh result summary:
+
+| Dataset | Mean AUROC | Mean PR-AUC | Status |
+|---|---:|---:|---|
+| IMC NSCLC | 0.3350000000 | 0.4478968254 | Complete but weak transfer |
+| CODEX CRC | 0.7966666667 | 0.8498452381 | Complete and supportive |

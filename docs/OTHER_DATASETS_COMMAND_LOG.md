@@ -2,13 +2,14 @@
 
 Generated: 2026-04-28 UTC
 
-## Command Surface Added
+## Command Surface
 
-Raw/reference inventory:
+Inventory and validation:
 
 ```bash
 make inventory-all-references
 make validate-other-dataset-inputs
+make validate-regenerated-artifacts
 ```
 
 Regeneration dry-run:
@@ -24,89 +25,76 @@ make run-promoted-other-datasets-smoke
 make run-promoted-other-datasets-full
 ```
 
-Summary command:
+Promoted-model execution:
 
 ```bash
-make summarize-other-datasets
+python scripts/run_promoted_other_datasets.py \
+  --execute \
+  --output-root /banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001 \
+  --artifact-root /banach1/shay/submission_ready_20260428/regenerated \
+  --stage-root /banach1/shay/submission_ready_20260428 \
+  --family uncertainty_heuristic \
+  --gpus 0,1,2,3 \
+  --max-parallel 4
 ```
 
-The run targets print Docker commands and refuse to overwrite existing output roots. They do not execute training by default.
-
-## Inputs Found
-
-Raw IMC/CODEX source files are present under `/banach1/joe/projects/SORBET/data`.
-
-Validated manifests:
-
-- `docs/external_top_models_repro/manifests/raw_other_dataset_inputs.csv`
-- `docs/external_top_models_repro/manifests/reference_other_dataset_artifacts.csv`
-
-Reference artifacts are validated only as comparison/provenance:
-
-- IMC reference graphs: 29 graphs, 11 positives, 29 features
-- CODEX reference graphs: 35 graphs, 17 positives, 56 features
-- IMC/CODEX reference masks match their reference graph sets
-
-## Fresh Run Status
-
-Fresh promoted-architecture IMC/CODEX runs were not executed in this pass.
-
-Current blocker:
-
-- `/banach1/joe/submission_ready_20260428/` is not writable by this session.
-- local `/home/shay/SORBET` and `/tmp` have about 15 MB free, which is not enough for regenerated graph/mask/training artifacts.
-
-Provide a writable large staging root and rerun with:
+Summary:
 
 ```bash
-SUBMISSION_STAGE_ROOT=/path/to/writable/submission_ready_20260428 \
-REGENERATED_ARTIFACT_ROOT=/path/to/writable/submission_ready_20260428/regenerated \
-make regenerate-dataset-artifacts
+make summarize-promoted-other-datasets \
+  PROMOTED_OTHER_DATASETS_RESULT_ROOT=/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001
 ```
 
-## Intended Regeneration Template
+## Actual Artifact Roots
 
-The regeneration command surface uses:
+Regenerated artifacts:
 
-- raw IMC input: `/banach1/joe/projects/SORBET/data/IMC/raw_data`
-- raw CODEX input: `/banach1/joe/projects/SORBET/data/CODEX/raw_data`
-- regenerated graph root: `$(REGENERATED_ARTIFACT_ROOT)/<dataset>/graphs`
-- regenerated mask root: `$(REGENERATED_ARTIFACT_ROOT)/<dataset>/subgraph_masks`
-- `spanorm_to_range` generated from regenerated `to-range` features
-- dataset-specific masks from `scripts/0_1_preprocess_subgraph_extraction.py`
+- `/banach1/shay/submission_ready_20260428/regenerated`
 
-The reference graphs/masks under `/banach1/joe/projects/SORBET/data` are not used as promoted-model inputs unless regeneration remains impossible and the manuscript labels them as inherited/reference artifacts.
+Smoke output:
 
-## Intended Fresh-Run Template
+- `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_smoke_001`
 
-The promoted-model command surface uses:
+Full output:
 
-- promoted family: `uncertainty_heuristic`
-- top-CV comparator available manually by setting `PROMOTED_FAMILY=subgraph_attention`
-- output root: `$(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_<timestamp>`
-- script: `scripts/run_baseline_export_perf.py`
-- evaluation: smoke repeat 0 split 0 first, then 10 repeats x 5 folds
-- final mode: `--no_validation`
-- fixed selected config from `docs/external_top_models_repro/selected_configs/`
+- `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001`
 
-Example dry-runs:
+Repeat-level logs:
 
-```bash
-make run-promoted-other-datasets-smoke
-make run-promoted-other-datasets-full
-PROMOTED_FAMILY=subgraph_attention make run-promoted-other-datasets-smoke
-```
+- `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001/experiment_logs`
 
-## Existing Results Summarized
+## Regeneration Commands Executed
 
-Existing inherited outputs summarized by:
+Executed in Docker using `sorbet:latest`:
 
-```bash
-python scripts/summarize_other_dataset_results.py
-```
+- IMC graph regeneration from `/banach1/joe/projects/SORBET/data/IMC/raw_data`
+- CODEX graph regeneration from `/banach1/joe/projects/SORBET/data/CODEX/raw_data`
+- `spanorm_to_range` addition from regenerated `to-range` node features
+- IMC PanCK mask regeneration
+- CODEX Cytokeratin mask regeneration
+- CosMx S100B fixed-mask regeneration for checksum comparison
 
-Output:
+Validation:
+
+- `make validate-regenerated-artifacts` passed.
+- Regenerated CosMx fixed mask SHA256 matched the official source-of-truth mask:
+  `07d1c93e1daf3696b75b954fa21b3e32ebd9c2e256490b13cefcc44c2804541d`
+
+## Run Results
+
+Fresh promoted-model full protocol:
+
+| Dataset | Model | Repeats x folds | Missing splits | Mean AUROC | Mean PR-AUC | Status |
+|---|---|---:|---:|---:|---:|---|
+| IMC NSCLC | `uncertainty_heuristic_final` | 10 x 5 | 0 | 0.3350000000 | 0.4478968254 | Complete; weak transfer |
+| CODEX CRC | `uncertainty_heuristic_final` | 10 x 5 | 0 | 0.7966666667 | 0.8498452381 | Complete; supportive transfer |
+
+Output CSV:
 
 - `docs/external_top_models_repro/metrics/other_datasets_summary.csv`
 
-These rows are useful context, but they are not fresh promoted-architecture reruns.
+## Notes
+
+- Historical IMC/CODEX graphs and masks under `/banach1/joe/projects/SORBET/data` were used only as reference comparisons.
+- The promoted runs used regenerated graph/mask artifacts under `/banach1/shay/submission_ready_20260428/regenerated`.
+- The IMC result is poor and should be disclosed rather than smoothed over.
