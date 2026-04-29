@@ -58,6 +58,7 @@ Important source-status caveat:
 | Final submission audit | Done with blockers | `docs/SUBMISSION_READY_AUDIT_REPORT.md` |
 | End-to-end regeneration of all manuscript figures | Blocked | Required source assets and figure inputs absent from this repo |
 | Fresh promoted-architecture IMC/CODEX runs | Done with mixed results | IMC AUROC 0.7175000000; CODEX AUROC 0.7298611111; see `docs/OTHER_DATASETS_RESULTS.md` |
+| Same-split baseline audit and runs | Partial | CosMx all methods match official splits; IMC/CODEX historical outputs do not. Fresh same-split IMC CITRUS is complete. IMC/CODEX Augur/Space-GM smoke passed; full runs remain. See `docs/BASELINE_SAME_SPLITS_RESULTS.md`. |
 
 ## Reviewer Requirement Matrix
 
@@ -81,7 +82,7 @@ Important source-status caveat:
 | R2.4 | Add PR-AUC, sensitivity/specificity, PPV/NPV, calibration, CIs. | Metric tables and calibration plots. | Partial. PR-AUC/Brier/ECE summaries exist for available raw scores; CIs and operating-point metrics are not frozen. |
 | R2.5 | Systematic ablation of subgraph parameters, edge thresholds, CPS exponent, aggregation, label noise. | Sensitivity/ablation figures and tables. | Partial/blocked. Some older outputs exist; not source-of-truth and not mapped to final figures. |
 | R2.6 | Consolidated reproducibility appendix/table. | Seeds, software versions, exact configs, preprocessing/QC, run scripts. | Partial. CosMx source-of-truth packet has runtime/config/split details; IMC/CODEX raw/reference/regenerated manifests and fresh promoted runs are ready, but figure/downstream artifacts remain incomplete. |
-| R2.7 | Baseline parity and additional baselines. | Baseline configs/results and fair-comparison explanation. | Partial. Existing baseline outputs are inventoried; fresh response-ready baseline comparison not validated. |
+| R2.7 | Baseline parity and additional baselines. | Baseline configs/results and fair-comparison explanation. | Partial. CosMx baselines are same-split validated; IMC/CODEX historical baselines are not split-comparable. Fresh same-split IMC CITRUS is complete; remaining IMC/CODEX baselines require full scheduled runs. |
 | R2.8 | Effect sizes and CIs with multiple-testing family definitions. | TCN/CPS statistical tables. | Not frozen. |
 | R2.9 | Figures/tables: colorbars, CPS exponent p, sCCA annotations/ranked lists, Fig. 1 lettering. | Regenerated figure set and supplemental ranked lists. | Blocked. Figure source assets are absent locally except `assets/Overview.png`. |
 | R2.10 | Language/terminology/reorder methods/study design diagram/dataset summary table. | Edited manuscript, study design supplement, per-dataset summary table. | Partial. Per-dataset summary table exists in manuscript source and this repo has other-dataset summaries; study design figure not found. |

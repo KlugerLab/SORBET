@@ -14,6 +14,12 @@ Summary CSV:
 
 - `docs/external_top_models_repro/metrics/other_datasets_summary.csv`
 
+Baseline same-split status:
+
+- `docs/BASELINE_SAME_SPLITS_RESULTS.md`
+- Current final same-split other-dataset baseline result is IMC CITRUS only: AUROC 0.6466666667, PR-AUC 0.6578333333.
+- Existing IMC/CODEX historical CITRUS outputs used different splits and are not paper-comparable to the promoted IMC/CODEX runs.
+
 The earlier run at `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_full_001` used `spanorm_to_range` for IMC/CODEX and is superseded. It should be treated as a sensitivity run, not as the paper-aligned final other-dataset result.
 
 ## Corrected Promoted-Model Results

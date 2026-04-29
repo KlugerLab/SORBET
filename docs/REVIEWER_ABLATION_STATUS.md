@@ -23,7 +23,7 @@ Source-of-truth benchmark:
 | Marker sensitivity | Candidate local roots: `outputs/compare_marker_sets`, `outputs/pdcd1_variants_experiment`; some logs mention leaky marker sets | Historical/candidate only | Do not use without re-audit and leakage screen |
 | k / minimum-size / sampling density sensitivity | Candidate generation support in `scripts/0_1_preprocess_subgraph_extraction.py`; response text promises sweeps; no frozen final table found | Not frozen | Do not report final claims |
 | Aggregation / pooling sensitivity | Candidate roots: `outputs/learned_aggregators_full`, `outputs/hpo_vs_fixed`, `outputs/diff_hpo_vs_fixed`; source-of-truth top families include uncertainty, attention, dispersion | Partial candidate evidence | Report only source-of-truth top-family results unless ablation packet is validated |
-| Baseline 10 x 5 comparison | Candidate roots: `outputs/baselines_vs_sorbet`, `outputs/baselines_vs_sorbet_joe_cytocommunity`; not revalidated in this pass | Historical/candidate only | Needs separate fair-comparison audit |
+| Baseline 10 x 5 comparison | CosMx split audit passed for `outputs/baselines_vs_sorbet`; IMC/CODEX historical split audit failed; new IMC CITRUS same-split full run complete; IMC/CODEX Augur/Space-GM smoke passed | Partial | CosMx baseline packet and IMC CITRUS are paper-comparable; remaining IMC/CODEX baselines need full same-split runs |
 | Baseline batch holdout | SORBET batch holdout exists; no baseline batch-holdout packet found | Absent for baselines | Do not claim SORBET retains baseline advantage in batch holdout |
 | Effect sizes and confidence intervals | No frozen CI/effect-size tables found for final analyses | Absent | Do not report unless generated |
 | Calibration / PR-AUC / operating-point metrics | PR-AUC, Brier, ECE exist for selected summaries; F1/sensitivity/specificity/PPV/NPV not frozen | Partial | PR-AUC/Brier/ECE can be used where raw-score summaries are validated; operating-point metrics remain missing |
@@ -44,6 +44,12 @@ Candidate evidence exists locally but is not automatically paper-ready:
 - `outputs/model_search_10x5_docker_batch_holdout_20260428T102100Z`
 - `outputs/pdcd1_variants_experiment`
 - `outputs/spanorm_variations`
+
+Same-split baseline status is now documented in:
+
+- `docs/BASELINE_SAME_SPLITS_RUN_PLAN.md`
+- `docs/BASELINE_SAME_SPLITS_RESULTS.md`
+- `docs/external_top_models_repro/metrics/baseline_same_splits_summary.csv`
 
 Known caveats:
 

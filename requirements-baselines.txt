@@ -1,0 +1,6 @@
+# Optional dependencies for running baselines (CytoCommunity, Space-GM).
+# Install after requirements.txt: pip install -r requirements-baselines.txt
+# PyTorch Geometric and torch-scatter versions should match your PyTorch (e.g. 1.13.1).
+
+torch_geometric
+torch_scatter

@@ -8,6 +8,23 @@ OTHER_DATASETS_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submis
 PROMOTED_OTHER_DATASETS_RESULT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_dataset_norm_full_001
 EXPLAINABILITY_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001
 EXPLAINABILITY_DATASETS ?= cosmx imc codex
+BASELINE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/baseline_runs/submission_baselines_same_splits_20260429_001
+BASELINE_DATASETS ?= imc codex
+BASELINE_METHODS ?= citrus augur spacegm
+BASELINE_AUGUR_WORKERS ?= 1
+BASELINE_AUGUR_SUBSAMPLE_SIZE ?= 20
+BASELINE_AUGUR_N_SUBSAMPLES ?= 50
+BASELINE_AUGUR_N_TREES ?= 1000
+BASELINE_SPACEGM_NUM_ITERATIONS ?= 50
+BASELINE_SPACEGM_NUM_EVAL_ITERATIONS ?= 10
+BASELINE_SMOKE_AUGUR_SUBSAMPLE_SIZE ?= 5
+BASELINE_SMOKE_AUGUR_N_SUBSAMPLES ?= 2
+BASELINE_SMOKE_AUGUR_N_TREES ?= 25
+BASELINE_SMOKE_SPACEGM_NUM_ITERATIONS ?= 2
+BASELINE_SMOKE_SPACEGM_NUM_EVAL_ITERATIONS ?= 1
+BASELINE_SUMMARY_EXTRA ?= --dataset-root cosmx=outputs/baselines_vs_sorbet
+BASELINE_DOCKER_IMAGE ?=
+BASELINE_PYTHON := $(if $(BASELINE_DOCKER_IMAGE),docker run --rm --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 --workdir /workspace $(BASELINE_DOCKER_IMAGE) python,$(PYTHON))
 PROMOTED_FAMILY ?= uncertainty_heuristic
 GPUS ?= 0
 MAX_PARALLEL ?= 1
@@ -16,7 +33,7 @@ RESUME ?=
 EXECUTE_FLAG := $(if $(EXECUTE),--execute,)
 RESUME_FLAG := $(if $(RESUME),--resume,)
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -45,6 +62,15 @@ summarize-promoted-other-datasets:
 
 run-promoted-explainability:
 	$(PYTHON) scripts/run_promoted_explainability.py --output-root $(EXPLAINABILITY_OUTPUT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --datasets $(EXPLAINABILITY_DATASETS) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+run-submission-baselines-smoke:
+	$(BASELINE_PYTHON) scripts/run_submission_baselines_same_splits.py --smoke --output-root $(BASELINE_OUTPUT_ROOT)_smoke --datasets $(BASELINE_DATASETS) --methods $(BASELINE_METHODS) --augur-workers $(BASELINE_AUGUR_WORKERS) --augur-subsample-size $(BASELINE_SMOKE_AUGUR_SUBSAMPLE_SIZE) --augur-n-subsamples $(BASELINE_SMOKE_AUGUR_N_SUBSAMPLES) --augur-n-trees $(BASELINE_SMOKE_AUGUR_N_TREES) --spacegm-num-iterations $(BASELINE_SMOKE_SPACEGM_NUM_ITERATIONS) --spacegm-num-eval-iterations $(BASELINE_SMOKE_SPACEGM_NUM_EVAL_ITERATIONS) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+run-submission-baselines-full:
+	$(BASELINE_PYTHON) scripts/run_submission_baselines_same_splits.py --output-root $(BASELINE_OUTPUT_ROOT) --datasets $(BASELINE_DATASETS) --methods $(BASELINE_METHODS) --augur-workers $(BASELINE_AUGUR_WORKERS) --augur-subsample-size $(BASELINE_AUGUR_SUBSAMPLE_SIZE) --augur-n-subsamples $(BASELINE_AUGUR_N_SUBSAMPLES) --augur-n-trees $(BASELINE_AUGUR_N_TREES) --spacegm-num-iterations $(BASELINE_SPACEGM_NUM_ITERATIONS) --spacegm-num-eval-iterations $(BASELINE_SPACEGM_NUM_EVAL_ITERATIONS) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+summarize-submission-baselines:
+	$(PYTHON) scripts/summarize_submission_baselines.py --root $(BASELINE_OUTPUT_ROOT) $(BASELINE_SUMMARY_EXTRA)
 
 inventory-all-references:
 	$(PYTHON) scripts/inventory_submission_references.py --write-doc docs/SHARED_STORAGE_ASSET_INVENTORY.md
