@@ -156,6 +156,7 @@ Baseline plan and results:
 
 - `docs/BASELINE_SAME_SPLITS_RUN_PLAN.md`
 - `docs/BASELINE_SAME_SPLITS_RESULTS.md`
+- `docs/OBSOLETE_BASELINE_RESULTS_ARCHIVE_20260504.md`
 - `docs/external_top_models_repro/metrics/baseline_same_splits_summary.csv`
 - `docs/external_top_models_repro/metrics/baseline_same_splits_per_split.csv`
 
@@ -163,19 +164,18 @@ Split audit:
 
 | Dataset | Existing baseline packet | Split audit result | Paper-comparable status |
 |---|---|---|---|
-| CosMx | `outputs/baselines_vs_sorbet` | 20/20 split JSONs match official packet | usable |
-| IMC | `outputs/imc_learning_external` | 20/20 split JSONs differ from promoted split packet | historical only |
-| CODEX | `outputs/codex_learning_external` | 20/20 split JSONs differ from promoted split packet | historical only |
+| CosMx | `outputs/baselines_vs_sorbet` | 20/20 split JSONs match official packet | reference only; rerun required under current known-version policy |
+| IMC | `outputs/imc_learning_external` | 20/20 split JSONs differ from promoted split packet | obsolete/reference only |
+| CODEX | `outputs/codex_learning_external` | 20/20 split JSONs differ from promoted split packet | obsolete/reference only |
 
-Same-split baseline results currently available:
+Current known-version same-split baseline results available:
 
 | Dataset | Method | Splits | Mean AUROC | Mean PR-AUC | Status |
 |---|---|---:|---:|---:|---|
-| CosMx | Augur | 50/50 | 0.7403333333 | 0.7125476190 | final same-split historical packet |
-| CosMx | CITRUS | 50/50 | 0.7206666667 | 0.7640257937 | final same-split historical packet |
-| CosMx | CytoCommunity | 50/50 | 0.8566666667 | 0.8640297619 | final same-split historical packet |
-| CosMx | Space-GM | 50/50 | 0.6110000000 | 0.6243611111 | final same-split historical packet |
-| IMC | CITRUS | 50/50 | 0.6466666667 | 0.6578333333 | fresh same-split run |
+| IMC | CITRUS | 50/50 | 0.6466666667 | 0.6578333333 | current known-version same-split run |
+
+Previously listed CosMx baseline rows from `outputs/baselines_vs_sorbet` are now excluded from submission-facing metrics. They are split-compatible reference results, not current known-version generated baseline results.
+The old CosMx/IMC/CODEX baseline roots were moved from active `outputs/` to `/banach1/shay/obsolete_baseline_results_20260504/`.
 
 Smoke-only baseline checks:
 
@@ -185,6 +185,7 @@ Smoke-only baseline checks:
 
 Remaining baseline blockers:
 
+- current known-version CosMx Augur, CITRUS, Space-GM, and any required CytoCommunity reruns on official splits
 - full historical-default IMC Augur and Space-GM on promoted splits
 - full historical-default CODEX CITRUS, Augur, and Space-GM on promoted splits
 - IMC/CODEX CytoCommunity if required by the response, because no same-split runner is currently implemented
@@ -306,7 +307,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
 - IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; IMC performance is supportive but more variable than CODEX and should be reported with dispersion/calibration.
 - Promoted explainability outputs are regenerated, but the plotting scripts emit extensionless figure files and final manuscript panel assembly/export remains outstanding.
-- Baseline comparisons are only partially same-split complete: CosMx all methods and IMC CITRUS are ready; IMC/CODEX remaining baseline methods need full scheduled runs.
+- Baseline comparisons are only partially known-version same-split complete: IMC CITRUS is ready; CosMx and remaining IMC/CODEX baseline methods need full scheduled runs.
 - `/banach1/joe/submission_ready_20260428/` is not writable by this session; active large staging is under `/banach1/shay/submission_ready_20260428/`.
 
 ## Claims Safe For The Paper
@@ -320,7 +321,6 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - Batch holdout was run separately and should be interpreted cautiously.
 - Reference storage was searched broadly under `/banach1/joe`; raw IMC/CODEX inputs and historical graph/mask references were found.
 - Fresh promoted IMC/CODEX runs are complete from regenerated artifacts: both are supportive under dataset-specific normalization, with IMC more variable and less calibration-stable than CODEX.
-- CosMx baseline comparisons from `outputs/baselines_vs_sorbet` use the same official split packet; IMC/CODEX historical baseline outputs do not.
 - IMC CITRUS has a fresh same-split 10 x 5 result: AUROC 0.6466666667, PR-AUC 0.6578333333.
 
 ## Claims Not Safe For The Paper
@@ -335,6 +335,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - "The promoted model generalizes strongly to both IMC and CODEX."
 - "Reviewer-requested whole-graph, permutation, sensitivity, and CI/effect-size ablations are complete."
 - "Complete same-split baselines exist for every dataset."
+- "Old split-compatible CosMx baseline outputs are submission-comparable without rerunning."
 
 ## Remaining Blockers
 

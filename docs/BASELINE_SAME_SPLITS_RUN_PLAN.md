@@ -1,14 +1,15 @@
 # Baseline Same-Splits Run Plan
 
-Generated: 2026-04-29 UTC
+Generated: 2026-05-04 UTC
 
 ## Goal
 
-Run baseline models with the exact same split JSONs and deterministic seed policy as the promoted SORBET runs. Baseline results are only paper-comparable when they use the same dataset artifacts, split files, and repeat/fold seeds.
+Run baseline models with the exact same split JSONs and deterministic seed policy as the promoted SORBET runs. Baseline results are only paper-comparable when they use the same dataset artifacts, split files, repeat/fold seeds, and current known-version baseline command surface.
 
 ## Fair-Comparison Policy
 
-- CosMx baseline results may be used only from outputs whose split JSONs match `docs/external_top_models_repro/splits`.
+- Baseline results may be used in submission-facing tables only when they were generated under this repo's current known-version baseline command surface, or an explicitly versioned replacement, after the promoted SORBET result packet.
+- CosMx baseline results must be rerun from `docs/external_top_models_repro/splits`; split compatibility alone is now reference-only evidence.
 - IMC and CODEX baseline results must use split JSONs copied from `/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_dataset_norm_full_001/{imc,codex}`.
 - IMC uses regenerated graphs with `z-normalize`.
 - CODEX uses regenerated graphs with `to-range`.
@@ -20,9 +21,11 @@ Run baseline models with the exact same split JSONs and deterministic seed polic
 
 | Dataset | Existing root | Methods found | Split status | Paper-comparable status |
 |---|---|---|---|---|
-| CosMx | `outputs/baselines_vs_sorbet` | Augur, CITRUS, CytoCommunity, Space-GM | 20/20 split JSONs match official packet | usable as same-split baseline packet |
-| IMC | `outputs/imc_learning_external` | CITRUS | 20/20 split JSONs differ from promoted split packet | historical only |
-| CODEX | `outputs/codex_learning_external` | CITRUS | 20/20 split JSONs differ from promoted split packet | historical only |
+| CosMx | `outputs/baselines_vs_sorbet` | Augur, CITRUS, CytoCommunity, Space-GM | 20/20 split JSONs match official packet | reference only; rerun required under current known-version policy |
+| IMC | `outputs/imc_learning_external` | CITRUS | 20/20 split JSONs differ from promoted split packet | obsolete/reference only |
+| CODEX | `outputs/codex_learning_external` | CITRUS | 20/20 split JSONs differ from promoted split packet | obsolete/reference only |
+
+These old roots were moved out of active `outputs/` to `/banach1/shay/obsolete_baseline_results_20260504/`; see `docs/OBSOLETE_BASELINE_RESULTS_ARCHIVE_20260504.md`.
 
 ## Runtime
 
@@ -65,6 +68,12 @@ Full IMC CITRUS, already completed:
 
 ```bash
 make run-submission-baselines-full EXECUTE=1 RESUME=1 BASELINE_DOCKER_IMAGE=sorbet:latest BASELINE_DATASETS=imc BASELINE_METHODS=citrus
+```
+
+Full CosMx rerun:
+
+```bash
+make run-submission-baselines-full EXECUTE=1 RESUME=1 BASELINE_DOCKER_IMAGE=sorbet:latest BASELINE_DATASETS=cosmx BASELINE_METHODS="citrus augur spacegm" BASELINE_AUGUR_WORKERS=4
 ```
 
 Full remaining IMC/CODEX suite:

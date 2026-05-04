@@ -1,31 +1,35 @@
 # Baseline Same-Splits Results
 
-Generated: 2026-04-29 UTC
+Generated: 2026-05-04 UTC
 
 ## Short Answer
 
-We do not yet have complete same-split baseline results for every dataset.
+We do not yet have complete known-version fair baseline results for every dataset.
 
-Submission-comparable baseline results currently available:
+Submission-comparable baseline results currently available under the current policy:
 
-- CosMx: Augur, CITRUS, CytoCommunity, and Space-GM, all 50/50 splits, from `outputs/baselines_vs_sorbet`.
 - IMC: CITRUS, 50/50 splits, freshly run against the promoted split packet.
 
 Not yet complete:
 
+- CosMx Augur, CITRUS, CytoCommunity, and Space-GM reruns under the current known-version baseline command surface.
 - IMC Augur and Space-GM full 10 x 5 historical-default runs.
 - CODEX CITRUS, Augur, and Space-GM full 10 x 5 historical-default runs.
 - IMC/CODEX CytoCommunity, because no same-split runner is currently implemented.
 
+Correction: earlier language saying CosMx had complete fair baselines was too loose. Those outputs match the split files, but they were not generated in this current known-version baseline pass, so they are now excluded from the submission-facing baseline metric CSV and performance tables.
+
+Obsolete output roots were archived out of active `outputs/` on 2026-05-04. See `docs/OBSOLETE_BASELINE_RESULTS_ARCHIVE_20260504.md`.
+
 ## Split Audit
 
-| Dataset | Existing baseline root | Compared against | JSON files compared | Result |
-|---|---|---|---:|---|
-| CosMx | `outputs/baselines_vs_sorbet` | `docs/external_top_models_repro/splits` | 20 | match |
-| IMC | `outputs/imc_learning_external` | promoted IMC split packet | 20 | mismatch |
-| CODEX | `outputs/codex_learning_external` | promoted CODEX split packet | 20 | mismatch |
+| Dataset | Existing baseline root | Compared against | JSON files compared | Result | Current policy |
+|---|---|---|---:|---|---|
+| CosMx | `outputs/baselines_vs_sorbet` | `docs/external_top_models_repro/splits` | 20 | match | reference only; rerun required |
+| IMC | `outputs/imc_learning_external` | promoted IMC split packet | 20 | mismatch | obsolete/reference only |
+| CODEX | `outputs/codex_learning_external` | promoted CODEX split packet | 20 | mismatch | obsolete/reference only |
 
-The existing IMC/CODEX CITRUS outputs are historical context only. They are not fair comparisons to the promoted model because their splits differ.
+The existing CosMx baseline packet is no longer treated as submission-comparable even though its splits match, because it predates the current known-version baseline run policy. The existing IMC/CODEX CITRUS outputs are also reference-only and are not fair comparisons because their splits differ.
 
 ## Final Same-Split Baselines Available
 
@@ -39,18 +43,18 @@ Per-split CSV:
 
 | Dataset | Method | Splits | Mean AUROC | Mean PR-AUC | Mean Brier | Mean ECE 10-bin | Status |
 |---|---|---:|---:|---:|---:|---:|---|
-| CosMx | Augur | 50/50 | 0.7403333333 | 0.7125476190 | 0.2713948513 | 0.2027867724 | final same-split historical packet |
-| CosMx | CITRUS | 50/50 | 0.7206666667 | 0.7640257937 | 0.2352352320 | 0.2709342475 | final same-split historical packet |
-| CosMx | CytoCommunity | 50/50 | 0.8566666667 | 0.8640297619 | 0.1952010684 | 0.2320810101 | final same-split historical packet |
-| CosMx | Space-GM | 50/50 | 0.6110000000 | 0.6243611111 | 0.3192626222 | 0.3863328847 | final same-split historical packet |
-| IMC | CITRUS | 50/50 | 0.6466666667 | 0.6578333333 | 0.2684894549 | 0.3151692247 | final same-split run |
+| IMC | CITRUS | 50/50 | 0.6466666667 | 0.6578333333 | 0.2684894549 | 0.3151692247 | current known-version same-split run |
 
-## Historical Non-Comparable Context
+## Obsolete / Reference-Only Outputs
 
-| Dataset | Method | Splits | Mean AUROC | Mean PR-AUC | Reason not paper-comparable |
-|---|---|---:|---:|---:|---|
-| IMC | CITRUS | 50/50 | 0.5125000000 | 0.4926111111 | split JSONs differ from promoted IMC run |
-| CODEX | CITRUS | 50/50 | 0.8447222222 | 0.8800992063 | split JSONs differ from promoted CODEX run |
+| Dataset | Root | Reason excluded |
+|---|---|---|
+| CosMx | `outputs/baselines_vs_sorbet` | old run; split-compatible but not current known-version generated |
+| IMC | `outputs/imc_learning_external` | old run; split JSONs differ from promoted IMC run |
+| CODEX | `outputs/codex_learning_external` | old run; split JSONs differ from promoted CODEX run |
+
+These outputs are not included in `baseline_same_splits_summary.csv` or `baseline_same_splits_per_split.csv`.
+They have been moved to `/banach1/shay/obsolete_baseline_results_20260504/`.
 
 ## Smoke Results
 
@@ -88,7 +92,8 @@ make summarize-submission-baselines
 
 ## Blockers Before Baseline Claims Are Complete
 
-1. Run full historical-default IMC Augur and Space-GM on the promoted split packet.
-2. Run full historical-default CODEX CITRUS, Augur, and Space-GM on the promoted split packet.
-3. Decide whether CytoCommunity is required for IMC/CODEX; if yes, implement a same-split runner.
-4. Add baseline batch holdout only if the manuscript/response claims batch robustness against baselines.
+1. Rerun CosMx Augur, CITRUS, Space-GM, and any required CytoCommunity baseline under the current known-version command surface.
+2. Run full historical-default IMC Augur and Space-GM on the promoted split packet.
+3. Run full historical-default CODEX CITRUS, Augur, and Space-GM on the promoted split packet.
+4. Decide whether CytoCommunity is required for IMC/CODEX; if yes, implement a same-split runner.
+5. Add baseline batch holdout only if the manuscript/response claims batch robustness against baselines.

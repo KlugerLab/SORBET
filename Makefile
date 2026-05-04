@@ -22,7 +22,7 @@ BASELINE_SMOKE_AUGUR_N_SUBSAMPLES ?= 2
 BASELINE_SMOKE_AUGUR_N_TREES ?= 25
 BASELINE_SMOKE_SPACEGM_NUM_ITERATIONS ?= 2
 BASELINE_SMOKE_SPACEGM_NUM_EVAL_ITERATIONS ?= 1
-BASELINE_SUMMARY_EXTRA ?= --dataset-root cosmx=outputs/baselines_vs_sorbet
+BASELINE_SUMMARY_EXTRA ?=
 BASELINE_DOCKER_IMAGE ?=
 BASELINE_PYTHON := $(if $(BASELINE_DOCKER_IMAGE),docker run --rm --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 --workdir /workspace $(BASELINE_DOCKER_IMAGE) python,$(PYTHON))
 PROMOTED_FAMILY ?= uncertainty_heuristic
