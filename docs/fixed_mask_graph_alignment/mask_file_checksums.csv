@@ -1,0 +1,4 @@
+label,path,exists,size_bytes,mtime_utc,sha256
+successful_run_mask,/home/shay/SORBET/data/CosMx/subgraph_masks/microenvironment_Mean.S100B_10_50_0.p,True,873308,2026-02-23T05:08:50.491812+00:00,07d1c93e1daf3696b75b954fa21b3e32ebd9c2e256490b13cefcc44c2804541d
+copied_bundle_mask,/home/shay/SORBET/outputs/model_search_10x5_docker/reproduction_bundle/data/CosMx/subgraph_masks/microenvironment_Mean.S100B_10_50_0.p,True,873308,2026-04-28T08:41:44.268654+00:00,07d1c93e1daf3696b75b954fa21b3e32ebd9c2e256490b13cefcc44c2804541d
+banach1_mask,/banach1/joe/projects/SORBET/data/CosMx/subgraph_masks/microenvironment_Mean.S100B_10_50_0.p,True,683094,2026-03-24T03:36:30.400260+00:00,5ec3c5a764dc6ac8cd0a4f70f3a2041c026fac3a7f2e41fca07691f87ca2e452
