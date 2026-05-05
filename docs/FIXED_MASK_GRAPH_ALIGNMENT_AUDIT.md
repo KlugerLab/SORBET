@@ -22,7 +22,6 @@ graphs and aligns with zero of the current `/banach1` graphs.
 - `docs/fixed_mask_graph_alignment/graph_checksum_comparison.csv`
 - `docs/fixed_mask_graph_alignment/mask_index_vs_node_count.csv`
 - `docs/fixed_mask_graph_alignment/mask_file_checksums.csv`
-- `docs/fixed_mask_graph_alignment/audit_summary.json`
 - `scripts/audit/fixed_mask_graph_alignment_audit.py`
 
 ## Command Provenance
