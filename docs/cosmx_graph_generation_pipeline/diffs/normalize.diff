@@ -1,0 +1,22 @@
+--- /banach1/joe/share/SORBET/SORBET/data_handling/normalize.py
++++ /home/shay/SORBET/SORBET/data_handling/normalize.py
+@@ -249,8 +249,9 @@
+     
+     assert offset == corrected.shape[0]
+ 
+-def normalize_graph_spatial_neighbor_median(tissue_graph: OmicsGraph, k_hop: int = 1, use_log: bool = True,  
+-        input_data_key: str = None, output_data_key: str = 'spanorm') -> None:
++
++def normalize_graph_spatial_neighbor_median(tissue_graph: OmicsGraph, input_data_key: str,
++        output_data_key: str = 'spanorm', k_hop: int = 1, use_log: bool = True) -> None:
+     """Spatially-aware normalization using graph neighborhood (proxy for spatial proximity).
+ 
+     Per cell: size factor = median total count over k-hop neighbors; normalized = count / size_factor.
+@@ -282,6 +283,7 @@
+         normed = np.log1p(normed)
+     tissue_graph.set_node_data(normed, output_data_key)
+ 
++
+ # TODO: Use consistent style for global variables (convert to CAPITALS).  
+ normalization_method_fns = {
+         'total_count': _normalize_by_total_count,

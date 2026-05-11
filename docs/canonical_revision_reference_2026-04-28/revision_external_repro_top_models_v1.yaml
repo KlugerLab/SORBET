@@ -1,0 +1,8 @@
+source_data_root: /banach1/joe/SORBET_raw/data
+project_data_root: /banach1/joe/projects/SORBET/data
+project_outputs_root: /banach1/joe/projects/SORBET/outputs
+baselines_repo_root: /banach1/joe/SORBET_baselines
+figure_assets_root: /home/shay/assets
+archive_root: /banach1/joe/projects/archive/spatial_omics_reimp
+revision_root: /home/shay/revision
+revision_outputs_root: /home/shay/revision/revision_outputs_external_repro_top_models_v1

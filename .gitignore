@@ -7,3 +7,15 @@
 *.pyc
 outputs/
 *.pid
+data/CosMx/graphs
+data/CosMx/graphs*/
+data/CosMx/graphs_*
+data/CosMx/differential_markers_*
+data/CosMx/scvi_embeddings
+data/CosMx/scvi_embeddings*/
+data/CosMx/scvi_embeddings_ref
+data/cosmx_processed
+data/ref_dataset
+data/best_non_leaky_fov_predictions.csv
+data/seven_misclassified_fovs_info.csv
+.codex/

@@ -74,3 +74,21 @@ Large intermediate directories under `outputs/model_search_10x5_docker/_subgraph
 2. Archive small obsolete exploratory directories after confirming no figure/table references them.
 3. Archive large comparison outputs only after `docs/FIGURE_DELIVERABLES_STATUS.md` is complete.
 4. Keep `outputs/model_search_10x5_docker` online through submission and review response.
+
+## Cleanup Executed 2026-05-11
+
+The review gate above has now been acted on for local disk hygiene. Non-primary local output directories were moved to:
+
+- `/banach1/shay/SORBET_submission_cleanup_20260511/outputs`
+
+Kept locally:
+
+- `outputs/model_search_10x5_docker`
+- `outputs/model_search_10x5_docker_batch_holdout_20260428T102100Z`
+- `outputs/submission_ready_artifacts_20260428`
+
+No unique legacy result directory was irreversibly deleted in this pass. The cleanup intent was to remove local clutter while preserving future access to old experiments in cold storage.
+
+Manifest:
+
+- `docs/external_top_models_repro/manifests/submission_cleanup_20260511.csv`

@@ -1,0 +1,127 @@
+--- /banach1/joe/share/SORBET/SORBET/data_handling/graph_model.py
++++ /home/shay/SORBET/SORBET/data_handling/graph_model.py
+@@ -41,28 +41,24 @@
+             meta_markers: list of meta-markers and dictionary of vertex association, as described in the class definition 
+         """
+         self.graph = nx.Graph()
+-        
+-        # Create graph. Uses networkx backend.
++
++        self.node_attributes = dict()
+         for vi, vertex in enumerate(vertex_lst):
+             self.graph.add_node(vertex) 
+-
++            self.node_attributes[KEY_unnormalized_data] = (markers, data)
++
++        self.graph.add_edges_from(edge_lst)
++        
++        self.markers = markers
+         self.vertices = vertex_lst
+         self._vertex_indexing = {vi:idx for idx, vi in enumerate(self.vertices)}
+-
+-        self.graph.add_edges_from(edge_lst)
+-        
+-        self.node_attributes = dict()
+-        self.node_attributes[KEY_unnormalized_data] = (markers, data)
++        self.graph_label = graph_label
+ 
+         if meta_markers is not None:
+             assert len(meta_markers) == 2
+             self.node_attributes[KEY_metadata] = meta_markers
+         else:
+             self.node_attributes[KEY_metadata] = None
+-        
+-        self.graph_label = graph_label
+-        
+-        self._remove_singletons()
+ 
+     def get_vertices(self) -> np.ndarray:
+         """Getter method to get the markers included in the graph.
+@@ -135,13 +131,21 @@
+         """Makes a subgraph from the subset of vertices included 
+ 
+         Args:
+-            vertex_lst: a list of vertices that define the desired subgraph or a boolean mask.
++            vertex_lst: a list of vertices that define the desired subgraph or a boolean mask
++                (numpy array of length len(self.vertices)). Masks must have been computed on
++                this same graph; do not use masks from another graph set (e.g. use masks from
++                graphs_scvi when loading graphs from graphs_scvi).
+ 
+         Returns:
+             A new OmicsGraph object defined on the subset of passed vertices.
+         """
+-        if vertex_lst.dtype == 'bool':
+-            _mask = np.copy(vertex_lst)
++        if isinstance(vertex_lst, np.ndarray) and vertex_lst.dtype.kind == "b":
++            _mask = np.asarray(vertex_lst, dtype=bool)
++            if len(_mask) != len(self.vertices):
++                raise ValueError(
++                    f"Mask length ({len(_mask)}) does not match graph vertex count ({len(self.vertices)}). "
++                    "Masks must be computed on this same graph set (e.g. for graphs_scvi, recompute masks from graphs_scvi)."
++                )
+             vertex_lst = [vi for vi, bi in zip(self.vertices, _mask) if bi]
+ 
+         subgraph = self.graph.subgraph(vertex_lst)
+@@ -161,9 +165,12 @@
+             meta_marker_data = None
+ 
+         omics_graph = OmicsGraph(V, E, X, markers_list, self.graph_label, meta_marker_data)
+-        for ki, (_markers, _data) in self.node_attributes.items():
++        for ki, attr in self.node_attributes.items():
+             if ki in {KEY_metadata, KEY_unnormalized_data}:
+                 continue
++            if attr is None:
++                continue
++            _markers, _data = attr
+             
+             omics_graph.set_node_data(np.copy(_data[node_mask]), ki, _markers)
+ 
+@@ -209,31 +216,6 @@
+             A list of strings with all included data types
+         """
+         return list(self.node_attributes)
+-    
+-    def _remove_singletons(self):
+-        """Removes isolated nodes in the underlying data struct (nodes without connection in the graph)
+-        """
+-        singleton_nodes = set(nx.isolates(self.graph))
+-        singleton_vlst_idxes = set(self._vertex_indexing[vi] for vi in singleton_nodes)
+-        assert len(singleton_nodes) == len(singleton_vlst_idxes)
+-
+-        non_singleton_mask = np.array([idx not in singleton_vlst_idxes for idx in sorted(self._vertex_indexing.values())])
+-        assert np.count_nonzero(non_singleton_mask == False) == len(singleton_nodes)
+-        
+-        for key, dat in self.node_attributes.items():
+-            if key == KEY_metadata and dat is None: continue
+-            
+-            _markers, _node_data = dat
+-            self.node_attributes[key] = (_markers, _node_data[non_singleton_mask])
+-
+-        self.graph.remove_nodes_from(singleton_nodes)
+-        self.vertices = [vi for vi, non_singleton in zip(self.vertices, non_singleton_mask) if non_singleton]
+-        self._vertex_indexing = {vi:idx for idx, vi in enumerate(self.vertices)}
+-
+-        # Sanity checks for graph re-construction
+-        assert len(self.vertices) == len(self._vertex_indexing) == nx.number_of_nodes(self.graph)
+-        nvertices = nx.number_of_nodes(self.graph)
+-        assert all(v[1].shape[0] == nvertices for k,v in self.node_attributes.items() if v is not None) 
+ 
+ def load_omicsgraph(fpath: str) -> OmicsGraph:
+     """Loads an OmicsGraph object saved to the specified filepath. 
+@@ -283,6 +265,7 @@
+         fpath: a file path where the object is saved (as a pickle object)
+     """
+     vertex_lst = input_graph.vertices
++    marker_lst = input_graph.markers
+     edge_lst = list(input_graph.graph.edges())
+     
+     graph_label = np.array([input_graph.graph_label])
+@@ -301,7 +284,7 @@
+             node_data_subgroup.create_dataset("markers", data=list(_markers))
+             node_data_subgroup.create_dataset("data", data=_data)
+ 
+-# TODO: Moved over to learning... delete...
++# TODO: Move over to learning...
+ def dump_torchgraph(igraph: OmicsGraph, ofpath: str) -> None:
+     """Saves an OmicsGraph object to a torch Data object to the specified filepath.
+ 

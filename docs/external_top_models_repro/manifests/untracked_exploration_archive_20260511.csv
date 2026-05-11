@@ -1,0 +1,128 @@
+action,source,destination,status,reason
+archive,.codex,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/.codex,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/ANCHOR_SAMPLING_UNRESTRICTED_ALGORITHM.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/ANCHOR_SAMPLING_UNRESTRICTED_ALGORITHM.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/ATTENTION_AND_SPANORM_EXPERIMENTS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/ATTENTION_AND_SPANORM_EXPERIMENTS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/BASELINES_VS_SORBET_EXPERIMENT.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/BASELINES_VS_SORBET_EXPERIMENT.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/BASELINES_VS_SORBET_ML_VALIDITY.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/BASELINES_VS_SORBET_ML_VALIDITY.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/BASELINES_VS_SORBET_PIPELINE.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/BASELINES_VS_SORBET_PIPELINE.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/BASELINE_VALIDITY_AND_NEXT_STEPS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/BASELINE_VALIDITY_AND_NEXT_STEPS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/BEST_COMBO_EXPERIMENT_ANALYSIS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/BEST_COMBO_EXPERIMENT_ANALYSIS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/BEST_COMBO_EXPERIMENT_PLAN.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/BEST_COMBO_EXPERIMENT_PLAN.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/BEST_NEXT_MOVES_AND_QC.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/BEST_NEXT_MOVES_AND_QC.md,moved,untracked exploratory file outside the promoted-model submission packet
+keep,docs/CODEX_FULL_STOCHASTIC_TOP2_RESULTS.md,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/COSMX_GRAPH_GENERATION_PIPELINE_AUDIT.md,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/COSMX_GRAPH_SOURCE_AUDIT.md,,kept,"submission-critical audit, manifest, metric, or command surface"
+archive,docs/CYTOCOMMUNITY_JOE_SCRIPT_RUN_AND_DIFFERENCES.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/CYTOCOMMUNITY_JOE_SCRIPT_RUN_AND_DIFFERENCES.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/FAIL_CASE_ANALYSIS_AND_IMPROVEMENT_TESTS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/FAIL_CASE_ANALYSIS_AND_IMPROVEMENT_TESTS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/FAIL_CASE_BEST_RUNS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/FAIL_CASE_BEST_RUNS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/FOUR_METHODS_COMPARISON_ANALYSIS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/FOUR_METHODS_COMPARISON_ANALYSIS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/HPO_VS_FIXED_EXPERIMENT_PLAN.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/HPO_VS_FIXED_EXPERIMENT_PLAN.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/HPO_VS_FIXED_RESULTS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/HPO_VS_FIXED_RESULTS.md,moved,untracked exploratory file outside the promoted-model submission packet
+keep,docs/IMC_CODEX_REGRESSION_AUDIT.md,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/IMC_CODEX_TOP3_STOCHASTIC_FINAL_TEST.md,,kept,"submission-critical audit, manifest, metric, or command surface"
+archive,docs/IMPLEMENTATION_PLANS_AND_CREATIVE_DIRECTIONS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/IMPLEMENTATION_PLANS_AND_CREATIVE_DIRECTIONS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/IMPLEMENTATION_PLAN_FOUR_METHODS_PLUS_MULTISCALE.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/IMPLEMENTATION_PLAN_FOUR_METHODS_PLUS_MULTISCALE.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/INSIGHTS_AND_PROMISING_METHODS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/INSIGHTS_AND_PROMISING_METHODS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/LEARNED_AGGREGATION_AND_SPATIAL_VARIANCE.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/LEARNED_AGGREGATION_AND_SPATIAL_VARIANCE.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/MASTER_EXPERIMENT_89_PLAN.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/MASTER_EXPERIMENT_89_PLAN.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/MASTER_EXPERIMENT_89_QC_MASK_FIX.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/MASTER_EXPERIMENT_89_QC_MASK_FIX.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/MASTER_EXPERIMENT_RESULTS_ANALYSIS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/MASTER_EXPERIMENT_RESULTS_ANALYSIS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/OVERNIGHT_EXPERIMENTS_ANALYSIS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/OVERNIGHT_EXPERIMENTS_ANALYSIS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/PDCD1_VARIANTS_EXPERIMENT_ANALYSIS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/PDCD1_VARIANTS_EXPERIMENT_ANALYSIS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/PDCD1_VARIANT_UNCERTAINTY_HEURISTIC_FIXED_REPRODUCIBILITY_REPORT.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/PDCD1_VARIANT_UNCERTAINTY_HEURISTIC_FIXED_REPRODUCIBILITY_REPORT.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/PERF_SUMMARY.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/PERF_SUMMARY.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/PREPROCESSING_EXPERIMENT_ANALYSIS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/PREPROCESSING_EXPERIMENT_ANALYSIS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/RECOMMENDATION_FROM_FAIL_CASE_ANALYSIS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/RECOMMENDATION_FROM_FAIL_CASE_ANALYSIS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/SCVI_EXPERIMENT_ANALYSIS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/SCVI_EXPERIMENT_ANALYSIS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/SCVI_PIPELINE_AUDIT.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/SCVI_PIPELINE_AUDIT.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/SOFT_LABELS_AND_UNCERTAINTY_HEURISTIC_IMPLEMENTATION.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/SOFT_LABELS_AND_UNCERTAINTY_HEURISTIC_IMPLEMENTATION.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/SPANORM_AND_PREPROCESSING.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/SPANORM_AND_PREPROCESSING.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/SPLIT_AND_TRAIN_TEST_VAL_AUDIT.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/SPLIT_AND_TRAIN_TEST_VAL_AUDIT.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/SPLIT_CODE_0_758_AND_0_81.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/SPLIT_CODE_0_758_AND_0_81.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/THREE_BEST_MODELS_ARCHITECTURE_AND_RECOMMENDATION.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/THREE_BEST_MODELS_ARCHITECTURE_AND_RECOMMENDATION.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/TRAINING_SCRIPTS_AND_TEST_AUROC.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/TRAINING_SCRIPTS_AND_TEST_AUROC.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/TWO_STAGE_GRAPH_READOUT.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/TWO_STAGE_GRAPH_READOUT.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/WORST_SPLIT_FAILURE_CASE_ANALYSIS.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/WORST_SPLIT_FAILURE_CASE_ANALYSIS.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/WORST_SPLIT_LABEL_SMOOTHING_GAT_AUDIT.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/WORST_SPLIT_LABEL_SMOOTHING_GAT_AUDIT.md,moved,untracked exploratory file outside the promoted-model submission packet
+archive,docs/WORST_SPLIT_STUDY_EXPERIMENT.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/docs/WORST_SPLIT_STUDY_EXPERIMENT.md,moved,untracked exploratory file outside the promoted-model submission packet
+keep,docs/canonical_revision_reference_2026-04-28/external_repro_fixed_mask_blocker.md,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/canonical_revision_reference_2026-04-28/external_repro_top_models.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/canonical_revision_reference_2026-04-28/final.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/canonical_revision_reference_2026-04-28/prepare_external_repro_top_models_v1.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/canonical_revision_reference_2026-04-28/protocol_risks.md,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/canonical_revision_reference_2026-04-28/revision_external_repro_top_models_v1.yaml,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/canonical_revision_reference_2026-04-28/run_external_repro_top_models_v1.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/canonical_revision_reference_2026-04-28/track_a_external_splits.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/cosmx_graph_generation_pipeline/code_comparison.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/cosmx_graph_generation_pipeline/current_vs_historical_graphs.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/cosmx_graph_generation_pipeline/diffs/cosmx_melanoma_processed_pipeline.diff,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/cosmx_graph_generation_pipeline/diffs/cosmx_raw_to_graphs.diff,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/cosmx_graph_generation_pipeline/diffs/data_handling_init.diff,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/cosmx_graph_generation_pipeline/diffs/graph_model.diff,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/cosmx_graph_generation_pipeline/diffs/normalize.diff,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/cosmx_graph_generation_pipeline/diffs/subgraph_extraction.diff,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/cosmx_graph_generation_pipeline/raw_processed_cell_counts.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/manifests/cosmx_graphs_local_to_banach_manifest.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/manifests/imc_codex_regression_artifacts.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/manifests/submission_cleanup_20260511.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/manifests/untracked_exploration_archive_20260511.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/codex_full_stochastic_top2_20260511.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/dynamic_resampling_full_20260509.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/dynamic_resampling_old_semantics_full_20260509.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/dynamic_resampling_old_semantics_smoke_20260509.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/dynamic_resampling_smoke_20260509.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/imc_codex_regression_smoke_historical_reference.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/imc_codex_regression_smoke_regenerated_old_semantics.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/imc_codex_sorbet_regression_matrix_20260509.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/promoted_old_semantics_full.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/promoted_old_semantics_smoke.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/sorbet_variant_rescue_full_20260509.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/sorbet_variant_smoke_20260509.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,docs/external_top_models_repro/metrics/top3_other_datasets_fixed_and_stochastic_weak_repeats_20260510.csv,,kept,"submission-critical audit, manifest, metric, or command surface"
+archive,scripts/README.md,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/README.md,moved,untracked exploratory file outside the promoted-model submission packet
+keep,scripts/archive_legacy_outputs_for_submission.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,scripts/archive_unrelated_exploration_files.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,scripts/assemble_promoted_figure_packet.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,scripts/audit/cosmx_graph_generation_pipeline_audit.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,scripts/audit/imc_codex_regression_audit.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,scripts/audit/verify_cosmx_graph_source.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+archive,scripts/monitor_baselines_vs_sorbet.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/monitor_baselines_vs_sorbet.sh,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/monitor_baselines_vs_sorbet_all_datasets.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/monitor_baselines_vs_sorbet_all_datasets.sh,moved,untracked exploratory file outside the promoted-model submission packet
+keep,scripts/plot_baselines_vs_sorbet_roc.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,scripts/prepare_imc_codex_regression_artifacts.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,scripts/prepare_origin_paper_norm_variants.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,scripts/report_baselines_and_sorbet_auc.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+archive,scripts/reset_gpu_from_docker.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/reset_gpu_from_docker.sh,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/reset_gpu_on_host.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/reset_gpu_on_host.sh,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_anchor_sampling_experiment.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_anchor_sampling_experiment.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_attention_and_spanorm_experiments.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_attention_and_spanorm_experiments.py,moved,untracked exploratory file outside the promoted-model submission packet
+keep,scripts/run_baselines_combine_plots.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+archive,scripts/run_baselines_cosmx.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_baselines_cosmx.sh,moved,untracked exploratory file outside the promoted-model submission packet
+keep,scripts/run_baselines_cytocommunity.py,,restored,submission baseline command surface runner restored from archive
+archive,scripts/run_baselines_preprocess.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_baselines_preprocess.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_baselines_vs_sorbet_all_datasets.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_baselines_vs_sorbet_all_datasets.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_baselines_vs_sorbet_all_datasets_nohup.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_baselines_vs_sorbet_all_datasets_nohup.sh,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_best_combo_experiment.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_best_combo_experiment.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_best_combo_experiments.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_best_combo_experiments.sh,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_data_handling.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_data_handling.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_dynamic_resampling_export_perf.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_dynamic_resampling_export_perf.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_experiments_then_two_stage.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_experiments_then_two_stage.sh,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_fail_case_best_runs.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_fail_case_best_runs.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_fit_only_for_test_auroc.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_fit_only_for_test_auroc.sh,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_five_methods_plus_multiscale_experiment.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_five_methods_plus_multiscale_experiment.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_four_methods_comparison_experiment.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_four_methods_comparison_experiment.py,moved,untracked exploratory file outside the promoted-model submission packet
+keep,scripts/run_full_pipeline_from_raw.sh,,restored,submission-critical CosMx raw-to-graph audit script restored from archive
+archive,scripts/run_hpo_vs_fixed_resume_3models.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_hpo_vs_fixed_resume_3models.sh,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_imc_codex_external_nohup.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_imc_codex_external_nohup.sh,moved,untracked exploratory file outside the promoted-model submission packet
+keep,scripts/run_imc_codex_regression_experiments.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+keep,scripts/run_imc_codex_sorbet_variants.py,,kept,"submission-critical audit, manifest, metric, or command surface"
+archive,scripts/run_learned_aggregators_experiment.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_learned_aggregators_experiment.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_master_experiment_89.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_master_experiment_89.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_next_experiments.sh,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_next_experiments.sh,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_pdcd1_variants_experiment.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_pdcd1_variants_experiment.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_preprocessing_experiment.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_preprocessing_experiment.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_scvi_then_master.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_scvi_then_master.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_sorbet_top2_on_baselines_splits.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_sorbet_top2_on_baselines_splits.py,moved,untracked exploratory file outside the promoted-model submission packet
+archive,scripts/run_spanorm_variations_experiment.py,/banach1/shay/SORBET_submission_cleanup_20260511/untracked_exploration/scripts/run_spanorm_variations_experiment.py,moved,untracked exploratory file outside the promoted-model submission packet
+keep,scripts/summarize_imc_codex_regression_results.py,,kept,"submission-critical audit, manifest, metric, or command surface"

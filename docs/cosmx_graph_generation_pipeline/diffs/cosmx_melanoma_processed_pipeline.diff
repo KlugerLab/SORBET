@@ -1,0 +1,23 @@
+--- /banach1/joe/share/SORBET/0_preprocess_cosmx_melanoma.py
++++ /home/shay/SORBET/scripts/0_preprocess_cosmx_melanoma.py
+@@ -29,7 +29,7 @@
+     
+     # Extract in same order as cell list
+     sel_metadata = lambda cid: metadata[(metadata['fov'] == fov) & (metadata['cell_ID'] == cid)][metadata_markers].values[0] 
+-    metadata_marker_data = np.array([sel_metadata(cid) for cid in cell_list])
++    metadata_marker_data = [sel_metadata(cid) for cid in cell_list]
+        
+     return data_handling.OmicsGraph(cell_list, edge_list, np.array(marker_list), markers, graph_label, (metadata_markers, metadata_marker_data))
+ 
+@@ -102,11 +102,8 @@
+     
+     data_handling.normalize_graph(graph, "z-normalize", input_data_key="log_normalize")
+     data_handling.normalize_graph(graph, "to-range", input_data_key="log_normalize")
+-    
+-    data_handling.normalize_graph_spatial_neighbor_median(graph) 
+ 
+ data_handling.normalize_dataset_by_mnn(output_graphs, list(range(len(output_graphs)))) 
+-#data_handling.normalize_data_by_quality(output_graphs, list(range(len(output_graphs)))) 
+ 
+ for graph, ofile in zip(output_graphs, output_filepaths):
+     data_handling.dump_omicsgraph(graph, ofile)

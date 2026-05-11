@@ -58,3 +58,38 @@ The following `_subgraphs_tmp` directories were deleted because they are reprodu
 ## Policy
 
 Keep large regenerated artifacts under `/banach1/shay/submission_ready_20260428/` or another explicit `/banach1/shay` staging root. Commit only small configs, manifests, command logs, metrics, checksums, and reports.
+
+## 2026-05-11 Submission Cleanup Pass
+
+A second cleanup pass was run after selecting `uncertainty_heuristic_final` as the primary paper model.
+
+Local results kept online:
+
+- `outputs/model_search_10x5_docker`
+- `outputs/model_search_10x5_docker_batch_holdout_20260428T102100Z`
+- `outputs/submission_ready_artifacts_20260428`
+
+Legacy/non-promoted local output directories were moved, not irreversibly deleted, to:
+
+- `/banach1/shay/SORBET_submission_cleanup_20260511/outputs`
+
+The local source-of-truth CosMx graph directory was replaced with a symlink after all 47 graph files hash-matched the external copy:
+
+- `data/CosMx/graphs -> /banach1/shay/CosMx_graphs`
+
+Post-cleanup size:
+
+- `outputs/`: 162 MB
+- `data/`: 92 MB
+- archive root: 558 MB
+- external CosMx graph root: 5.9 GB
+
+New manifests:
+
+- `docs/external_top_models_repro/manifests/submission_cleanup_20260511.csv`
+- `docs/external_top_models_repro/manifests/cosmx_graphs_local_to_banach_manifest.csv`
+
+Post-cleanup validation:
+
+- `make validate-submission-artifacts` passed with all 47 graph SHA256 checks through the symlinked graph path.
+- `make validate-regenerated-artifacts` passed for regenerated IMC/CODEX graph and mask artifacts.
