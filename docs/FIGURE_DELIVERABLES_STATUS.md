@@ -23,14 +23,14 @@ Critical status:
 
 ## Command Surface
 
-Dry-run command:
+Figure input packet generation:
 
 ```bash
 make generate-paper-figures
 make regenerate-figures
 ```
 
-This target prints candidate local scripts. It does not regenerate final manuscript figures by itself. Figure regeneration should use current-code regenerated graph/mask/model artifacts under `/banach1/shay/submission_ready_20260428/`.
+This target writes a non-overwriting figure input packet under `/banach1/shay/submission_ready_20260428/paper_figures/` and records checksums in `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`. It does not perform the final multi-panel manuscript layout/export by itself.
 
 ## Exact Manuscript Figure Matrix
 
@@ -98,6 +98,24 @@ Fresh explainability outputs were regenerated rather than copied:
 - CODEX: 35 per-graph tissue plots, cell embeddings `512614x64`, subgraph embeddings `1255x64`
 
 No final manuscript figure images were restored or assembled in this pass. The generated plot files are downstream artifacts; final figure layout/export still needs manuscript-facing assembly.
+
+## Figure Packet Generated 2026-05-11
+
+A manuscript-facing figure input packet was generated from the promoted `uncertainty_heuristic_final` performance tables and regenerated explainability outputs:
+
+- Root: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T123417Z`
+- Repo manifest: `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`
+- Packet manifest: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T123417Z/figure_packet_manifest.csv`
+- Files generated/copied: 129
+
+Included:
+
+- CosMx top-3 final AUROC summary plot.
+- Promoted SORBET versus same-split baseline AUROC summary plot for CosMx/IMC/CODEX.
+- CNE UMAP, subgraph UMAP, IDWS UMAP, positive/negative IDWS subset plots for CosMx, IMC, and CODEX.
+- Per-graph tissue/IDWS plots for all 47 CosMx, 29 IMC, and 35 CODEX graphs.
+
+This packet supplies figure inputs with explicit `.png` extensions and checksums. It is not yet the final multi-panel manuscript layout; that assembly step remains separate.
 
 ## Reviewer-Driven Analyses Status
 

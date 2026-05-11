@@ -8,7 +8,15 @@ Not fully submission-ready yet.
 
 The core CosMx top-model reproducibility packet is frozen and validated. The promoted model is now `uncertainty_heuristic_final`. The writeup/review commit is inspected, exact reviewer/figure requirements are mapped, shared storage has been inventoried, and protocol corrections are documented.
 
-The repo is still not fully submission-ready because manuscript-response placeholders remain, final manuscript figures are not assembled, and several reviewer-requested ablations are not frozen. Core top-model validation, dataset-specific IMC/CODEX transfer runs, and promoted explainability artifacts are now regenerated or validated.
+The repo is still not fully submission-ready because manuscript-response placeholders remain, final manuscript figures are not assembled, and several reviewer-requested ablations are not frozen. Core top-model validation, dataset-specific IMC/CODEX transfer runs, same-split classical baselines, IMC/CODEX regression checks, and promoted explainability artifacts are now regenerated or validated.
+
+2026-05-11 update:
+
+- Local legacy outputs were archived to `/banach1/shay/SORBET_submission_cleanup_20260511/outputs`.
+- `data/CosMx/graphs` now symlinks to the hash-matched external graph copy at `/banach1/shay/CosMx_graphs`.
+- Promoted explainability was revalidated in resume mode after the symlink change.
+- A figure input packet was generated at `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T123417Z`.
+- The final multi-panel manuscript figures still need layout/export and manuscript insertion.
 
 ## Paper / Review Commit Inspected
 
@@ -131,8 +139,15 @@ Fresh promoted results:
 
 | Dataset | Model/output dir | Splits | Mean AUROC | Mean PR-AUC | Mean Brier | Mean ECE 10-bin | Status |
 |---|---|---:|---:|---:|---:|---:|---|
-| IMC | `uncertainty_heuristic_final` | 50 | 0.7175000000 | 0.7077777778 | 0.2673626820 | 0.3068733552 | complete, supportive but variable |
-| CODEX | `uncertainty_heuristic_final` | 50 | 0.7298611111 | 0.7824682540 | 0.3020009467 | 0.3474728906 | complete, supportive |
+| IMC | `uncertainty_heuristic_final` | 50 | 0.7175000000 | 0.7077777778 | 0.2673626820 | 0.3068733552 | complete; below Space-GM baseline |
+| CODEX | `uncertainty_heuristic_final` | 50 | 0.7298611111 | 0.7824682540 | 0.3020009467 | 0.3474728906 | complete; below Augur baseline |
+
+Current-code IMC/CODEX regression checks are complete:
+
+- `docs/IMC_CODEX_REGRESSION_AUDIT.md`
+- `docs/external_top_models_repro/metrics/imc_codex_sorbet_regression_matrix_20260509.csv`
+
+Bottom line: restoring historical-simple configs, one-draw stochastic masks, dynamic per-epoch resampling, and old-semantics regenerated graphs did not recover the older IMC/CODEX dominance.
 
 The earlier `spanorm_to_range` IMC/CODEX direct-transfer run is superseded and retained only as a sensitivity/context run:
 
@@ -172,23 +187,21 @@ Current known-version same-split baseline results available:
 
 | Dataset | Method | Splits | Mean AUROC | Mean PR-AUC | Status |
 |---|---|---:|---:|---:|---|
+| CosMx | Augur | 50/50 | 0.6910000000 | 0.6931626984 | current known-version same-split run |
+| CosMx | CITRUS | 50/50 | 0.7201666667 | 0.7551428571 | current known-version same-split run |
+| CosMx | Space-GM | 50/50 | 0.6353333333 | 0.6561349206 | current known-version same-split run |
+| IMC | Augur | 50/50 | 0.7616666667 | 0.7690555556 | current known-version same-split run |
 | IMC | CITRUS | 50/50 | 0.6466666667 | 0.6578333333 | current known-version same-split run |
+| IMC | Space-GM | 50/50 | 0.7947222222 | 0.7881111111 | current known-version same-split run |
+| CODEX | Augur | 50/50 | 0.8373611111 | 0.8623769841 | current known-version same-split run |
+| CODEX | Space-GM | 50/50 | 0.6781944444 | 0.7389246032 | current known-version same-split run |
 
 Previously listed CosMx baseline rows from `outputs/baselines_vs_sorbet` are now excluded from submission-facing metrics. They are split-compatible reference results, not current known-version generated baseline results.
 The old CosMx/IMC/CODEX baseline roots were moved from active `outputs/` to `/banach1/shay/obsolete_baseline_results_20260504/`.
 
-Smoke-only baseline checks:
-
-- IMC Augur and Space-GM passed one-split Docker smoke with exact split files and reduced runtime parameters.
-- CODEX Augur and Space-GM passed one-split Docker smoke with exact split files and reduced runtime parameters.
-- CODEX CITRUS was not smoke-run because its global Ward-linkage feature precompute is the expensive full-dataset step.
-
 Remaining baseline blockers:
 
-- current known-version CosMx Augur, CITRUS, Space-GM, and any required CytoCommunity reruns on official splits
-- full historical-default IMC Augur and Space-GM on promoted splits
-- full historical-default CODEX CITRUS, Augur, and Space-GM on promoted splits
-- IMC/CODEX CytoCommunity if required by the response, because no same-split runner is currently implemented
+- CytoCommunity if required by the response, because no same-split runner is currently frozen here
 - baseline batch holdout if the response claims baseline batch robustness
 
 ## Figure / Table Manifest
@@ -305,9 +318,9 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - The fixed mask was generated before fold subsetting. It appears deterministic and per graph, but it is not fold-local preprocessing.
 - GPU determinism is not bitwise guaranteed because PyTorch Geometric emits `scatter_reduce_cuda` deterministic warnings.
 - Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
-- IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; IMC performance is supportive but more variable than CODEX and should be reported with dispersion/calibration.
+- IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; they should be reported as non-dominant same-split transfer results.
 - Promoted explainability outputs are regenerated, but the plotting scripts emit extensionless figure files and final manuscript panel assembly/export remains outstanding.
-- Baseline comparisons are only partially known-version same-split complete: IMC CITRUS is ready; CosMx and remaining IMC/CODEX baseline methods need full scheduled runs.
+- Classical same-split baseline comparisons are complete for Augur/CITRUS/Space-GM where supported; CytoCommunity and baseline batch holdout remain unresolved if needed by response claims.
 - `/banach1/joe/submission_ready_20260428/` is not writable by this session; active large staging is under `/banach1/shay/submission_ready_20260428/`.
 
 ## Claims Safe For The Paper
@@ -320,8 +333,8 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - Final source-of-truth runs used fixed selected configs, `--no_validation`, copied split JSONs, the fixed S100B mask, and no stochastic anchors.
 - Batch holdout was run separately and should be interpreted cautiously.
 - Reference storage was searched broadly under `/banach1/joe`; raw IMC/CODEX inputs and historical graph/mask references were found.
-- Fresh promoted IMC/CODEX runs are complete from regenerated artifacts: both are supportive under dataset-specific normalization, with IMC more variable and less calibration-stable than CODEX.
-- IMC CITRUS has a fresh same-split 10 x 5 result: AUROC 0.6466666667, PR-AUC 0.6578333333.
+- Fresh promoted IMC/CODEX runs are complete from regenerated artifacts, but do not beat the strongest same-split baselines.
+- Current same-split classical baselines are stronger than SORBET on IMC (Space-GM AUROC 0.7947222222) and CODEX (Augur AUROC 0.8373611111).
 
 ## Claims Not Safe For The Paper
 
@@ -332,9 +345,9 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - "The final top-model runs used stochastic anchors."
 - "The source-of-truth run is reproducible from a clean checkout at commit `9957a92` alone."
 - "Masks were generated fold-locally."
-- "The promoted model generalizes strongly to both IMC and CODEX."
+- "The promoted model dominates IMC and CODEX baselines."
 - "Reviewer-requested whole-graph, permutation, sensitivity, and CI/effect-size ablations are complete."
-- "Complete same-split baselines exist for every dataset."
+- "The complete reviewer-required baseline suite, including CytoCommunity and batch holdout, is frozen."
 - "Old split-compatible CosMx baseline outputs are submission-comparable without rerunning."
 
 ## Remaining Blockers
@@ -344,4 +357,4 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 3. Restore/regenerate final manuscript figure inputs and image assets.
 4. Regenerate Figure 6 and downstream figure panels from the fresh promoted outputs, explicitly showing dataset-specific preprocessing and IMC variability.
 5. Freeze reviewer-requested ablations not yet source-of-truth: whole graph, permutation, marker choice, k/MS/sampling density, aggregation, baseline batch holdout, effect sizes/CIs.
-6. Run the remaining same-split baseline jobs for IMC/CODEX or remove any manuscript claims requiring complete cross-dataset baseline parity.
+6. Add CytoCommunity and baseline batch-holdout runs only if the response requires those claims; otherwise explicitly scope baseline claims to the completed same-split classical baselines.
