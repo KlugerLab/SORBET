@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-HPO vs fixed-config experiment: 3 models × 2 modes × 10 repeats.
-Models: spanorm_to_range × (subgraph_gnn_add, set2set, global_mean).
+HPO vs fixed-config experiment: 6 models × 2 modes × 10 repeats.
+Models: original 3 (subgraph_gnn_add, set2set, global_mean) + three best
+(Set2Set baseline, heuristic uncertainty, soft labels) per THREE_BEST_MODELS_ARCHITECTURE_AND_RECOMMENDATION.md.
 Modes: (1) HPO per fold with validation (train 3, val 1, test 1); (2) fixed best config, no validation (train 4, test 1).
 """
 import os
@@ -20,11 +21,15 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 NORMALIZATION = "spanorm_to_range"
-# Model keys for output_dirname and fixed_config filenames
+# Model keys for output_dirname and fixed_config filenames.
+# First 3: original HPO plan; last 3: three best (Set2Set baseline, heuristic, soft labels).
 MODELS = [
     ("subgraph_gnn_add", "spanorm_to_range_subgraph_gnn_add"),
     ("set2set", "spanorm_to_range_set2set"),
     ("global_mean", "spanorm_to_range_global_mean"),
+    ("set2set", "spanorm_to_range_set2set_baseline"),  # Model 1: no graph loss, mean at eval
+    ("set2set", "pdcd1_variant_uncertainty_heuristic"),  # Model 2: graph loss 0.1, weighted_mean
+    ("set2set", "pdcd1_variant_soft_labels"),  # Model 3: soft labels, weighted_mean
 ]
 MODES = ["hpo", "fixed"]
 N_REPEATS = 10
@@ -151,6 +156,10 @@ def run_one_task(task: dict, gpu_id: int, args) -> tuple:
         cmd.extend(["--n_evals", str(args.n_evals)])
     if args.params_file:
         cmd.extend(["--params_file", args.params_file if os.path.isabs(args.params_file) else os.path.join(ROOT, args.params_file)])
+    if getattr(args, "sample_mapping", None) and getattr(args, "clinical_metadata", None):
+        sm = args.sample_mapping if os.path.isabs(args.sample_mapping) else os.path.join(ROOT, args.sample_mapping)
+        cm = args.clinical_metadata if os.path.isabs(args.clinical_metadata) else os.path.join(ROOT, args.clinical_metadata)
+        cmd.extend(["--sample_mapping", sm, "--clinical_metadata", cm])
 
     # Same as run_overnight_experiments.py: each experiment runs with CUDA_VISIBLE_DEVICES set
     env = os.environ.copy()
@@ -200,6 +209,17 @@ def main():
     ap.add_argument("--params_file", default=None, help="HPO params JSON; default: cosmx_best_combo_params.json if present")
     ap.add_argument("--n_gpus", type=int, default=None, help="Override number of GPUs/workers (default: auto via torch.cuda.device_count(); use 1 if no GPU)")
     ap.add_argument("--mode", default="all", choices=("all", "hpo", "fixed"), help="Run only HPO tasks, only fixed tasks, or all (default: all)")
+    ap.add_argument(
+        "--model_keys",
+        default="all",
+        help=(
+            "Comma-separated subset of model keys to run, e.g. "
+            "'spanorm_to_range_set2set_baseline,pdcd1_variant_uncertainty_heuristic,pdcd1_variant_soft_labels'. "
+            "Default 'all' runs every model in MODELS."
+        ),
+    )
+    ap.add_argument("--sample_mapping", default=None, help="CSV FOV->CPID for soft labels (optional; used by pdcd1_variant_soft_labels)")
+    ap.add_argument("--clinical_metadata", default=None, help="CSV with CPID, BEST_RESPONSE_BY_SCAN for soft labels")
     args = ap.parse_args()
     if args.params_file is None:
         best_combo_params = os.path.join(ROOT, "scripts", "cosmx_best_combo_params.json")
@@ -285,8 +305,13 @@ def main():
         sys.exit(1)
 
     modes_to_run = [args.mode] if args.mode != "all" else MODES
+    model_key_filter = None
+    if args.model_keys and args.model_keys.strip().lower() != "all":
+        model_key_filter = {k.strip() for k in args.model_keys.split(",") if k.strip()}
     tasks = []
     for pooling_fn, model_key in MODELS:
+        if model_key_filter is not None and model_key not in model_key_filter:
+            continue
         fixed_config_path = os.path.join(FIXED_CONFIGS_DIR, f"{model_key}.json")
         for mode in modes_to_run:
             if mode == "fixed" and not os.path.isfile(fixed_config_path):
