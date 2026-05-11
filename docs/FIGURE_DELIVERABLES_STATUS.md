@@ -103,9 +103,9 @@ No final manuscript figure images were restored or assembled in this pass. The g
 
 A manuscript-facing figure input packet was generated from the promoted `uncertainty_heuristic_final` performance tables and regenerated explainability outputs:
 
-- Root: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T123417Z`
+- Root: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T211611Z`
 - Repo manifest: `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`
-- Packet manifest: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T123417Z/figure_packet_manifest.csv`
+- Packet manifest: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T211611Z/figure_packet_manifest.csv`
 - Files generated/copied: 129
 
 Included:

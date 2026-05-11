@@ -15,7 +15,7 @@ The repo is still not fully submission-ready because manuscript-response placeho
 - Local legacy outputs were archived to `/banach1/shay/SORBET_submission_cleanup_20260511/outputs`.
 - `data/CosMx/graphs` now symlinks to the hash-matched external graph copy at `/banach1/shay/CosMx_graphs`.
 - Promoted explainability was revalidated in resume mode after the symlink change.
-- A figure input packet was generated at `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T123417Z`.
+- A figure input packet was generated at `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T211611Z`.
 - The final multi-panel manuscript figures still need layout/export and manuscript insertion.
 
 ## Paper / Review Commit Inspected
