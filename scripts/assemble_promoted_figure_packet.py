@@ -47,7 +47,7 @@ def write_manifest(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = ["artifact_id", "role", "source", "output", "sha256", "status"]
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -186,6 +186,22 @@ def copy_explainability_outputs(rows: list[dict[str, str]], explainability_root:
                     source,
                     output_root / "explainability" / dataset / "per_graph" / f"{source.name}.png",
                 )
+
+    cosmx_downstream = {
+        "idws_nonmatched_center_cell_pca12_propensity.png": "pca_mislabeling_propensity.png",
+        "idws_nonmatched_center_cell_pca12_propensity.svg": "pca_mislabeling_propensity.svg",
+        "idws_nonmatched_center_cell_top_5_pca_biplot.png": "pca_mislabeling_top5_biplot.png",
+        "idws_nonmatched_center_cell_top_5_pca_biplot.svg": "pca_mislabeling_top5_biplot.svg",
+    }
+    cosmx_plot_dir = explainability_root / "cosmx" / "plots"
+    for source_name, output_name in cosmx_downstream.items():
+        copy_png_like(
+            rows,
+            f"cosmx_{source_name}",
+            "cosmx_mislabeling_pca",
+            cosmx_plot_dir / source_name,
+            output_root / "explainability" / "cosmx" / output_name,
+        )
 
 
 def parse_args() -> argparse.Namespace:

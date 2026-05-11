@@ -19,7 +19,7 @@ Critical status:
 - Reference derived artifacts are not promoted as regenerated figure inputs unless regeneration remains blocked and the exception is explicitly labeled.
 - Several manuscript/response figure references still use `***` placeholders.
 - Fresh promoted explainability artifacts have now been regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`.
-- Therefore figure inputs are substantially improved, but final manuscript image files have still not been assembled or validated against the writeup figure layout.
+- Therefore figure inputs are substantially improved, but final multi-panel manuscript image files have still not been assembled or validated against the writeup figure layout.
 
 ## Command Surface
 
@@ -37,7 +37,7 @@ This target writes a non-overwriting figure input packet under `/banach1/shay/su
 | Manuscript artifact | Required image path in writeup | Content | Local source script / command | Local status |
 |---|---|---|---|---|
 | Main Figure 1 | `images/fig.1.overview_perf.png` | SORBET overview, CosMx performance, subgraph predictions | `make summarize-top-models`; plotting lineage not frozen | Blocked: final image absent locally; performance table validated |
-| Main Figure 3 | `images/fig.3.tissue_prioritization.png` | CPS, CNE UMAP, tissue maps, PCA/mislabeling, T-cell activation | `make run-promoted-explainability`; `scripts/3_3_sub_pca_mislabelling.py`; `scripts/3_3_sub_tcell_analysis.py` | Partial: CNE/SE embeddings, IDWS/CPS, and per-graph tissue plots regenerated; PCA/mislabeling and T-cell panels not rerun; final assembled image absent |
+| Main Figure 3 | `images/fig.3.tissue_prioritization.png` | CPS, CNE UMAP, tissue maps, PCA/mislabeling, T-cell activation | `make run-promoted-explainability`; `scripts/3_3_sub_pca_mislabelling.py`; `scripts/3_3_sub_tcell_analysis.py` | Partial: CNE/SE embeddings, IDWS/CPS, per-graph tissue plots, and CosMx PCA/mislabeling regenerated; T-cell panel blocked; final assembled image absent |
 | Main Figure 4 | `images/fig.4.tcn_analysis.png` | TCN patterns, CT-distance significance, marker heatmaps/violins | `scripts/4_tcn_analysis_combined_script.py` | Blocked: TCN input packet not frozen |
 | Main Figure 5 | `images/fig.5.marker_prioritization.png` | sCCA marker programs and Local Moran's I | `scripts/5_1_fit_sparse_cca_cv.py`, `scripts/5_2_fit_sparse_cca_combined.py` | Blocked: sCCA inputs/model lineage not frozen |
 | Main Figure 6 | `images/fig.6.additional_datasets.png` | IMC/CODEX performance, CPS, tissue plots, marker importance | `make regenerate-dataset-artifacts`; `make run-promoted-other-datasets-smoke`; `make summarize-promoted-other-datasets`; `make run-promoted-explainability` | Partial: fresh promoted metrics and IMC/CODEX explainability artifacts complete; final rendered image and marker-importance panel assembly still absent |
@@ -49,7 +49,7 @@ This target writes a non-overwriting figure input packet under `/banach1/shay/su
 | Supplementary Fig. 6 | `images/sfig.6.subgraph_embeddings.png` | SE embeddings for CosMx, IMC, CODEX | `make run-promoted-explainability`; `scripts/2_2_plot_cell_subgraph_embeddings.py` | Partial: combined SE coordinates/plots regenerated for all three datasets; final assembled image absent |
 | Supplementary Fig. 7 | `images/sfig.7.marker_programs.png` | Complete sCCA marker programs for all datasets | `scripts/5_2_fit_sparse_cca_combined.py` | Blocked: sCCA artifacts absent |
 | Supplementary Fig. 8 | `images/sfig.8.tcell_analysis.png` | Additional T-cell activation CPS analyses | `scripts/3_3_sub_tcell_analysis.py` | Blocked: T-cell analysis inputs absent |
-| Supplementary Fig. 9 | `images/sfig.9.pca_center.png` | PCA/mislabeling analysis | `scripts/3_3_sub_pca_mislabelling.py` | Blocked: embedding/profile inputs absent |
+| Supplementary Fig. 9 | `images/sfig.9.pca_center.png` | PCA/mislabeling analysis | `scripts/3_3_sub_pca_mislabelling.py` | Input ready for CosMx promoted packet: PCA/mislabeling plots regenerated and copied into the figure packet; final assembled image absent |
 | Supplementary Fig. 10 | `images/sfig.9.cosmx_qc.png` | CosMx QC and clinical/data characteristics | preprocessing/QC plotting lineage not identified | Blocked: final image absent |
 | Supplementary Fig. 11 | `images/sfig.10.TCN_patterns.png` | Significant TCN pattern heatmaps | `scripts/4_tcn_analysis_combined_script.py` | Blocked |
 | Supplementary Fig. 12 | `images/sfig.11.TCN_ct_significance.png` | TCN CT-distance significance | `scripts/4_tcn_analysis_combined_script.py` | Blocked |
@@ -97,16 +97,16 @@ Fresh explainability outputs were regenerated rather than copied:
 - IMC: 29 per-graph tissue plots, cell embeddings `52286x64`, subgraph embeddings `378x64`
 - CODEX: 35 per-graph tissue plots, cell embeddings `512614x64`, subgraph embeddings `1255x64`
 
-No final manuscript figure images were restored or assembled in this pass. The generated plot files are downstream artifacts; final figure layout/export still needs manuscript-facing assembly.
+No final multi-panel manuscript figure images were restored or assembled in this pass. The generated plot files are downstream artifacts and figure-packet inputs; final layout/export still needs manuscript-facing assembly.
 
 ## Figure Packet Generated 2026-05-11
 
 A manuscript-facing figure input packet was generated from the promoted `uncertainty_heuristic_final` performance tables and regenerated explainability outputs:
 
-- Root: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T211611Z`
+- Root: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T214916Z`
 - Repo manifest: `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`
-- Packet manifest: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T211611Z/figure_packet_manifest.csv`
-- Files generated/copied: 129
+- Packet manifest: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T214916Z/figure_packet_manifest.csv`
+- Files under packet root: 133, including 132 manifest rows plus the packet manifest
 
 Included:
 
@@ -114,6 +114,7 @@ Included:
 - Promoted SORBET versus same-split baseline AUROC summary plot for CosMx/IMC/CODEX.
 - CNE UMAP, subgraph UMAP, IDWS UMAP, positive/negative IDWS subset plots for CosMx, IMC, and CODEX.
 - Per-graph tissue/IDWS plots for all 47 CosMx, 29 IMC, and 35 CODEX graphs.
+- CosMx PCA/mislabeling propensity and top-5 biplot outputs as PNG and SVG files.
 
 This packet supplies figure inputs with explicit `.png` extensions and checksums. It is not yet the final multi-panel manuscript layout; that assembly step remains separate.
 
@@ -124,10 +125,10 @@ This packet supplies figure inputs with explicit `.png` extensions and checksums
 | Embeddings | Done for promoted combined reasoning runs | regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` |
 | IDWS/CPS plots | Done for promoted combined reasoning runs | regenerated for CosMx, IMC, and CODEX; CODEX required chunked IDWS to avoid materializing a huge all-pairs tensor |
 | Cell/subgraph visualization | Partial | CNE/SE embedding plots and per-graph tissue plots regenerated; final manuscript panels absent |
-| Mislabeling/PCA analysis | Blocked | script exists, inputs not frozen |
-| T-cell analysis | Blocked | script exists, inputs not frozen |
-| Sparse CCA | Blocked | scripts exist, final sCCA inputs/outputs absent |
-| TCN figures | Blocked | script exists, final TCN packet absent |
+| Mislabeling/PCA analysis | Done for CosMx promoted packet | `scripts/3_3_sub_pca_mislabelling.py` repaired, run in Docker, and copied into the latest figure packet |
+| T-cell analysis | Blocked | script entry point exists, but cell typing input is not frozen and runtime defects remain |
+| Sparse CCA | Blocked | scripts compile and CLI help works, but final non-overwriting sCCA run wrapper, lambda decision, and combined outputs are absent |
+| TCN figures | Blocked | CLI help works after argparse repair, but final TCN input packet is absent |
 | Final performance summaries | Done for CosMx, IMC, and CODEX | Fresh promoted IMC/CODEX AUROC/PR-AUC/Brier/ECE complete; operating-point metrics and final rendered figure still pending |
 | Robustness/sensitivity analyses | Partial | CosMx batch holdout done; whole-graph/permutation/marker/k/MS/aggregation sweeps not frozen |
 
@@ -144,6 +145,6 @@ This packet supplies figure inputs with explicit `.png` extensions and checksums
 
 - Do not claim all figures were regenerated.
 - Do not claim reviewer-requested ablation/sensitivity figures are complete.
-- Do not claim final manuscript figure panels were assembled from the regenerated explainability outputs.
+- Do not claim final multi-panel manuscript figures were assembled from the regenerated explainability outputs.
 - Do not claim IMC/CODEX are uniformly strong; IMC is supportive but variable under the direct promoted architecture.
 - Do not leave manuscript `***` placeholders in any submission artifact.

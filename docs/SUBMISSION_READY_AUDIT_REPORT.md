@@ -8,14 +8,14 @@ Not fully submission-ready yet.
 
 The core CosMx top-model reproducibility packet is frozen and validated. The promoted model is now `uncertainty_heuristic_final`. The writeup/review commit is inspected, exact reviewer/figure requirements are mapped, shared storage has been inventoried, and protocol corrections are documented.
 
-The repo is still not fully submission-ready because manuscript-response placeholders remain, final manuscript figures are not assembled, and several reviewer-requested ablations are not frozen. Core top-model validation, dataset-specific IMC/CODEX transfer runs, same-split classical baselines, IMC/CODEX regression checks, and promoted explainability artifacts are now regenerated or validated.
+The repo is still not fully submission-ready because manuscript-response placeholders remain, final multi-panel manuscript figures are not assembled, and several reviewer-requested ablations are not frozen. Core top-model validation, dataset-specific IMC/CODEX transfer runs, same-split classical baselines, IMC/CODEX regression checks, promoted explainability artifacts, and the CosMx PCA/mislabeling figure inputs are now regenerated or validated.
 
 2026-05-11 update:
 
 - Local legacy outputs were archived to `/banach1/shay/SORBET_submission_cleanup_20260511/outputs`.
 - `data/CosMx/graphs` now symlinks to the hash-matched external graph copy at `/banach1/shay/CosMx_graphs`.
 - Promoted explainability was revalidated in resume mode after the symlink change.
-- A figure input packet was generated at `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T211611Z`.
+- A figure input packet was generated at `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T214916Z`.
 - The final multi-panel manuscript figures still need layout/export and manuscript insertion.
 
 ## Paper / Review Commit Inspected
@@ -227,7 +227,6 @@ Validated:
 Blocked:
 
 - final manuscript image regeneration
-- mislabeling/PCA figure
 - T-cell analysis figure
 - sparse CCA figures/tables
 - TCN figures/tables
@@ -239,7 +238,8 @@ Figure restoration result:
 - Candidate IMC downstream reasoning assets were found under `/banach1/joe/omics/IMC/reasoning`.
 - Fresh promoted explainability artifacts were regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`.
 - The explainability manifest is committed at `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`.
-- No final figure images were assembled in this pass. Figure 6 still needs to be rendered from the updated results and should report IMC as supportive but variable.
+- The latest figure input packet is committed at `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T214916Z` and includes CosMx PCA/mislabeling outputs.
+- No final multi-panel manuscript figure images were assembled in this pass. Figure 6 still needs to be rendered from the updated results and should report IMC as supportive but variable.
 
 ## Reviewer Ablations
 
@@ -277,6 +277,8 @@ Validated or documented:
 - regenerated IMC/CODEX graph/mask checksum manifest in `docs/external_top_models_repro/manifests/regenerated_other_dataset_artifacts.csv`
 - fresh IMC/CODEX promoted-result summary in `docs/external_top_models_repro/metrics/other_datasets_summary.csv`
 - promoted CosMx/IMC/CODEX explainability checksum manifest in `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`
+- promoted figure packet checksum manifest in `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`
+- downstream pre-text status and CosMx PCA/mislabeling checksums in `docs/DOWNSTREAM_ANALYSES_PRE_TEXT_STATUS.md`
 
 ## Command Reproducibility
 
@@ -319,7 +321,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - GPU determinism is not bitwise guaranteed because PyTorch Geometric emits `scatter_reduce_cuda` deterministic warnings.
 - Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
 - IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; they should be reported as non-dominant same-split transfer results.
-- Promoted explainability outputs are regenerated, but the plotting scripts emit extensionless figure files and final manuscript panel assembly/export remains outstanding.
+- Promoted explainability outputs are regenerated and copied into an extensioned figure input packet, but final manuscript panel assembly/export remains outstanding.
 - Classical same-split baseline comparisons are complete for Augur/CITRUS/Space-GM where supported; CytoCommunity and baseline batch holdout remain unresolved if needed by response claims.
 - `/banach1/joe/submission_ready_20260428/` is not writable by this session; active large staging is under `/banach1/shay/submission_ready_20260428/`.
 
@@ -354,7 +356,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 
 1. Edit manuscript/response to replace all `***`, `TODO: Insert`, figure ID, table ID, and URL placeholders.
 2. Apply the protocol corrections in `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md` to the manuscript/response.
-3. Restore/regenerate final manuscript figure inputs and image assets.
-4. Regenerate Figure 6 and downstream figure panels from the fresh promoted outputs, explicitly showing dataset-specific preprocessing and IMC variability.
+3. Assemble final multi-panel manuscript figures from the promoted figure packet and CosMx PCA/mislabeling outputs.
+4. Regenerate Figure 6 layout from the fresh promoted outputs, explicitly showing dataset-specific preprocessing and IMC variability.
 5. Freeze reviewer-requested ablations not yet source-of-truth: whole graph, permutation, marker choice, k/MS/sampling density, aggregation, baseline batch holdout, effect sizes/CIs.
 6. Add CytoCommunity and baseline batch-holdout runs only if the response requires those claims; otherwise explicitly scope baseline claims to the completed same-split classical baselines.

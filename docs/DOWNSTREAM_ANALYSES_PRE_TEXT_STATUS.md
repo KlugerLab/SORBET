@@ -1,0 +1,126 @@
+# Downstream Analyses Pre-Text Status
+
+Generated: 2026-05-11 UTC
+
+This document records the last downstream-analysis pass before manuscript/response
+text edits. The goal was to either run each remaining analysis from the promoted
+artifact packet or formally block it with an exact reason.
+
+Primary promoted model:
+
+- `uncertainty_heuristic_final`
+
+Promoted reasoning artifact root:
+
+- `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`
+
+Latest promoted figure packet:
+
+- `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T214916Z`
+- Manifest: `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`
+
+## Commands Run
+
+Summary refresh:
+
+```bash
+make summarize-top-models
+make summarize-promoted-other-datasets
+make summarize-submission-baselines
+```
+
+Figure packet assembly:
+
+```bash
+make generate-paper-figures
+```
+
+Mislabeling/PCA run:
+
+```bash
+docker run --rm --user 6063:6063 \
+  -e PYTHONPATH=/workspace \
+  -e MPLCONFIGDIR=/tmp/matplotlib \
+  -e NUMBA_CACHE_DIR=/tmp/numba \
+  -v /home/shay/SORBET:/workspace \
+  -v /banach1:/banach1 \
+  -w /workspace \
+  sorbet:latest \
+  python scripts/3_3_sub_pca_mislabelling.py \
+    /workspace/data/CosMx/graphs \
+    spanorm_to_range \
+    /banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx
+```
+
+Entry-point checks:
+
+```bash
+python -m py_compile \
+  scripts/3_3_sub_pca_mislabelling.py \
+  scripts/3_3_sub_tcell_analysis.py \
+  scripts/5_1_fit_sparse_cca_cv.py \
+  scripts/5_2_fit_sparse_cca_combined.py \
+  scripts/4_tcn_analysis_combined_script.py
+
+docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
+  -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba \
+  -v /home/shay/SORBET:/workspace -v /banach1:/banach1 -w /workspace \
+  sorbet:latest python scripts/3_3_sub_pca_mislabelling.py --help
+
+docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
+  -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba \
+  -v /home/shay/SORBET:/workspace -v /banach1:/banach1 -w /workspace \
+  sorbet:latest python scripts/3_3_sub_tcell_analysis.py --help
+
+docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
+  -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba \
+  -v /home/shay/SORBET:/workspace -v /banach1:/banach1 -w /workspace \
+  sorbet:latest python scripts/5_1_fit_sparse_cca_cv.py --help
+
+docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
+  -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba \
+  -v /home/shay/SORBET:/workspace -v /banach1:/banach1 -w /workspace \
+  sorbet:latest python scripts/5_2_fit_sparse_cca_combined.py --help
+
+docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
+  -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba \
+  -v /home/shay/SORBET:/workspace -v /banach1:/banach1 -w /workspace \
+  sorbet:latest python scripts/4_tcn_analysis_combined_script.py --help
+```
+
+## Status Matrix
+
+| Analysis | Status before text edits | Evidence | Remaining action |
+|---|---|---|---|
+| Embeddings | Done | Promoted CosMx/IMC/CODEX CNE and SE embeddings regenerated under the promoted reasoning root | Assemble final multi-panel manuscript figures |
+| IDWS/CPS plots | Done | Promoted CosMx/IMC/CODEX IDWS/CPS plots and per-graph tissue plots regenerated and copied into the latest figure packet | Assemble final multi-panel manuscript figures |
+| Cell/subgraph visualization | Done as figure inputs | Latest figure packet includes CNE UMAP, subgraph UMAP, IDWS UMAP, positive/negative IDWS subset plots, and per-graph tissue plots | Final layout/export only |
+| Mislabeling/PCA | Done for CosMx promoted packet | Four CosMx PCA/mislabeling artifacts generated and copied into the latest figure packet | Final layout/export only |
+| Sparse CCA | Formally blocked | Scripts compile and `--help` works in Docker, but no frozen non-overwriting wrapper, regularization decision, or final combined model path is committed for a submission-grade run | Add wrapper/output-root policy, run CV, select lambda, run combined model, checksum outputs |
+| TCN | Formally blocked | CLI help works after argparse repair, but no frozen current TCN input packet is aligned to the promoted reasoning artifacts and cell typing source | Freeze h5ad/cell typing inputs, run from promoted embeddings, checksum panel outputs |
+| T-cell analysis | Formally blocked | CLI help works, but runtime code still depends on an unfrozen cell typing file and has unresolved runtime defects: `record` is used before assignment, several imports are missing, old graph paths remain, and variable typos remain | Repair script, freeze cell typing CSV, smoke run, then full run |
+| Reviewer ablations/sensitivity | Formally blocked except completed baseline and transfer summaries | Same-split Augur/CITRUS/Space-GM summaries are complete where supported; whole graph, permutation, marker/k/MS/sampling, aggregation, baseline batch holdout, CIs/effect sizes are not frozen | Decide which ablations are required for the response and run them with smoke-first wrappers |
+
+## Generated Mislabeling/PCA Artifacts
+
+| Artifact | Size bytes | SHA256 |
+|---|---:|---|
+| `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/plots/idws_nonmatched_center_cell_pca12_propensity.svg` | 28017715 | `9259f8d35b8194457bf840b1a9f93976a44cb7539f33f1e723b9fd81f6dc1b87` |
+| `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/plots/idws_nonmatched_center_cell_pca12_propensity.png` | 455980 | `90b9dab8b76030ddd4ddfc30f879a2c6791acdeadf069c5dbb731efaa33010cc` |
+| `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/plots/idws_nonmatched_center_cell_top_5_pca_biplot.svg` | 282582804 | `0ceecd829aa2eda9220d1b69bb0d2ba100d8b0760b02aaaa07f30b6babb3cc67` |
+| `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/plots/idws_nonmatched_center_cell_top_5_pca_biplot.png` | 4404334 | `6ef1d4ca97b626299abde33b738341bc0ea718d44167716a2cebe65cc13303be` |
+
+The latest figure packet includes these as:
+
+- `explainability/cosmx/pca_mislabeling_propensity.png`
+- `explainability/cosmx/pca_mislabeling_propensity.svg`
+- `explainability/cosmx/pca_mislabeling_top5_biplot.png`
+- `explainability/cosmx/pca_mislabeling_top5_biplot.svg`
+
+## Paper-Safe Statement
+
+Before text edits, the repo has regenerated the promoted performance summaries,
+same-split baseline summaries, promoted figure input packet, and CosMx
+mislabeling/PCA artifacts. Sparse CCA, TCN, T-cell analysis, and the remaining
+reviewer ablations are not paper-safe unless the blocked steps above are
+completed or the claims are removed/scoped in the manuscript and response.

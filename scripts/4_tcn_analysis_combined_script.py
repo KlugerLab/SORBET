@@ -1826,7 +1826,7 @@ def main() -> None:
 
     parser.add_argument("--combos", default="", help="Comma-separated combination numbers (1-indexed). Default: all available in signature CSV.")
     parser.add_argument("--idws-thresh", type=float, default=0.5)
-    parser.add_argument("--alpha", type=float, default=0.05, help="CI alpha (e.g., 0.05 for 95% CI).")
+    parser.add_argument("--alpha", type=float, default=0.05, help="CI alpha (e.g., 0.05 for 95%% CI).")
     parser.add_argument(
         "--q-threshold",
         type=float,
@@ -2283,4 +2283,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

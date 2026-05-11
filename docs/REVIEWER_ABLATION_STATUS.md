@@ -23,13 +23,14 @@ Source-of-truth benchmark:
 | Marker sensitivity | Candidate local roots: `outputs/compare_marker_sets`, `outputs/pdcd1_variants_experiment`; some logs mention leaky marker sets | Historical/candidate only | Do not use without re-audit and leakage screen |
 | k / minimum-size / sampling density sensitivity | Candidate generation support in `scripts/0_1_preprocess_subgraph_extraction.py`; response text promises sweeps; no frozen final table found | Not frozen | Do not report final claims |
 | Aggregation / pooling sensitivity | Candidate roots: `outputs/learned_aggregators_full`, `outputs/hpo_vs_fixed`, `outputs/diff_hpo_vs_fixed`; source-of-truth top families include uncertainty, attention, dispersion | Partial candidate evidence | Report only source-of-truth top-family results unless ablation packet is validated |
-| Baseline 10 x 5 comparison | Old CosMx split audit passed but is now reference-only; IMC/CODEX historical split audit failed; new IMC CITRUS same-split full run complete; IMC/CODEX Augur/Space-GM smoke passed | Partial | Only current known-version IMC CITRUS is paper-comparable; CosMx and remaining IMC/CODEX baselines need full same-split reruns |
+| Baseline 10 x 5 comparison | Current known-version Augur/CITRUS/Space-GM same-split summaries are complete where supported in `docs/external_top_models_repro/metrics/baseline_same_splits_summary.csv` | Complete for scoped methods | Paper-safe for Augur/CITRUS/Space-GM where rows exist; CytoCommunity and baseline batch holdout remain outside the frozen claim |
 | Baseline batch holdout | SORBET batch holdout exists; no baseline batch-holdout packet found | Absent for baselines | Do not claim SORBET retains baseline advantage in batch holdout |
 | Effect sizes and confidence intervals | No frozen CI/effect-size tables found for final analyses | Absent | Do not report unless generated |
 | Calibration / PR-AUC / operating-point metrics | PR-AUC, Brier, ECE exist for selected summaries; F1/sensitivity/specificity/PPV/NPV not frozen | Partial | PR-AUC/Brier/ECE can be used where raw-score summaries are validated; operating-point metrics remain missing |
 | Subgraph overlap / sampling frequency | Mask manifest gives 47 graphs and 430 subgraphs; no reviewer-ready overlap/frequency figure found | Partial | Use counts only; do not claim overlap/frequency analysis is complete |
 | IMC/CODEX promoted-model robustness | Regenerated artifacts and fresh promoted runs complete under `/banach1/shay/submission_ready_20260428/` | Complete with mixed result | Both support transfer under dataset-specific normalization; IMC is more variable and calibration-limited |
-| Promoted explainability artifacts | CosMx/IMC/CODEX combined embeddings, IDWS/CPS, and per-graph plots regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` | Complete for downstream inputs; final manuscript panels not assembled | Use as regenerated figure inputs, not as held-out performance evidence |
+| Promoted explainability artifacts | CosMx/IMC/CODEX combined embeddings, IDWS/CPS, per-graph plots, and CosMx PCA/mislabeling outputs regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` | Complete for scoped downstream inputs; final manuscript panels not assembled | Use as regenerated figure inputs, not as held-out performance evidence |
+| Sparse CCA, TCN, and T-cell downstream analyses | Entry points compile or show CLI help after minor repair, but required frozen inputs/wrappers are absent | Formally blocked | Do not claim these panels are regenerated until the input packet and non-overwriting run wrappers are frozen |
 
 ## Local Candidate Roots
 
@@ -79,7 +80,7 @@ Regenerated promoted IMC/CODEX graph, mask, and run artifacts were produced by t
 
 ## Commands To Prepare Before Launching Large Jobs
 
-No additional reviewer ablation jobs were launched in this pass beyond the promoted IMC/CODEX transfer run. Before launching any remaining full ablation job, create a smoke command for one repeat and one fold.
+No additional full reviewer ablation jobs were launched in this pass beyond the promoted IMC/CODEX transfer run and same-split classical baselines. The CosMx PCA/mislabeling downstream figure input was regenerated from the promoted reasoning packet. Before launching any remaining full ablation job, create a smoke command for one repeat and one fold.
 
 Candidate command surfaces/scripts to audit:
 
@@ -110,6 +111,8 @@ Only the following robustness items are currently ready:
 - top-model artifact validation
 - fresh promoted IMC/CODEX transfer results, with both supportive under dataset-specific preprocessing and IMC more variable
 - promoted CosMx/IMC/CODEX explainability artifacts for embeddings, IDWS/CPS, and per-graph visualization
+- CosMx PCA/mislabeling figure inputs generated from the promoted reasoning packet
+- current same-split Augur/CITRUS/Space-GM baseline summaries where supported
 
 The following remain blockers for response-ready claims:
 

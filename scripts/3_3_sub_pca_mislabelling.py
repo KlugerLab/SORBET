@@ -93,7 +93,7 @@ def plot_topk_pca_comparison(pcs: np.ndarray, pc_components: np.ndarray, idws_sc
     
     mislabeled = np.logical_and(labels == 0, idws_scores >= 0.5)
     
-    c = np.array(["#EE2B5E" if idws > 0 else "#1A99D5" for idws in idws_scores[)
+    c = np.array(["#EE2B5E" if idws > 0 else "#1A99D5" for idws in idws_scores])
 
     fig, axes = plt.subplots(n_components,n_components,figsize=(5 * n_components,5 * n_components))
     for i in range(n_components):
@@ -105,15 +105,15 @@ def plot_topk_pca_comparison(pcs: np.ndarray, pc_components: np.ndarray, idws_sc
             ax.grid(True)
 
             ax = axes[i,j]
-            component_norms = np.sqrt(np.square(components[i]) + np.square(components[j]))
+            component_norms = np.sqrt(np.square(pc_components[i]) + np.square(pc_components[j]))
 
             not_labeled = np.ones_like(component_norms).astype(bool)
             not_labeled[np.argsort(component_norms)[-n_markers:]] = False
             labeled = np.logical_not(not_labeled)
-            ax.scatter(components[i][not_labeled], components[j][not_labeled], s=3, c='#DCDCDC')
+            ax.scatter(pc_components[i][not_labeled], pc_components[j][not_labeled], s=3, c='#DCDCDC')
             
-            ax.scatter(components[i][labeled], components[j][labeled], s=10, c='#A45CA4')
-            for mi, xi, yi in zip(markers[labeled], components[i][labeled], components[j][labeled]):
+            ax.scatter(pc_components[i][labeled], pc_components[j][labeled], s=10, c='#A45CA4')
+            for mi, xi, yi in zip(markers[labeled], pc_components[i][labeled], pc_components[j][labeled]):
                 ax.plot([0,xi], [0,yi], c='#A45CA4')
                 ax.annotate(mi, (xi, yi))
             ax.grid(True)
@@ -125,8 +125,8 @@ def plot_topk_pca_comparison(pcs: np.ndarray, pc_components: np.ndarray, idws_sc
         axes[i,i].hist(pcs[pos_filter][:,i], bins=bins, color='#EE2B5E', density=True,histtype='step', stacked=True, fill=False)
         axes[i,i].hist(pcs[mislabeled][:,i], bins=bins, color='k', density=True, histtype='step', stacked=True, fill=False)
         
-        axes[i,0].set_ylabel(f'PC{i+1} (EV: {explained_variance_ratio[i]*100:.1f}%)')
-        axes[n_components-1,i].set_xlabel(f'PC{i+1} (EV: {explained_variance_ratio[i]*100:.1f}%)')
+        axes[i,0].set_ylabel(f'PC{i+1} (EV: {explained_variance_ratios[i]*100:.1f}%)')
+        axes[n_components-1,i].set_xlabel(f'PC{i+1} (EV: {explained_variance_ratios[i]*100:.1f}%)')
     
     if output_dir is not None:
         ofile = os.path.join(output_dir, filename.format(n_components)) 
@@ -149,6 +149,7 @@ if __name__=='__main__':
     record = reasoning.create_data_split_record(opts.reasoning_dir)
     
     _, labels, subgraphs, vertices = reasoning.load_model_precomputed_embedding(record.cell_embedding_file)
+    labels = np.asarray(labels).reshape(labels.shape[0], -1)[:, 0]
     idw_scores = np.load(os.path.join(record.embeddings_dir,opts.idw_scores_filename))[f'p_{opts.distance_parameter}']
  
     # TODO: Load markers data
@@ -158,11 +159,12 @@ if __name__=='__main__':
     graphs_list = np.array([sgi.split("_sg_")[0] for sgi in subgraphs])
     for graph in set(graphs_list):
         graph_mask = graphs_list == graph
-        igraph = data_handling.load_omicsgraph(os.path.join(opts.graph_directory, f'{graph}.h5py'))
-        node_data = igraph.get_node_data()
+        igraph = data_handling.load_omicsgraph(os.path.join(opts.graphs_directory, f'{graph}.h5py'))
+        node_data = igraph.get_node_data(opts.processing_key)[1]
+        markers = np.array(igraph.markers)
         
-        _graph_vertices = np.array(igraph.vertices)
-        vertex_mask = [np.argwhere(_graph_vertices == vi).flatten()[0] for vi in vertices[graph_mask]]
+        vertex_to_position = {int(vertex): idx for idx, vertex in enumerate(igraph.vertices)}
+        vertex_mask = np.array([vertex_to_position[int(vertex)] for vertex in vertices[graph_mask]], dtype=int)
         expression_vals[graph_mask] = node_data[vertex_mask]
 
     expression_vals = np.log10(np.array(expression_vals) + 1)
@@ -170,6 +172,6 @@ if __name__=='__main__':
     pca = PCA(n_components=opts.num_components)
     pcs = pca.fit_transform(expression_vals)
 
-    plot_leading_pca_comparison(pcs, idws_scores, labels, pca.explained_variance_ratio_, knn=opts.nearest_neighbors, output_dir=record.plots_dir)
-    plot_leading_topk_comparison(pcs, pca.components_, idws_scores, labels, pca.explained_variance_ratio_, markers=markers, 
+    plot_leading_pca_comparison(pcs, idw_scores, labels, pca.explained_variance_ratio_, knn=opts.nearest_neighbors, output_dir=record.plots_dir)
+    plot_topk_pca_comparison(pcs, pca.components_, idw_scores, labels, pca.explained_variance_ratio_, markers=markers,
             n_components=opts.num_components, n_markers = opts.num_markers, output_dir=record.plots_dir)

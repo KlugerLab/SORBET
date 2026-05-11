@@ -113,7 +113,7 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
   - `dispersion_shrinkage_final`: 0.77125
 - The primary promoted model is `uncertainty_heuristic_final`, chosen because it is near-tied in final 10 x 5 CV and materially stronger in the separate batch holdout.
 - Fresh promoted IMC/CODEX runs are complete from regenerated artifacts with dataset-specific preprocessing: IMC AUROC 0.7175000000 and CODEX AUROC 0.7298611111.
-- Promoted combined-model embeddings, IDWS/CPS plots, and per-graph plots are regenerated for CosMx, IMC, and CODEX; final manuscript figure panels are not assembled.
+- Promoted combined-model embeddings, IDWS/CPS plots, per-graph plots, and CosMx PCA/mislabeling inputs are regenerated; final multi-panel manuscript figure panels are not assembled.
 - The `0.8223` value is validation/rescore evidence, not the final held-out benchmark.
 - Batch holdout is separate robustness evidence and does not replace the official 10 x 5 final metric.
 - The current top 10 x 5 model is `subgraph_attention_final`; it should be disclosed as the top-CV comparator, not promoted silently over the robustness choice.
@@ -125,7 +125,7 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
 - Do not claim all reviewer-requested figures were regenerated.
 - Do not claim proven 0.81 AUROC cross-batch generalization.
 - Do not claim uniformly strong cross-dataset generalization without reporting dispersion/calibration; IMC is more variable than CODEX under the direct promoted architecture.
-- Do not claim final manuscript figure panels have been assembled from the regenerated explainability outputs.
+- Do not claim final multi-panel manuscript figure panels have been assembled from the regenerated explainability outputs.
 - Do not claim historical IMC/CODEX reference graphs/masks are regenerated submission artifacts.
 - Do not claim masks were generated fold-locally.
 - Do not claim `subgraph_attention_final` is the promoted paper model under the 2026-04-28.v2 decision.
