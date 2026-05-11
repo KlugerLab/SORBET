@@ -1,0 +1,3 @@
+dataset,variant,n_splits,mean_graph_auroc,std_graph_auroc,min_graph_auroc,max_graph_auroc,mean_subgraph_auroc,std_subgraph_auroc,output_root
+codex,regenerated_old_semantics,1,0.5,0.0,0.5,0.5,0.5975,0.0,/banach1/shay/submission_ready_20260428/regression_audit/runs/old_simple_20260507T150327Z_smoke_regenerated_retry2
+imc,regenerated_old_semantics,1,0.75,0.0,0.75,0.75,0.7495833333333334,0.0,/banach1/shay/submission_ready_20260428/regression_audit/runs/old_simple_20260507T150327Z_smoke_regenerated_retry2

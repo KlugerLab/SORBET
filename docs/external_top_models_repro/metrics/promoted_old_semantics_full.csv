@@ -1,0 +1,3 @@
+dataset,output_root,model,n_splits,mean_graph_auroc,std_graph_auroc,mean_graph_pr_auc,mean_brier,mean_ece_10bin,min_test_graphs,max_test_graphs,missing_splits
+imc,/banach1/shay/submission_ready_20260428/regression_audit/runs/promoted_uncertainty_old_semantics_20260507_full/imc,uncertainty_heuristic_final,50,0.7116666666666667,0.21491969707422395,0.696,0.278830802646082,0.3089442694284185,5,7,0
+codex,/banach1/shay/submission_ready_20260428/regression_audit/runs/promoted_uncertainty_old_semantics_20260507_full/codex,uncertainty_heuristic_final,50,0.7176388888888889,0.19491768011629904,0.7783888888888889,0.31534354591986175,0.3575469597410643,6,8,0

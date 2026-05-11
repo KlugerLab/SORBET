@@ -1,0 +1,5 @@
+dataset,output_root,model,n_splits,mean_graph_auroc,std_graph_auroc,mean_graph_pr_auc,mean_brier,mean_ece_10bin,min_test_graphs,max_test_graphs,missing_splits
+imc,/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_sorbet_variant_rescue_20260509_full_001/imc,historical_simple_fixed_mask,50,0.5275,0.25652068690807645,0.5597698412698412,0.2408583640758472,0.1361459672056708,5,7,0
+imc,/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_sorbet_variant_rescue_20260509_full_001/imc,historical_simple_stochastic,50,0.4891666666666667,0.2329518869480414,0.5403174603174603,0.24107544936953182,0.10560667589966144,5,7,0
+codex,/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_sorbet_variant_rescue_20260509_full_001/codex,historical_simple_fixed_mask,50,0.47875,0.20059028262291584,0.5837222222222223,0.28661709182642464,0.20566472216813045,6,8,0
+codex,/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_sorbet_variant_rescue_20260509_full_001/codex,historical_simple_stochastic,50,0.49930555555555556,0.21780821182654675,0.620297619047619,0.3065578747676516,0.23721245056912876,6,8,0

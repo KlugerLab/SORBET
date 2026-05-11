@@ -76,6 +76,8 @@ def docker_prefix(args: argparse.Namespace) -> list[str]:
         "-v",
         f"{ROOT}:/workspace",
         "-v",
+        "/banach1:/banach1",
+        "-v",
         f"{Path(args.stage_root).resolve()}:/submission_ready_20260428",
         "-v",
         f"{REFERENCE_DATA_ROOT}:/reference_data:ro",
@@ -151,6 +153,13 @@ def run_logged(cmd: list[str], log_path: Path) -> int:
     return int(proc.returncode)
 
 
+def stage_host_path(args: argparse.Namespace, container_path: str) -> Path:
+    prefix = "/submission_ready_20260428/"
+    if not container_path.startswith(prefix):
+        raise ValueError(f"Expected a /submission_ready_20260428 path, got {container_path}")
+    return Path(args.stage_root).resolve() / container_path.removeprefix(prefix)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage-root", default=str(DEFAULT_STAGE_ROOT))
@@ -183,6 +192,11 @@ def main() -> int:
 
     output_root.mkdir(parents=True, exist_ok=True)
     for dataset, kind, cmd in commands:
+        if args.resume and kind == "locations":
+            location_path = stage_host_path(args, DATASETS[dataset]["location"])
+            if location_path.exists():
+                print(f"Skipping existing {dataset} locations: {location_path}")
+                continue
         rc = run_logged(cmd, output_root / "logs" / f"{dataset}_{kind}.log")
         if rc != 0:
             print(f"{dataset} {kind} failed; see {output_root / 'logs' / f'{dataset}_{kind}.log'}")

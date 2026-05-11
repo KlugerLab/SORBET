@@ -68,6 +68,8 @@ def docker_prefix(
         "NUMBA_CACHE_DIR=/tmp/numba-cache",
         "-v",
         f"{repo_root}:/workspace",
+        "-v",
+        "/banach1:/banach1",
         "-w",
         "/workspace",
     ]

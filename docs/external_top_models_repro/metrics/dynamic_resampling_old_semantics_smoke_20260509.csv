@@ -1,0 +1,3 @@
+dataset,output_root,model,n_splits,mean_graph_auroc,std_graph_auroc,mean_graph_pr_auc,mean_brier,mean_ece_10bin,min_test_graphs,max_test_graphs,missing_splits
+imc,/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_dynamic_resampling_old_semantics_20260509_smoke_001_smoke/imc,historical_simple_dynamic_resampling,1,0.5,0.0,0.4777777777777778,0.2516182125510341,0.06571726202964784,7,7,49
+codex,/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_dynamic_resampling_old_semantics_20260509_smoke_001_smoke/codex,historical_simple_dynamic_resampling,1,0.25,0.0,0.4303571428571429,0.3152501832760722,0.2514929617755115,8,8,49

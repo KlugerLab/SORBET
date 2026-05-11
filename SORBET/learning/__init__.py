@@ -3,8 +3,8 @@ from .train_utils import make_inner_kfold_split, make_inner_loo_split
 from .train_utils import save_model, load_model
 from .train_utils import set_random_seed 
 from .experiment_management import create_data_split_record, load_data_split_record 
-from .dataset import TorchOmicsDataset
-from .dataset import preprocess_subgraphs_for_torch
+from .dataset import TorchOmicsDataset, DynamicResamplingTorchOmicsDataset
+from .dataset import preprocess_subgraphs_for_torch, preprocess_graphs_for_torch, define_cell_sampling_distribution
 from .train import ModelParameters, train_model
 from .hyperparameter_optimization import hyperparameter_optimization, objective, generate_fixed_configs, get_collate_fn_for_config
 from .hyperparameter_optimization_utils import get_model_and_training_specifications 

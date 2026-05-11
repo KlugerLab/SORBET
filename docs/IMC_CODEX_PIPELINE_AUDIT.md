@@ -6,6 +6,10 @@ Generated: 2026-04-28 UTC
 
 The IMC and CODEX pipelines are intentionally different from the CosMx final model pipeline in preprocessing and normalization.
 
+Important follow-up: current regenerated IMC/CODEX artifacts are not equivalent to the historical paper artifacts. See `docs/IMC_CODEX_REGRESSION_AUDIT.md` for the current-vs-historical graph, split, model, and baseline comparison. Until those ablations are complete, current IMC/CODEX transfer results should be treated as diagnostic rather than final manuscript claims.
+
+Update 2026-05-09: the main regression ablations are complete in current code. Historical-simple variants with fixed masks, one-draw stochastic masks, dynamic per-epoch resampling, and old-semantics regenerated graphs did not recover the historical IMC/CODEX dominance. The current `uncertainty_heuristic_final` transfer run remains the best current-code SORBET result tested on these datasets, but it is below the strongest same-split baselines.
+
 Reference scripts inspected:
 
 - `/banach1/joe/share/SORBET/scripts/imc_run_perf.sh`
@@ -44,6 +48,8 @@ Explainability runs must use the same dataset-specific graph, mask, and normaliz
 - IMC explainability: PanCK mask plus `z-normalize`
 - CODEX explainability: Cytokeratin mask plus `to-range`
 
+SpaNorm is not a requirement for IMC/CODEX. It can be evaluated as a same-split sensitivity branch, but it should not replace `z-normalize` for IMC or `to-range` for CODEX unless it improves matched-split held-out performance without introducing protocol problems.
+
 Cell-location artifacts are regenerated from raw inputs:
 
 - IMC locations from raw ROI CSV coordinate columns.
@@ -56,5 +62,6 @@ Execution status:
 
 - Promoted IMC/CODEX 10 x 5 runs completed with the corrected normalization keys.
 - Promoted explainability completed for CosMx, IMC, and CODEX.
+- Historical-simple current-code rescue runs completed for fixed masks, one-draw stochastic masks, dynamic per-epoch resampling, and old-semantics regenerated graphs. None rescued IMC/CODEX performance.
 - CODEX IDWS uses the chunked Euclidean implementation in `SORBET/reasoning/cell_niche_significance.py` to avoid an otherwise very large all-pairs temporary tensor.
 - Artifact manifest: `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`

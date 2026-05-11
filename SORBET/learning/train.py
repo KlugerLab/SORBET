@@ -92,7 +92,10 @@ def train_model(
         model.to(device)
         optimizer = optimizer_type(model.parameters(), lr=params.learning_rate)
         collate_fn = kwargs.get("collate_fn")
+        resample_each_epoch = kwargs.get("resample_each_epoch", False)
         for epoch in tqdm(range(params.epochs), disable=(not progressbar)):
+            if resample_each_epoch and hasattr(train, "resample"):
+                train.resample()
             train_loader = DataLoader(train, batch_size=batch_size, shuffle=True, collate_fn=collate_fn)
             epoch_losses = _train_step(model, train_loader, optimizer, device, epoch, logger=logger, graph_soft_labels=graph_soft_labels)
 
@@ -100,6 +103,8 @@ def train_model(
                 print(f'Epoch {epoch+1} with train loss {np.mean(epoch_losses)} (std: {np.mean(epoch_losses)})')
 
             if cross_validate and (epoch + 1) % params.validate_step == 0:
+                if resample_each_epoch and hasattr(val, "resample"):
+                    val.resample()
                 val_loader = DataLoader(val, batch_size=batch_size, shuffle=False, collate_fn=collate_fn)
                 preds, labs, loss = _validate_step(model, val_loader, device, epoch, logger=logger)
                 val_loss.append((epoch+1, loss))
@@ -122,11 +127,15 @@ def train_model(
     train_loss, val_loss = best_train_losses, best_val_losses
 
     if print_lvl >= 1 and cross_validate:
+        if kwargs.get("resample_each_epoch", False) and hasattr(val, "resample"):
+            val.resample()
         val_loader = DataLoader(val, batch_size=batch_size, shuffle=False, collate_fn=collate_fn)
         preds, labs, loss = _validate_step(model, val_loader, device, epoch, logger=None)
         val_loss.append((epoch+1, loss))
         print(f'Final CV with cross-validation loss {loss} (AUROC: {roc_auc_score(labs, preds):.3f}, Avg. Prec.: {average_precision_score(labs, preds):.3f})')
 
+    if kwargs.get("resample_each_epoch", False) and hasattr(test, "resample"):
+        test.resample()
     test_loader = DataLoader(test, batch_size=batch_size, shuffle=False, collate_fn=collate_fn)
     n_dropout_passes = kwargs.get("n_dropout_passes", 1)
     return_graph_level = kwargs.get("return_graph_level", False)

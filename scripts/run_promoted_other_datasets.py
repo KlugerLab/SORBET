@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
+import shutil
 import shlex
 import subprocess
 import sys
@@ -27,12 +28,14 @@ DATASETS = {
         "masks_rel": "IMC/subgraph_masks",
         "mask_name": "microenvironment_Cell_148Nd_PANCK_10_50_0.p",
         "normalization_key": "z-normalize",
+        "marker": "Cell_148Nd_PANCK",
     },
     "codex": {
         "graphs_rel": "CODEX/graphs",
         "masks_rel": "CODEX/subgraph_masks",
         "mask_name": "microenvironment_Cytokeratin_10_50_0.p",
         "normalization_key": "to-range",
+        "marker": "Cytokeratin",
     },
 }
 
@@ -69,6 +72,22 @@ def split_command(dataset: str, graphs_dir: Path, output_dir: Path, n_repeats: i
     return cmd
 
 
+def copy_splits(args: argparse.Namespace, dataset: str, repeat: int) -> None:
+    src = Path(args.split_source_root) / dataset / f"repeat_{repeat}"
+    dst = Path(args.output_root) / dataset / f"repeat_{repeat}"
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ("data_split.json", "data_split_no_val.json"):
+        src_path = src / name
+        dst_path = dst / name
+        if not src_path.is_file():
+            raise FileNotFoundError(f"Missing split source: {src_path}")
+        if dst_path.exists():
+            if dst_path.read_bytes() != src_path.read_bytes():
+                raise FileExistsError(f"Existing split differs from source: {dst_path}")
+            continue
+        shutil.copy2(src_path, dst_path)
+
+
 def docker_command(
     args: argparse.Namespace,
     dataset: str,
@@ -82,7 +101,11 @@ def docker_command(
     cfg = DATASETS[dataset]
     graphs_dir = artifact_root / cfg["graphs_rel"]
     mask_path = artifact_root / cfg["masks_rel"] / cfg["mask_name"]
-    return [
+    output_dirname = args.output_dirname
+    if output_dirname is None:
+        suffix = "stochastic" if args.stochastic_anchors else "final"
+        output_dirname = f"{args.family}_{suffix}"
+    cmd = [
         "docker",
         "run",
         "--rm",
@@ -115,8 +138,6 @@ def docker_command(
         stage_path(graphs_dir, stage_root),
         "--output_dir",
         stage_path(output_root / dataset, stage_root),
-        "--subgraph_masks",
-        stage_path(mask_path, stage_root),
         "--normalization_key",
         cfg["normalization_key"],
         "--params_file",
@@ -135,6 +156,29 @@ def docker_command(
         "--num_workers",
         "0",
     ]
+    if args.stochastic_anchors:
+        cmd.extend(
+            [
+                "--stochastic_anchors",
+                "--marker",
+                cfg["marker"],
+                "--n_subgraphs",
+                str(args.n_subgraphs),
+            ]
+        )
+        if args.stochastic_unrestricted:
+            cmd.append("--stochastic_unrestricted")
+    else:
+        cmd.extend(["--subgraph_masks", stage_path(mask_path, stage_root)])
+    cmd[cmd.index("--output_dirname") + 1] = output_dirname
+    return cmd
+
+
+def resolved_output_dirname(args: argparse.Namespace) -> str:
+    if args.output_dirname is not None:
+        return str(args.output_dirname)
+    suffix = "stochastic" if args.stochastic_anchors else "final"
+    return f"{args.family}_{suffix}"
 
 
 def run_logged(cmd: list[str], log_path: Path) -> int:
@@ -155,7 +199,8 @@ def execute_jobs(args: argparse.Namespace, jobs: list[tuple[str, int, str, list[
     while pending or running:
         while pending and len(running) < max_parallel:
             dataset, repeat, gpu, cmd = pending.pop(0)
-            log_path = Path(args.output_root) / "experiment_logs" / f"{dataset}_repeat_{repeat}.log"
+            log_name = f"{dataset}_{resolved_output_dirname(args)}_repeat_{repeat}.log"
+            log_path = Path(args.output_root) / "experiment_logs" / log_name
             log_path.parent.mkdir(parents=True, exist_ok=True)
             handle = log_path.open("w", encoding="utf-8")
             handle.write("Command: " + quote(cmd) + "\n\n")
@@ -196,6 +241,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--stage-root", default=str(DEFAULT_STAGE_ROOT))
     parser.add_argument("--artifact-root", default=str(DEFAULT_ARTIFACT_ROOT))
     parser.add_argument(
+        "--split-source-root",
+        default=None,
+        help=(
+            "Optional existing result root containing dataset/repeat_*/data_split*.json. "
+            "When set, splits are copied instead of regenerated."
+        ),
+    )
+    parser.add_argument(
         "--output-root",
         default=str(DEFAULT_STAGE_ROOT / "other_dataset_runs" / f"submission_uncertainty_heuristic_other_datasets_{timestamp()}"),
     )
@@ -204,10 +257,41 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--datasets", nargs="+", default=sorted(DATASETS), choices=sorted(DATASETS))
     parser.add_argument("--gpus", default="0", help="Comma-separated visible GPU IDs to assign repeat jobs")
     parser.add_argument("--max-parallel", type=int, default=1)
+    parser.add_argument("--repeats", default=None, help="Comma-separated repeats; default: 0 for smoke, 0-9 otherwise")
+    parser.add_argument(
+        "--dataset-repeats",
+        action="append",
+        default=[],
+        metavar="DATASET=REPEATS",
+        help="Override repeats for one dataset, e.g. imc=1,7. Can be supplied multiple times.",
+    )
+    parser.add_argument("--splits", default=None, help="Comma-separated splits; default: 0 for smoke, 0-4 otherwise")
+    parser.add_argument("--output-dirname", default=None, help="Model directory under repeat_*/perf/.")
+    parser.add_argument("--stochastic-anchors", action="store_true", help="Sample marker-weighted subgraph anchors per split.")
+    parser.add_argument("--stochastic-unrestricted", action="store_true", help="Allow unrestricted/with-replacement stochastic sampling.")
+    parser.add_argument("--n-subgraphs", type=int, default=20)
     parser.add_argument("--smoke", action="store_true", help="Run repeat 0 split 0 only")
     parser.add_argument("--execute", action="store_true", help="Actually launch commands; default is dry-run")
     parser.add_argument("--resume", action="store_true", help="Allow an existing output root and skip existing split files")
     return parser.parse_args()
+
+
+def parse_indices(value: str | None, default: list[int]) -> list[int]:
+    if value is None or value.strip() == "":
+        return default
+    return [int(item) for item in value.split(",") if item.strip()]
+
+
+def parse_dataset_repeats(items: list[str]) -> dict[str, list[int]]:
+    parsed: dict[str, list[int]] = {}
+    for item in items:
+        if "=" not in item:
+            raise SystemExit(f"--dataset-repeats must be DATASET=REPEATS, got {item!r}")
+        dataset, repeats = item.split("=", 1)
+        if dataset not in DATASETS:
+            raise SystemExit(f"Unsupported dataset in --dataset-repeats: {dataset!r}")
+        parsed[dataset] = parse_indices(repeats, [])
+    return parsed
 
 
 def main() -> int:
@@ -217,15 +301,26 @@ def main() -> int:
         raise SystemExit(f"Refusing to write into existing output root: {output_root}")
     stage_root = Path(args.stage_root).resolve()
     artifact_root = Path(args.artifact_root).resolve()
-    n_repeats = 1 if args.smoke else 10
-    splits = "0" if args.smoke else "0,1,2,3,4"
+    repeats = parse_indices(args.repeats, [0] if args.smoke else list(range(10)))
+    dataset_repeats = parse_dataset_repeats(args.dataset_repeats)
+    split_indices = parse_indices(args.splits, [0] if args.smoke else list(range(5)))
+    splits = ",".join(str(idx) for idx in split_indices)
     gpus = [gpu.strip() for gpu in args.gpus.split(",") if gpu.strip()]
     if not gpus:
         raise SystemExit("--gpus must contain at least one GPU id")
 
     print(f"# Output root: {output_root}")
     print(f"# Artifact root: {artifact_root}")
+    if args.split_source_root:
+        print(f"# Split source root: {Path(args.split_source_root).resolve()}")
     print(f"# Family: {args.family}")
+    print(f"# Output dirname: {args.output_dirname or (args.family + ('_stochastic' if args.stochastic_anchors else '_final'))}")
+    print(f"# Repeats: {','.join(str(idx) for idx in repeats)}")
+    for dataset, repeat_list in sorted(dataset_repeats.items()):
+        print(f"# Dataset repeats override: {dataset}={','.join(str(idx) for idx in repeat_list)}")
+    print(f"# Splits: {splits}")
+    if args.stochastic_anchors:
+        print(f"# Stochastic anchors: n_subgraphs={args.n_subgraphs}, unrestricted={args.stochastic_unrestricted}")
     print(f"# Mode: {'execute' if args.execute else 'dry-run'}")
 
     split_cmds = []
@@ -233,23 +328,36 @@ def main() -> int:
     for dataset in args.datasets:
         cfg = DATASETS[dataset]
         graphs_dir = artifact_root / cfg["graphs_rel"]
-        split_cmds.append(split_command(dataset, graphs_dir, output_root, n_repeats, args.resume))
-        for repeat in range(n_repeats):
+        selected_repeats = dataset_repeats.get(dataset, repeats)
+        if not args.split_source_root:
+            n_repeats = max(selected_repeats) + 1
+            split_cmds.append(split_command(dataset, graphs_dir, output_root, n_repeats, args.resume))
+        for repeat in selected_repeats:
             gpu = gpus[len(jobs) % len(gpus)]
             jobs.append((dataset, repeat, gpu, docker_command(args, dataset, repeat, splits, gpu)))
 
-    for cmd in split_cmds:
-        print(quote(cmd))
+    if args.split_source_root:
+        for dataset in args.datasets:
+            for repeat in dataset_repeats.get(dataset, repeats):
+                print(f"# copy splits: {Path(args.split_source_root) / dataset / f'repeat_{repeat}'} -> {output_root / dataset / f'repeat_{repeat}'}")
+    else:
+        for cmd in split_cmds:
+            print(quote(cmd))
     for _, _, _, cmd in jobs:
         print(quote(cmd))
     if not args.execute:
         return 0
 
     output_root.mkdir(parents=True, exist_ok=True)
-    for cmd in split_cmds:
-        rc = run_logged(cmd, output_root / "experiment_logs" / f"splits_{Path(cmd[cmd.index('--output-dir') + 1]).name}.log")
-        if rc != 0:
-            return rc
+    if args.split_source_root:
+        for dataset in args.datasets:
+            for repeat in dataset_repeats.get(dataset, repeats):
+                copy_splits(args, dataset, repeat)
+    else:
+        for cmd in split_cmds:
+            rc = run_logged(cmd, output_root / "experiment_logs" / f"splits_{Path(cmd[cmd.index('--output-dir') + 1]).name}.log")
+            if rc != 0:
+                return rc
     return execute_jobs(args, jobs)
 
 

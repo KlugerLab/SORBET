@@ -1,0 +1,13 @@
+analysis,dataset,model,model_dir,repeats,n_splits,mean_auroc,std_auroc,mean_pr_auc,mean_brier,fixed_reference_mean_auroc,delta_vs_fixed
+fixed_full_10x5,imc,uncertainty_heuristic,uncertainty_heuristic_final,0-9,50,0.7175,0.2461854678499502,0.7077777777777777,0.2673626820346853,,
+fixed_full_10x5,imc,subgraph_attention,subgraph_attention_final,0-9,50,0.6375000000000001,0.22035871857634248,0.6083809523809524,0.24459997887568122,,
+fixed_full_10x5,imc,dispersion_shrinkage,dispersion_shrinkage_final,0-9,50,0.655,0.16453569662797374,0.5292777777777777,0.21257985312901795,,
+stochastic_on_weak_subgraph_attention_repeats,imc,uncertainty_heuristic,uncertainty_heuristic_stochastic,"1,7",10,0.6791666666666667,0.2187665337666991,0.6849999999999999,0.30215720905221977,0.7125,-0.033333333333333326
+stochastic_on_weak_subgraph_attention_repeats,imc,subgraph_attention,subgraph_attention_stochastic,"1,7",10,0.38333333333333336,0.22720116718531702,0.4328968253968254,0.2699632035105236,0.49583333333333335,-0.11249999999999999
+stochastic_on_weak_subgraph_attention_repeats,imc,dispersion_shrinkage,dispersion_shrinkage_stochastic,"1,7",10,0.5166666666666667,0.2208726380116429,0.4662301587301587,0.23553952406741352,0.65,-0.1333333333333333
+fixed_full_10x5,codex,uncertainty_heuristic,uncertainty_heuristic_final,0-9,50,0.7298611111111111,0.18777143995328874,0.7824682539682539,0.3020009467280312,,
+fixed_full_10x5,codex,subgraph_attention,subgraph_attention_final,0-9,50,0.7325,0.18857162063749505,0.8117460317460317,0.40026646312389136,,
+fixed_full_10x5,codex,dispersion_shrinkage,dispersion_shrinkage_final,0-9,50,0.7723611111111112,0.19081711388096567,0.7803928571428571,0.31319732389781985,,
+stochastic_on_weak_subgraph_attention_repeats,codex,uncertainty_heuristic,uncertainty_heuristic_stochastic,"5,7",10,0.6895833333333333,0.19334039516335028,0.7399603174603174,0.30154743029672476,0.7048611111111112,-0.015277777777777835
+stochastic_on_weak_subgraph_attention_repeats,codex,subgraph_attention,subgraph_attention_stochastic,"5,7",10,0.7347222222222223,0.1906822995692013,0.81875,0.40260161861686505,0.6069444444444445,0.12777777777777777
+stochastic_on_weak_subgraph_attention_repeats,codex,dispersion_shrinkage,dispersion_shrinkage_stochastic,"5,7",10,0.7819444444444444,0.19200966803790748,0.8341468253968254,0.3557988698308595,0.6763888888888889,0.10555555555555551

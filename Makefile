@@ -8,6 +8,7 @@ OTHER_DATASETS_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submis
 PROMOTED_OTHER_DATASETS_RESULT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_dataset_norm_full_001
 EXPLAINABILITY_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001
 EXPLAINABILITY_DATASETS ?= cosmx imc codex
+FIGURE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/paper_figures/promoted_uncertainty_heuristic_$(shell date -u +%Y%m%dT%H%M%SZ)
 BASELINE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/baseline_runs/submission_baselines_same_splits_20260429_001
 BASELINE_DATASETS ?= imc codex
 BASELINE_METHODS ?= citrus augur spacegm
@@ -17,14 +18,30 @@ BASELINE_AUGUR_N_SUBSAMPLES ?= 50
 BASELINE_AUGUR_N_TREES ?= 1000
 BASELINE_SPACEGM_NUM_ITERATIONS ?= 50
 BASELINE_SPACEGM_NUM_EVAL_ITERATIONS ?= 10
+BASELINE_CYTOCOMMUNITY_EPOCHS ?= 100
 BASELINE_SMOKE_AUGUR_SUBSAMPLE_SIZE ?= 5
 BASELINE_SMOKE_AUGUR_N_SUBSAMPLES ?= 2
 BASELINE_SMOKE_AUGUR_N_TREES ?= 25
 BASELINE_SMOKE_SPACEGM_NUM_ITERATIONS ?= 2
 BASELINE_SMOKE_SPACEGM_NUM_EVAL_ITERATIONS ?= 1
+BASELINE_SMOKE_CYTOCOMMUNITY_EPOCHS ?= 2
 BASELINE_SUMMARY_EXTRA ?=
 BASELINE_DOCKER_IMAGE ?=
 BASELINE_PYTHON := $(if $(BASELINE_DOCKER_IMAGE),docker run --rm --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 --workdir /workspace $(BASELINE_DOCKER_IMAGE) python,$(PYTHON))
+REGRESSION_DOCKER_IMAGE ?= sorbet:latest
+REGRESSION_ARTIFACT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/regression_audit/artifacts
+REGRESSION_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/regression_audit/runs/old_simple_$(shell date -u +%Y%m%dT%H%M%SZ)
+REGRESSION_EXISTING_OUTPUT_ROOT ?=
+REGRESSION_SPLITS ?=
+REGRESSION_REPEATS ?=
+REGRESSION_THREADS_PER_WORKER ?=
+REGRESSION_SPLIT_JOBS ?=
+SORBET_VARIANT_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submission_sorbet_variant_rescue_$(shell date -u +%Y%m%dT%H%M%SZ)
+SORBET_VARIANT_SPLIT_SOURCE_ROOT ?= $(PROMOTED_OTHER_DATASETS_RESULT_ROOT)
+SORBET_VARIANT_DATASETS ?= imc codex
+SORBET_VARIANT_VARIANTS ?= historical_simple_fixed_mask historical_simple_stochastic historical_simple_dynamic_resampling
+SORBET_VARIANT_REPEATS ?=
+SORBET_VARIANT_SPLITS ?=
 PROMOTED_FAMILY ?= uncertainty_heuristic
 GPUS ?= 0
 MAX_PARALLEL ?= 1
@@ -33,7 +50,7 @@ RESUME ?=
 EXECUTE_FLAG := $(if $(EXECUTE),--execute,)
 RESUME_FLAG := $(if $(RESUME),--resume,)
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -43,6 +60,33 @@ summarize-top-models:
 
 reproduce-top-models:
 	$(PYTHON) scripts/submission_command_surface.py reproduce-top-models --output-root $(REPRO_OUTPUT_ROOT)
+
+audit-cosmx-graph-source:
+	$(PYTHON) scripts/audit/verify_cosmx_graph_source.py
+
+audit-cosmx-graph-pipeline:
+	$(PYTHON) scripts/audit/cosmx_graph_generation_pipeline_audit.py
+
+audit-imc-codex-regression:
+	$(PYTHON) scripts/audit/imc_codex_regression_audit.py
+
+prepare-imc-codex-regression-artifacts:
+	docker run --rm --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp/matplotlib -e XDG_CACHE_HOME=/tmp/.cache -e NUMBA_CACHE_DIR=/tmp/numba-cache -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(REGRESSION_DOCKER_IMAGE) python scripts/prepare_imc_codex_regression_artifacts.py --regenerated-root $(REGENERATED_ARTIFACT_ROOT) --output-root $(REGRESSION_ARTIFACT_ROOT) --allow-existing
+
+run-imc-codex-regression-smoke:
+	$(PYTHON) scripts/run_imc_codex_regression_experiments.py --smoke --artifact-root $(REGRESSION_ARTIFACT_ROOT) --output-root $(REGRESSION_OUTPUT_ROOT)_smoke --docker-image $(REGRESSION_DOCKER_IMAGE) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(if $(REGRESSION_THREADS_PER_WORKER),--threads-per-worker $(REGRESSION_THREADS_PER_WORKER),) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+run-imc-codex-regression-full:
+	$(PYTHON) scripts/run_imc_codex_regression_experiments.py --artifact-root $(REGRESSION_ARTIFACT_ROOT) --output-root $(REGRESSION_OUTPUT_ROOT) --docker-image $(REGRESSION_DOCKER_IMAGE) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(if $(REGRESSION_REPEATS),--repeats $(REGRESSION_REPEATS),) $(if $(REGRESSION_SPLITS),--splits $(REGRESSION_SPLITS),) $(if $(REGRESSION_SPLIT_JOBS),--split-jobs,) $(if $(REGRESSION_THREADS_PER_WORKER),--threads-per-worker $(REGRESSION_THREADS_PER_WORKER),) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+summarize-imc-codex-regression:
+	$(PYTHON) scripts/summarize_imc_codex_regression_results.py --root $(if $(REGRESSION_EXISTING_OUTPUT_ROOT),$(REGRESSION_EXISTING_OUTPUT_ROOT),$(REGRESSION_OUTPUT_ROOT))
+
+run-imc-codex-sorbet-variants-smoke:
+	$(PYTHON) scripts/run_imc_codex_sorbet_variants.py --smoke --output-root $(SORBET_VARIANT_OUTPUT_ROOT)_smoke --artifact-root $(REGENERATED_ARTIFACT_ROOT) --split-source-root $(SORBET_VARIANT_SPLIT_SOURCE_ROOT) --datasets $(SORBET_VARIANT_DATASETS) --variants $(SORBET_VARIANT_VARIANTS) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+run-imc-codex-sorbet-variants-full:
+	$(PYTHON) scripts/run_imc_codex_sorbet_variants.py --output-root $(SORBET_VARIANT_OUTPUT_ROOT) --artifact-root $(REGENERATED_ARTIFACT_ROOT) --split-source-root $(SORBET_VARIANT_SPLIT_SOURCE_ROOT) --datasets $(SORBET_VARIANT_DATASETS) --variants $(SORBET_VARIANT_VARIANTS) $(if $(SORBET_VARIANT_REPEATS),--repeats $(SORBET_VARIANT_REPEATS),) $(if $(SORBET_VARIANT_SPLITS),--splits $(SORBET_VARIANT_SPLITS),) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(EXECUTE_FLAG) $(RESUME_FLAG)
 
 run-other-datasets:
 	$(PYTHON) scripts/run_promoted_other_datasets.py --output-root $(OTHER_DATASETS_OUTPUT_ROOT) --artifact-root $(REGENERATED_ARTIFACT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --family $(PROMOTED_FAMILY) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(EXECUTE_FLAG) $(RESUME_FLAG)
@@ -64,10 +108,10 @@ run-promoted-explainability:
 	$(PYTHON) scripts/run_promoted_explainability.py --output-root $(EXPLAINABILITY_OUTPUT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --datasets $(EXPLAINABILITY_DATASETS) $(EXECUTE_FLAG) $(RESUME_FLAG)
 
 run-submission-baselines-smoke:
-	$(BASELINE_PYTHON) scripts/run_submission_baselines_same_splits.py --smoke --output-root $(BASELINE_OUTPUT_ROOT)_smoke --datasets $(BASELINE_DATASETS) --methods $(BASELINE_METHODS) --augur-workers $(BASELINE_AUGUR_WORKERS) --augur-subsample-size $(BASELINE_SMOKE_AUGUR_SUBSAMPLE_SIZE) --augur-n-subsamples $(BASELINE_SMOKE_AUGUR_N_SUBSAMPLES) --augur-n-trees $(BASELINE_SMOKE_AUGUR_N_TREES) --spacegm-num-iterations $(BASELINE_SMOKE_SPACEGM_NUM_ITERATIONS) --spacegm-num-eval-iterations $(BASELINE_SMOKE_SPACEGM_NUM_EVAL_ITERATIONS) $(EXECUTE_FLAG) $(RESUME_FLAG)
+	$(BASELINE_PYTHON) scripts/run_submission_baselines_same_splits.py --smoke --output-root $(BASELINE_OUTPUT_ROOT)_smoke --datasets $(BASELINE_DATASETS) --methods $(BASELINE_METHODS) --augur-workers $(BASELINE_AUGUR_WORKERS) --augur-subsample-size $(BASELINE_SMOKE_AUGUR_SUBSAMPLE_SIZE) --augur-n-subsamples $(BASELINE_SMOKE_AUGUR_N_SUBSAMPLES) --augur-n-trees $(BASELINE_SMOKE_AUGUR_N_TREES) --spacegm-num-iterations $(BASELINE_SMOKE_SPACEGM_NUM_ITERATIONS) --spacegm-num-eval-iterations $(BASELINE_SMOKE_SPACEGM_NUM_EVAL_ITERATIONS) --cytocommunity-epochs $(BASELINE_SMOKE_CYTOCOMMUNITY_EPOCHS) $(EXECUTE_FLAG) $(RESUME_FLAG)
 
 run-submission-baselines-full:
-	$(BASELINE_PYTHON) scripts/run_submission_baselines_same_splits.py --output-root $(BASELINE_OUTPUT_ROOT) --datasets $(BASELINE_DATASETS) --methods $(BASELINE_METHODS) --augur-workers $(BASELINE_AUGUR_WORKERS) --augur-subsample-size $(BASELINE_AUGUR_SUBSAMPLE_SIZE) --augur-n-subsamples $(BASELINE_AUGUR_N_SUBSAMPLES) --augur-n-trees $(BASELINE_AUGUR_N_TREES) --spacegm-num-iterations $(BASELINE_SPACEGM_NUM_ITERATIONS) --spacegm-num-eval-iterations $(BASELINE_SPACEGM_NUM_EVAL_ITERATIONS) $(EXECUTE_FLAG) $(RESUME_FLAG)
+	$(BASELINE_PYTHON) scripts/run_submission_baselines_same_splits.py --output-root $(BASELINE_OUTPUT_ROOT) --datasets $(BASELINE_DATASETS) --methods $(BASELINE_METHODS) --augur-workers $(BASELINE_AUGUR_WORKERS) --augur-subsample-size $(BASELINE_AUGUR_SUBSAMPLE_SIZE) --augur-n-subsamples $(BASELINE_AUGUR_N_SUBSAMPLES) --augur-n-trees $(BASELINE_AUGUR_N_TREES) --spacegm-num-iterations $(BASELINE_SPACEGM_NUM_ITERATIONS) --spacegm-num-eval-iterations $(BASELINE_SPACEGM_NUM_EVAL_ITERATIONS) --cytocommunity-epochs $(BASELINE_CYTOCOMMUNITY_EPOCHS) $(EXECUTE_FLAG) $(RESUME_FLAG)
 
 summarize-submission-baselines:
 	$(PYTHON) scripts/summarize_submission_baselines.py --root $(BASELINE_OUTPUT_ROOT) $(BASELINE_SUMMARY_EXTRA)
@@ -90,12 +134,13 @@ reviewer-ablation-status:
 	@printf '%s\n' 'See docs/REVIEWER_ABLATION_STATUS.md'
 
 generate-paper-figures:
-	$(PYTHON) scripts/submission_command_surface.py generate-paper-figures
+	$(PYTHON) scripts/assemble_promoted_figure_packet.py --output-root $(FIGURE_OUTPUT_ROOT) --explainability-root $(EXPLAINABILITY_OUTPUT_ROOT)
 
 regenerate-figures: generate-paper-figures
 
 submission-audit:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
+	$(PYTHON) scripts/audit/verify_cosmx_graph_source.py
 	$(PYTHON) scripts/summarize_other_dataset_results.py --dataset-root imc=$(PROMOTED_OTHER_DATASETS_RESULT_ROOT)/imc --dataset-root codex=$(PROMOTED_OTHER_DATASETS_RESULT_ROOT)/codex
 	$(PYTHON) scripts/validate_other_dataset_inputs.py --scope raw --write-manifest docs/external_top_models_repro/manifests/raw_other_dataset_inputs.csv
 	$(PYTHON) scripts/validate_other_dataset_inputs.py --scope regenerated --artifact-root $(REGENERATED_ARTIFACT_ROOT) --write-manifest docs/external_top_models_repro/manifests/regenerated_other_dataset_artifacts.csv

@@ -1,0 +1,8 @@
+source,model,n_splits,mean_auroc,std_auroc,mean_pr_auc,mean_brier,fixed_reference_auroc,delta_vs_fixed,output_root
+fixed_top3,subgraph_attention_final,50,0.7325,0.18857162063749505,0.8117460317460317,0.40026646312389136,,,/banach1/shay/submission_ready_20260428/other_dataset_runs/top3_fixed_transfer_20260510_001/codex
+fixed_top3,dispersion_shrinkage_final,50,0.7723611111111112,0.19081711388096567,0.7803928571428571,0.31319732389781985,,,/banach1/shay/submission_ready_20260428/other_dataset_runs/top3_fixed_transfer_20260510_001/codex
+promoted_fixed,uncertainty_heuristic_final,50,0.7298611111111111,0.18777143995328874,0.7824682539682539,0.3020009467280312,,,/banach1/shay/submission_ready_20260428/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_dataset_norm_full_001/codex
+stochastic_top2,subgraph_attention_stochastic,50,0.7716666666666667,0.16283530826122478,0.8357142857142856,0.40469802168988445,0.7325,0.03916666666666668,/banach1/shay/submission_ready_20260428/other_dataset_runs/codex_full_stochastic_top2_20260511_001/codex
+stochastic_top2,dispersion_shrinkage_stochastic,50,0.8156944444444445,0.16775679249232106,0.8454880952380952,0.33310360011966383,0.7723611111111112,0.043333333333333335,/banach1/shay/submission_ready_20260428/other_dataset_runs/codex_full_stochastic_top2_20260511_001/codex
+same_split_baseline,Augur,50,0.8373611111,,0.8623769841,,,,/banach1/shay/submission_ready_20260428/baseline_runs/submission_baselines_same_splits_20260429_001/codex
+same_split_baseline,Space-GM,50,0.6781944444,,0.7389246032,,,,/banach1/shay/submission_ready_20260428/baseline_runs/submission_baselines_same_splits_20260429_001/codex
