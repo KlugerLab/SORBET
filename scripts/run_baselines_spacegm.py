@@ -244,6 +244,11 @@ def main():
         os.makedirs(output_dirpath, exist_ok=True)
 
         for idx, (train, val, test) in enumerate(data_split):
+            ofpath = os.path.join(output_dirpath, f"split_{idx}_results.p")
+            if os.path.exists(ofpath) and not opts.force_recompute:
+                print(f"Skipping split {idx} in {idir}; existing result found")
+                continue
+
             repeat_idx = int(idir.split("_")[-1])
             random_seed = opts.seed_base + repeat_idx * 100 + idx
             random.seed(random_seed)
@@ -306,7 +311,6 @@ def main():
             auroc = roc_auc_score(labels, preds)
             print(f"Split Idx {idx} in {idir} with AUROC: {auroc:.3f}")
 
-            ofpath = os.path.join(output_dirpath, f"split_{idx}_results.p")
             with open(ofpath, "wb+") as ofile:
                 pickle.dump([labels, preds, [test_ids]], ofile)
 

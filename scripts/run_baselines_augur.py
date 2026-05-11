@@ -132,6 +132,10 @@ def main():
         output_dirpath = os.path.join(opts.output_directory, idir, "augur")
         os.makedirs(output_dirpath, exist_ok=True)
         for idx, (train, val, test) in enumerate(data_split):
+            result_path = os.path.join(output_dirpath, f"split_{idx}_results.p")
+            if os.path.exists(result_path):
+                print(f"Skipping split {idx} in {idir}; existing result found")
+                continue
             train_c = [*train, *val]
             tasks.append(
                 (

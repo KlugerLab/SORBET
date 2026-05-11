@@ -46,7 +46,7 @@ DATASETS = {
     },
 }
 
-METHODS = ("citrus", "augur", "spacegm")
+METHODS = ("citrus", "augur", "spacegm", "cytocommunity")
 
 
 def sha256_file(path: Path) -> str:
@@ -260,6 +260,19 @@ def run_dataset(args: argparse.Namespace, dataset: str) -> dict[str, Any]:
             "--num-eval-iterations",
             str(args.spacegm_num_eval_iterations),
         ],
+        "cytocommunity": [
+            sys.executable,
+            str(ROOT / "scripts" / "run_baselines_cytocommunity.py"),
+            str(graphs_dir),
+            str(output_dir),
+            str(baselines_dir),
+            "--data_key",
+            cfg["data_key"],
+            "--seed-base",
+            str(args.seed_base),
+            "--epochs",
+            str(args.cytocommunity_epochs),
+        ],
     }
     method_counts: dict[str, int] = {}
     for method in args.methods:
@@ -300,6 +313,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--augur-n-trees", type=int, default=1000)
     parser.add_argument("--spacegm-num-iterations", type=int, default=50)
     parser.add_argument("--spacegm-num-eval-iterations", type=int, default=10)
+    parser.add_argument("--cytocommunity-epochs", type=int, default=100)
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--resume", action="store_true")

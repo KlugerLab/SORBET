@@ -1,23 +1,24 @@
 # Baseline Same-Splits Results
 
-Generated: 2026-05-04 UTC
+Generated: 2026-05-09 UTC
 
 ## Short Answer
 
-We do not yet have complete known-version fair baseline results for every dataset.
+We have current known-version fair same-split classical baseline results for Augur, CITRUS, and Space-GM where supported by the current runner.
 
 Submission-comparable baseline results currently available under the current policy:
 
-- IMC: CITRUS, 50/50 splits, freshly run against the promoted split packet.
+- CosMx: Augur, CITRUS, Space-GM on the official split packet.
+- IMC: Augur, CITRUS, Space-GM on the promoted other-dataset split packet.
+- CODEX: Augur and Space-GM on the promoted other-dataset split packet.
 
 Not yet complete:
 
-- CosMx Augur, CITRUS, CytoCommunity, and Space-GM reruns under the current known-version baseline command surface.
-- IMC Augur and Space-GM full 10 x 5 historical-default runs.
-- CODEX CITRUS, Augur, and Space-GM full 10 x 5 historical-default runs.
+- CODEX CITRUS if explicitly required; it is omitted from the current summary because the full-dataset Ward-linkage precompute is expensive and was not frozen as part of the completed runner.
 - IMC/CODEX CytoCommunity, because no same-split runner is currently implemented.
+- Baseline batch holdout, if the response claims baseline batch robustness.
 
-Correction: earlier language saying CosMx had complete fair baselines was too loose. Those outputs match the split files, but they were not generated in this current known-version baseline pass, so they are now excluded from the submission-facing baseline metric CSV and performance tables.
+Correction: historical baseline roots remain reference-only. The current submission-facing baseline rows are only the rows in `docs/external_top_models_repro/metrics/baseline_same_splits_summary.csv`.
 
 Obsolete output roots were archived out of active `outputs/` on 2026-05-04. See `docs/OBSOLETE_BASELINE_RESULTS_ARCHIVE_20260504.md`.
 
@@ -43,7 +44,14 @@ Per-split CSV:
 
 | Dataset | Method | Splits | Mean AUROC | Mean PR-AUC | Mean Brier | Mean ECE 10-bin | Status |
 |---|---|---:|---:|---:|---:|---:|---|
+| CosMx | Augur | 50/50 | 0.6910000000 | 0.6931626984 | 0.2799879403 | 0.2062187028 | current known-version same-split run |
+| CosMx | CITRUS | 50/50 | 0.7201666667 | 0.7551428571 | 0.2367015652 | 0.2676356372 | current known-version same-split run |
+| CosMx | Space-GM | 50/50 | 0.6353333333 | 0.6561349206 | 0.3120343619 | 0.3723995643 | current known-version same-split run |
+| IMC | Augur | 50/50 | 0.7616666667 | 0.7690555556 | 0.2582954729 | 0.1528401173 | current known-version same-split run |
 | IMC | CITRUS | 50/50 | 0.6466666667 | 0.6578333333 | 0.2684894549 | 0.3151692247 | current known-version same-split run |
+| IMC | Space-GM | 50/50 | 0.7947222222 | 0.7881111111 | 0.2410540629 | 0.3175905870 | current known-version same-split run |
+| CODEX | Augur | 50/50 | 0.8373611111 | 0.8623769841 | 0.2713687396 | 0.1591679305 | current known-version same-split run |
+| CODEX | Space-GM | 50/50 | 0.6781944444 | 0.7389246032 | 0.3427170947 | 0.3964684233 | current known-version same-split run |
 
 ## Obsolete / Reference-Only Outputs
 
@@ -92,8 +100,6 @@ make summarize-submission-baselines
 
 ## Blockers Before Baseline Claims Are Complete
 
-1. Rerun CosMx Augur, CITRUS, Space-GM, and any required CytoCommunity baseline under the current known-version command surface.
-2. Run full historical-default IMC Augur and Space-GM on the promoted split packet.
-3. Run full historical-default CODEX CITRUS, Augur, and Space-GM on the promoted split packet.
-4. Decide whether CytoCommunity is required for IMC/CODEX; if yes, implement a same-split runner.
-5. Add baseline batch holdout only if the manuscript/response claims batch robustness against baselines.
+1. Decide whether CODEX CITRUS is required; if yes, freeze the expensive full-dataset precompute and run it on the promoted split packet.
+2. Decide whether CytoCommunity is required for IMC/CODEX; if yes, implement a same-split runner.
+3. Add baseline batch holdout only if the manuscript/response claims batch robustness against baselines.
