@@ -49,7 +49,13 @@ if __name__=='__main__':
     parser.add_argument("reasoning_directory", type=str)
     parser.add_argument("graphs_directory", type=str)
     parser.add_argument("data_key", type=str)
-    parser.add_argument("-r", "--regularization_strengths", type=str, nargs='+', default=_default_regularization)
+    parser.add_argument("-r", "--regularization_strengths", type=float, nargs='+', default=_default_regularization)
+    parser.add_argument("--cv-folds", type=int, default=2)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--max-iters", type=int, default=250)
+    parser.add_argument("--batch-size", type=int, default=4096)
+    parser.add_argument("--learning-rate", type=float, default=1e-3)
+    parser.add_argument("--max-cells", type=int, default=0)
     opts = parser.parse_args()
 
     record = reasoning.create_data_split_record(opts.reasoning_directory)
@@ -62,9 +68,24 @@ if __name__=='__main__':
     subgraph_embedding = subgraph_embedding.astype(float)
 
     _raw_data, _cell_niche_embeddings  = _load_matched_raw_data(cell_embedding, cell_subgraph_keys, cell_indices, opts.graphs_directory, opts.data_key)
+    if opts.max_cells and _raw_data.shape[0] > opts.max_cells:
+        rng = np.random.default_rng(opts.seed)
+        selected = np.sort(rng.choice(_raw_data.shape[0], size=opts.max_cells, replace=False))
+        _raw_data = _raw_data[selected]
+        _cell_niche_embeddings = _cell_niche_embeddings[selected]
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    best_regularizer, correlations, norms = reasoning.sparse_cca_kfold_cv(_raw_data, _cell_niche_embeddings, 
-            lambdaxs = opts.regularization_strengths, lambdays=[0], dev=device)
+    best_regularizer, correlations, norms = reasoning.sparse_cca_kfold_cv(
+            _raw_data,
+            _cell_niche_embeddings,
+            lambdaxs=opts.regularization_strengths,
+            lambdays=[0.0],
+            K=opts.cv_folds,
+            max_iters=opts.max_iters,
+            batch_size=opts.batch_size,
+            learning_rate=opts.learning_rate,
+            seed=opts.seed,
+            dev=device,
+    )
 
     output_cv_filepath = os.path.join(record.plots_dir, "kfold_cv.csv")
     with open(output_cv_filepath, 'w+') as ofile:

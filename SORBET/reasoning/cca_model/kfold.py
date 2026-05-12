@@ -13,8 +13,10 @@ import torch
 
 from .model import L0SparseCCA
 
-def sparse_cca_kfold_cv(X1: np.ndarray, X2: np.ndarray, lambdaxs: List[float], lambdays: List[float], K: Optional[int] = 2, 
+def sparse_cca_kfold_cv(X1: np.ndarray, X2: np.ndarray, lambdaxs: List[float], lambdays: List[float], K: Optional[int] = 2,
         priors: Optional[Tuple[np.ndarray, np.ndarray]] = None, sigma: Optional[float] = 1e-1,
+        max_iters: int = 250, batch_size: int = 4096, learning_rate: float = 1e-3,
+        seed: Optional[int] = None,
         dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         ) -> Tuple[Tuple[float, float], Dict[Tuple[float,float],float], Dict[Tuple[float,float],float]]:
     """Evaluate multiple sparsity parameters to identify appropriate parameters.  
@@ -35,8 +37,9 @@ def sparse_cca_kfold_cv(X1: np.ndarray, X2: np.ndarray, lambdaxs: List[float], l
     """
     ds = [X1.shape[1], X2.shape[1]]
 
+    rng = np.random.default_rng(seed)
     N = X1.shape[0]
-    idxes = np.array_split(np.random.permutation(N), K)
+    idxes = np.array_split(rng.permutation(N), K)
     
     idx_groups = list()
     for Ki in range(K):
@@ -52,7 +55,16 @@ def sparse_cca_kfold_cv(X1: np.ndarray, X2: np.ndarray, lambdaxs: List[float], l
         _ls = [lambdax, lambday]
         _corrs, _norms = list(), list()
         for train, test in idx_groups:
-            model = L0SparseCCA(C=1, lambdas=_ls, ds=ds, display=False, dev=dev)
+            model = L0SparseCCA(
+                C=1,
+                lambdas=_ls,
+                ds=ds,
+                display=False,
+                dev=dev,
+                max_iters=max_iters,
+                batch_size=batch_size,
+                learning_rate=learning_rate,
+            )
             X1_train, X2_train = X1[train], X2[train]
             try:
                 model.fit(X1_train,X2_train)

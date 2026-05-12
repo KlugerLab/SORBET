@@ -127,7 +127,7 @@ This packet supplies figure inputs with explicit `.png` extensions and checksums
 | Cell/subgraph visualization | Partial | CNE/SE embedding plots and per-graph tissue plots regenerated; final manuscript panels absent |
 | Mislabeling/PCA analysis | Done for CosMx promoted packet | `scripts/3_3_sub_pca_mislabelling.py` repaired, run in Docker, and copied into the latest figure packet |
 | T-cell analysis | Blocked | script entry point exists, but cell typing input is not frozen and runtime defects remain |
-| Sparse CCA | Blocked | scripts compile and CLI help works, but final non-overwriting sCCA run wrapper, lambda decision, and combined outputs are absent |
+| Sparse CCA | Partial | full-data CV completed for CosMx, IMC, and CODEX; combined marker-program fits remain blocked by dense multi-hour runtime |
 | TCN figures | Blocked | CLI help works after argparse repair, but final TCN input packet is absent |
 | Final performance summaries | Done for CosMx, IMC, and CODEX | Fresh promoted IMC/CODEX AUROC/PR-AUC/Brier/ECE complete; operating-point metrics and final rendered figure still pending |
 | Robustness/sensitivity analyses | Partial | CosMx batch holdout done; whole-graph/permutation/marker/k/MS/aggregation sweeps not frozen |

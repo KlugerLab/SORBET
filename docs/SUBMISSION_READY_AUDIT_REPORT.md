@@ -279,6 +279,9 @@ Validated or documented:
 - promoted CosMx/IMC/CODEX explainability checksum manifest in `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`
 - promoted figure packet checksum manifest in `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`
 - downstream pre-text status and CosMx PCA/mislabeling checksums in `docs/DOWNSTREAM_ANALYSES_PRE_TEXT_STATUS.md`
+- sparse CCA CV summary in `docs/external_top_models_repro/metrics/sparse_cca_cv_summary_20260512.csv`
+- sparse CCA CV artifact manifest in `docs/external_top_models_repro/manifests/sparse_cca_cv_artifacts_20260512.csv`
+- blocked-analysis reference search in `docs/BLOCKED_ANALYSES_REFERENCE_SEARCH_20260512.md`
 
 ## Command Reproducibility
 
@@ -322,6 +325,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
 - IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; they should be reported as non-dominant same-split transfer results.
 - Promoted explainability outputs are regenerated and copied into an extensioned figure input packet, but final manuscript panel assembly/export remains outstanding.
+- Sparse CCA CV is complete for CosMx, IMC, and CODEX, but sparse CCA marker-program model fitting remains blocked because the current dense combined-fit implementation projects to multi-hour runtime and was interrupted before complete paper-safe outputs.
 - Classical same-split baseline comparisons are complete for Augur/CITRUS/Space-GM where supported; CytoCommunity and baseline batch holdout remain unresolved if needed by response claims.
 - `/banach1/joe/submission_ready_20260428/` is not writable by this session; active large staging is under `/banach1/shay/submission_ready_20260428/`.
 

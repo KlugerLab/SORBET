@@ -40,8 +40,8 @@ def fit_model(in_data: np.ndarray, out_data: np.ndarray, C: int = DEF_C_componen
 
     if model_fit_fpath:
         fig = model.plot_fit()
-        fig.savefig(f'{model_fit_fpath}', format='svg', bbox_inches='tight', transparent=True, dpi=720)
-        fig.savefig(f'{model_fit_fpath}', format='png', bbox_inches='tight', transparent=True)
+        fig.savefig(f'{model_fit_fpath}.svg', format='svg', bbox_inches='tight', transparent=True, dpi=720)
+        fig.savefig(f'{model_fit_fpath}.png', format='png', bbox_inches='tight', transparent=True)
 
 def _load_matched_raw_data(cell_embedding: np.ndarray, cell_subgraph_keys: np.ndarray, cell_indices: np.ndarray, 
         graph_data_dirpath: str, processing_key: str):
@@ -80,11 +80,12 @@ if __name__=='__main__':
     parser.add_argument("reasoning_directory", type=str)
     parser.add_argument("graphs_directory", type=str)
     parser.add_argument("data_key", type=str)
-    parser.add_argument("lambda", type=float)
+    parser.add_argument("chosen_lambda", type=float)
     
     parser.add_argument("-i", "--max_iters", type=int, default=100)
     parser.add_argument("--learning_rate", type=float, default=1e-2)
     parser.add_argument("--batch_size", type=int, default=4096)
+    parser.add_argument("--max_cells", type=int, default=0)
 
     parser.add_argument("--model_fpath", type=str, default="sparse_cca_model_hop_{0}.p")
     parser.add_argument("--model_fit_fpath", type=str, default="sparse_cca_model_fit_hop_{0}")
@@ -101,8 +102,17 @@ if __name__=='__main__':
     subgraph_embedding = subgraph_embedding.astype(float)
 
     _raw_data, _cell_niche_embeddings  = _load_matched_raw_data(cell_embedding, cell_subgraph_keys, cell_indices, opts.graphs_directory, opts.data_key)
+    if opts.max_cells and _raw_data.shape[0] > opts.max_cells:
+        rng = np.random.default_rng(0)
+        selected = np.sort(rng.choice(_raw_data.shape[0], size=opts.max_cells, replace=False))
+        _raw_data = _raw_data[selected]
+        _cell_niche_embeddings = _cell_niche_embeddings[selected]
     
-    fit_model(_raw_data[:100], _cell_niche_embeddings[:100], 
+    fit_model(_raw_data, _cell_niche_embeddings,
+            chosen_lambda = opts.chosen_lambda,
+            learning_rate = opts.learning_rate,
+            max_iters = opts.max_iters,
+            batch_size = opts.batch_size,
             model_fpath = os.path.join(record.model_dir, opts.model_fpath.format("0")), 
             model_fit_fpath = os.path.join(record.model_dir, opts.model_fit_fpath.format("0"))) 
 
@@ -110,7 +120,18 @@ if __name__=='__main__':
     for nhops in range(1,4):
         cca_data = reasoning.preprocess_graph_structured_data(opts.graphs_directory, opts.data_key,
                 cell_embedding, cell_subgraph_keys, cell_indices, nhops=nhops)
+        if opts.max_cells and cca_data.in_array.shape[0] > opts.max_cells:
+            rng = np.random.default_rng(nhops)
+            selected = np.sort(rng.choice(cca_data.in_array.shape[0], size=opts.max_cells, replace=False))
+            cca_data.in_array = cca_data.in_array[selected]
+            cca_data.out_array = cca_data.out_array[selected]
+            cca_data.indexing.row_indexing = cca_data.indexing.row_indexing[selected]
+            cca_data.indexing.subgraph_indexing = cca_data.indexing.subgraph_indexing[selected]
         fit_model(cca_data.in_array, cca_data.out_array,  
+                chosen_lambda = opts.chosen_lambda,
+                learning_rate = opts.learning_rate,
+                max_iters = opts.max_iters,
+                batch_size = opts.batch_size,
                 model_fpath = os.path.join(record.model_dir, opts.model_fpath.format(str(nhops))), 
                 model_fit_fpath = os.path.join(record.model_dir, opts.model_fit_fpath.format(str(nhops)))) 
     
