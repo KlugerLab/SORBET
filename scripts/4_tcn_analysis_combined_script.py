@@ -28,6 +28,7 @@ Typical use:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import pickle
 from collections import defaultdict
@@ -78,6 +79,42 @@ def save_pickle(path: Path, obj) -> None:
     _ensure_dir(path.parent)
     with path.open("wb") as f:
         pickle.dump(obj, f)
+
+
+def _idws_cache_metadata(
+    *,
+    cell_embedding_npz: Path,
+    subgraph_embedding_npz: Path,
+    chosen_p: float,
+    p_list: List[float],
+    n_pcs: int,
+    distance: str,
+    k: int,
+) -> dict:
+    return {
+        "cell_embedding_npz": str(cell_embedding_npz.resolve()),
+        "subgraph_embedding_npz": str(subgraph_embedding_npz.resolve()),
+        "chosen_p": float(chosen_p),
+        "p_list": [float(p) for p in p_list],
+        "n_pcs": int(n_pcs),
+        "distance": str(distance),
+        "k": int(k),
+    }
+
+
+def _same_idws_cache_metadata(a: dict, b: dict) -> bool:
+    if set(a) != set(b):
+        return False
+    for key in ("cell_embedding_npz", "subgraph_embedding_npz", "distance"):
+        if str(a.get(key)) != str(b.get(key)):
+            return False
+    for key in ("chosen_p",):
+        if not math.isclose(float(a.get(key)), float(b.get(key)), rel_tol=0, abs_tol=1e-12):
+            return False
+    for key in ("n_pcs", "k"):
+        if int(a.get(key)) != int(b.get(key)):
+            return False
+    return [float(p) for p in a.get("p_list", [])] == [float(p) for p in b.get("p_list", [])]
 
 
 def to_plain_nested_dict(d):
@@ -215,8 +252,31 @@ def compute_from_raw_inputs(
     # Stage 1: chosen_scores aligned with cell_embedding rows
     print("[from-raw] Stage 1/6: embeddings -> PCA -> IDW scores", flush=True)
     chosen_scores_path = cache("chosen_scores.npy")
+    chosen_scores_meta_path = cache("chosen_scores_metadata.json")
     cell_npz_path = cache("cell_npz_keys.pkl")
-    if chosen_scores_path is not None and chosen_scores_path.exists() and cell_npz_path is not None and cell_npz_path.exists():
+    expected_score_meta = _idws_cache_metadata(
+        cell_embedding_npz=cell_embedding_npz,
+        subgraph_embedding_npz=subgraph_embedding_npz,
+        chosen_p=chosen_p,
+        p_list=p_list,
+        n_pcs=n_pcs,
+        distance=distance,
+        k=k,
+    )
+    can_reuse_scores = False
+    if (
+        chosen_scores_path is not None
+        and chosen_scores_path.exists()
+        and chosen_scores_meta_path is not None
+        and chosen_scores_meta_path.exists()
+        and cell_npz_path is not None
+        and cell_npz_path.exists()
+    ):
+        with chosen_scores_meta_path.open(encoding="utf-8") as fh:
+            cached_score_meta = json.load(fh)
+        can_reuse_scores = _same_idws_cache_metadata(cached_score_meta, expected_score_meta)
+
+    if can_reuse_scores:
         chosen_scores = np.load(chosen_scores_path)
         cell_npz = load_pickle(cell_npz_path)
     else:
@@ -252,6 +312,11 @@ def compute_from_raw_inputs(
         chosen_scores = np.array(idw_scores[chosen_p], dtype=float)
         if chosen_scores_path is not None:
             np.save(chosen_scores_path, chosen_scores)
+        if chosen_scores_meta_path is not None:
+            _ensure_dir(chosen_scores_meta_path.parent)
+            with chosen_scores_meta_path.open("w", encoding="utf-8") as fh:
+                json.dump(expected_score_meta, fh, indent=2, sort_keys=True)
+                fh.write("\n")
         if cell_npz_path is not None:
             # store only arrays needed downstream (avoid re-reading npz each run)
             save_pickle(

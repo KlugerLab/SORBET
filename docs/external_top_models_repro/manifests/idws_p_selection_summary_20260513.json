@@ -1,0 +1,29 @@
+{
+  "cell_embedding_npz": "/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/cell_embeddings.npz",
+  "default_p": 2.0,
+  "distance": "euclidean",
+  "distribution_csv": "/home/shay/SORBET/docs/external_top_models_repro/metrics/idws_p_cell_distribution_20260513.csv",
+  "generated_at_utc": "2026-05-13T10:57:19.196395+00:00",
+  "idws_threshold_for_distribution_counts": 0.0,
+  "metrics_csv": "/home/shay/SORBET/docs/external_top_models_repro/metrics/idws_p_selection_metrics_20260513.csv",
+  "n_cells": 158777,
+  "n_negative_anchors": 244,
+  "n_pcs": 10,
+  "n_positive_anchors": 186,
+  "n_subgraph_anchors": 430,
+  "p_values": [
+    "0.5",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "10"
+  ],
+  "same_graph_anchors_excluded": true,
+  "selected_p": "2",
+  "selection_reason": "max anchor AUROC=1.0000000000; selected p=2 from 7 candidate(s) within tolerance 0.005, preferring closest to default p=2",
+  "selection_rule": "maximize leave-one-anchor-out AUROC; if tied within tolerance, prefer closest to default p",
+  "subgraph_embedding_npz": "/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/sg_embeddings.npz",
+  "tie_tolerance": 0.005
+}

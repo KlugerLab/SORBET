@@ -50,14 +50,15 @@ docker run --rm --gpus all --user 6063:6063 \
   python scripts/4_tcn_analysis_combined_script.py \
     --from-raw \
     --mode all \
-    --outdir /banach1/shay/submission_ready_20260428/downstream_runs/tcn_promoted_20260513_idws0_001/figures \
-    --cache-dir /banach1/shay/submission_ready_20260428/downstream_runs/tcn_promoted_20260513_idws0_001/cache \
+    --outdir /banach1/shay/submission_ready_20260428/downstream_runs/tcn_promoted_p2_selected_20260513_001/figures \
+    --cache-dir /banach1/shay/submission_ready_20260428/downstream_runs/tcn_promoted_p2_selected_20260513_001/cache \
     --h5ad-5612 /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_1.h5ad \
     --h5ad-5619 /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_2.h5ad \
     --cell-embedding-npz /banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/cell_embeddings.npz \
     --subgraph-embedding-npz /banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/sg_embeddings.npz \
     --graphs-dir /banach1/shay/CosMx_graphs \
     --marker-data-key non_normalized \
+    --chosen-p 2 \
     --cell-types Mal,T.CD8,T.CD4,T.cell,B.cell,Macrophage,CAF \
     --q-threshold 0.05 \
     --idws-thresh 0.0 \
@@ -90,7 +91,15 @@ Artifact manifest:
 
 Run root:
 
-- `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_promoted_20260513_idws0_001`
+- `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_promoted_p2_selected_20260513_001`
+
+IDWS p-selection audit:
+
+- `docs/IDWS_P_SELECTION_AND_TCN_SENSITIVITY_20260513.md`
+- selected p: `2`
+- selection rule: leave-one-anchor-out subgraph-label AUROC, with ties resolved
+  toward the historical/default `p=2`; same-graph/FOV anchors are excluded from
+  each held-out anchor prediction
 
 Key result:
 

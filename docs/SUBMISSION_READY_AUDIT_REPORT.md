@@ -284,6 +284,10 @@ Validated or documented:
 - sparse CCA CV artifact manifest in `docs/external_top_models_repro/manifests/sparse_cca_cv_artifacts_20260512.csv`
 - blocked-analysis reference search in `docs/BLOCKED_ANALYSES_REFERENCE_SEARCH_20260512.md`
 - CosMx cell-typing input manifest in `docs/external_top_models_repro/manifests/cosmx_cell_typing_inputs_20260513.csv`
+- IDWS p-selection policy and sensitivity summary in `docs/IDWS_P_SELECTION_AND_TCN_SENSITIVITY_20260513.md`
+- IDWS p-selection metrics in `docs/external_top_models_repro/metrics/idws_p_selection_metrics_20260513.csv`
+- IDWS p cell-score distribution in `docs/external_top_models_repro/metrics/idws_p_cell_distribution_20260513.csv`
+- IDWS p-selection summary in `docs/external_top_models_repro/manifests/idws_p_selection_summary_20260513.json`
 - promoted TCN summary in `docs/external_top_models_repro/metrics/tcn_promoted_summary_20260513.csv`
 - promoted TCN artifact manifest in `docs/external_top_models_repro/manifests/tcn_promoted_artifacts_20260513.csv`
 
@@ -306,7 +310,9 @@ Available targets:
 - `make summarize-promoted-other-datasets`
 - `make run-promoted-explainability`
 - `make validate-cell-typing-inputs`
+- `make select-idws-p`
 - `make run-tcn-analysis`
+- `make summarize-tcn-analysis`
 - `make run-submission-baselines-smoke`
 - `make run-submission-baselines-full`
 - `make summarize-submission-baselines`
@@ -332,7 +338,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; they should be reported as non-dominant same-split transfer results.
 - Promoted explainability outputs are regenerated and copied into an extensioned figure input packet, but final manuscript panel assembly/export remains outstanding.
 - Sparse CCA CV is complete for CosMx, IMC, and CODEX, but sparse CCA marker-program model fitting remains blocked because the current dense combined-fit implementation projects to multi-hour runtime and was interrupted before complete paper-safe outputs.
-- TCN now runs from the supplied h5ad cell-typing files, but the h5ad packet covers only 64,405 of 88,660 unique promoted CosMx embedding centers with non-unknown cell types. The completed promoted run produced zero BY-significant IDWS TCN combinations at `q<0.05`, so original-label TCN diagnostics must not be presented as promoted-IDWS discoveries.
+- TCN now runs from the supplied h5ad cell-typing files, but the h5ad packet covers only 64,405 of 88,660 unique promoted CosMx embedding centers with non-unknown cell types. IDWS p-selection selected `p=2` by upstream anchor-label AUROC/tie-to-default policy, excluding same-graph/FOV anchors from each held-out anchor prediction. The completed selected-p promoted run produced zero BY-significant IDWS TCN combinations at `q<0.05`, so original-label TCN diagnostics must not be presented as promoted-IDWS discoveries.
 - Classical same-split baseline comparisons are complete for Augur/CITRUS/Space-GM where supported; CytoCommunity and baseline batch holdout remain unresolved if needed by response claims.
 - `/banach1/joe/submission_ready_20260428/` is not writable by this session; active large staging is under `/banach1/shay/submission_ready_20260428/`.
 

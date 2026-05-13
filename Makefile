@@ -16,6 +16,15 @@ TCN_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/tcn_promoted_$(shell
 TCN_IDWS_THRESH ?= 0.0
 TCN_Q_THRESHOLD ?= 0.05
 TCN_DOCKER_IMAGE ?= sorbet:latest
+TCN_CHOSEN_P ?= 2.0
+TCN_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/tcn_promoted_summary_20260513.csv
+TCN_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/tcn_promoted_artifacts_20260513.csv
+IDWS_P_SELECTION_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/idws_p_selection_$(shell date -u +%Y%m%dT%H%M%SZ)
+IDWS_P_VALUES ?= 0.5 1 2 3 4 5 10
+IDWS_P_TIE_TOLERANCE ?= 0.005
+IDWS_P_SELECTION_METRICS ?= docs/external_top_models_repro/metrics/idws_p_selection_metrics_20260513.csv
+IDWS_P_SELECTION_DISTRIBUTION ?= docs/external_top_models_repro/metrics/idws_p_cell_distribution_20260513.csv
+IDWS_P_SELECTION_SUMMARY ?= docs/external_top_models_repro/manifests/idws_p_selection_summary_20260513.json
 BASELINE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/baseline_runs/submission_baselines_same_splits_20260429_001
 BASELINE_DATASETS ?= imc codex
 BASELINE_METHODS ?= citrus augur spacegm
@@ -57,7 +66,7 @@ RESUME ?=
 EXECUTE_FLAG := $(if $(EXECUTE),--execute,)
 RESUME_FLAG := $(if $(RESUME),--resume,)
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability validate-cell-typing-inputs run-tcn-analysis run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -117,8 +126,14 @@ run-promoted-explainability:
 validate-cell-typing-inputs:
 	$(PYTHON) scripts/validate_cell_typing_inputs.py --dataset cosmx --h5ad 5612=$(CELL_TYPING_H5AD_5612) --h5ad 5619=$(CELL_TYPING_H5AD_5619) --graphs-dir $(COSMX_GRAPH_ROOT) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --allow-extra-h5ad-fovs --allow-missing-embedding-cell-types --write-manifest docs/external_top_models_repro/manifests/cosmx_cell_typing_inputs_20260513.csv
 
+select-idws-p:
+	$(PYTHON) scripts/select_idws_p.py --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --output-dir $(IDWS_P_SELECTION_ROOT) --p-values $(IDWS_P_VALUES) --default-p 2.0 --tie-tolerance $(IDWS_P_TIE_TOLERANCE) --n-pcs 10 --distance euclidean --idws-threshold $(TCN_IDWS_THRESH) --write-metrics $(IDWS_P_SELECTION_METRICS) --write-distribution $(IDWS_P_SELECTION_DISTRIBUTION) --write-summary $(IDWS_P_SELECTION_SUMMARY)
+
 run-tcn-analysis:
-	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(TCN_DOCKER_IMAGE) python scripts/4_tcn_analysis_combined_script.py --from-raw --mode all --outdir $(TCN_OUTPUT_ROOT)/figures --cache-dir $(TCN_OUTPUT_ROOT)/cache --h5ad-5612 $(CELL_TYPING_H5AD_5612) --h5ad-5619 $(CELL_TYPING_H5AD_5619) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --graphs-dir $(COSMX_GRAPH_ROOT) --marker-data-key non_normalized --cell-types Mal,T.CD8,T.CD4,T.cell,B.cell,Macrophage,CAF --q-threshold $(TCN_Q_THRESHOLD) --idws-thresh $(TCN_IDWS_THRESH) --min-cells 100 --min-patients 10
+	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(TCN_DOCKER_IMAGE) python scripts/4_tcn_analysis_combined_script.py --from-raw --mode all --outdir $(TCN_OUTPUT_ROOT)/figures --cache-dir $(TCN_OUTPUT_ROOT)/cache --h5ad-5612 $(CELL_TYPING_H5AD_5612) --h5ad-5619 $(CELL_TYPING_H5AD_5619) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --graphs-dir $(COSMX_GRAPH_ROOT) --marker-data-key non_normalized --chosen-p $(TCN_CHOSEN_P) --cell-types Mal,T.CD8,T.CD4,T.cell,B.cell,Macrophage,CAF --q-threshold $(TCN_Q_THRESHOLD) --idws-thresh $(TCN_IDWS_THRESH) --min-cells 100 --min-patients 10
+
+summarize-tcn-analysis:
+	$(PYTHON) scripts/summarize_tcn_run.py --run-root $(TCN_OUTPUT_ROOT) --chosen-p $(TCN_CHOSEN_P) --idws-threshold $(TCN_IDWS_THRESH) --write-summary $(TCN_SUMMARY_CSV) --write-manifest $(TCN_ARTIFACT_MANIFEST)
 
 run-submission-baselines-smoke:
 	$(BASELINE_PYTHON) scripts/run_submission_baselines_same_splits.py --smoke --output-root $(BASELINE_OUTPUT_ROOT)_smoke --datasets $(BASELINE_DATASETS) --methods $(BASELINE_METHODS) --augur-workers $(BASELINE_AUGUR_WORKERS) --augur-subsample-size $(BASELINE_SMOKE_AUGUR_SUBSAMPLE_SIZE) --augur-n-subsamples $(BASELINE_SMOKE_AUGUR_N_SUBSAMPLES) --augur-n-trees $(BASELINE_SMOKE_AUGUR_N_TREES) --spacegm-num-iterations $(BASELINE_SMOKE_SPACEGM_NUM_ITERATIONS) --spacegm-num-eval-iterations $(BASELINE_SMOKE_SPACEGM_NUM_EVAL_ITERATIONS) --cytocommunity-epochs $(BASELINE_SMOKE_CYTOCOMMUNITY_EPOCHS) $(EXECUTE_FLAG) $(RESUME_FLAG)
