@@ -1,0 +1,3 @@
+dataset,input_label,path,sha256,size_bytes,n_obs,n_cell_types,cell_types,n_unknown,n_run_fov,missing_graphs,embedding_cells,missing_embedding_cell_types,status
+cosmx,5612,/banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_1.h5ad,dd69279708af466bc01cc5c263a4fa0839991b46fe2f8a73ebd4ed9d673d35e5,185534292,53078,9,B.cell|CAF|Endo.|Macrophage|Mal|NK|T.CD4|T.CD8|T.cell,4808,26,run_5612_fov_10,88660,24255,missing_embedding_cell_types
+cosmx,5619,/banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_2.h5ad,ae769a3cf92cb0cb5fc13df18b249d51ea79efe7245bb8fbd26f20398c659e1b,73738384,29696,9,B.cell|CAF|Endo.|Macrophage|Mal|NK|T.CD4|T.CD8|T.cell,3031,24,run_5619_fov_18|run_5619_fov_23,88660,24255,missing_embedding_cell_types

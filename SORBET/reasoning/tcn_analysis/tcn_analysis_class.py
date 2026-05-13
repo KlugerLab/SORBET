@@ -26,6 +26,7 @@ from statsmodels.stats.contingency_tables import Table2x2
 from multiprocessing import Pool, cpu_count
 import statsmodels.api as sm
 import os
+from pathlib import Path
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch
 
@@ -46,6 +47,61 @@ class TCNAnalysis:
     MULTIPLE_TESTING_METHOD: str = "fdr_by"  # Benjamini–Yekutieli (BY) FDR control
     MULTIPLE_TESTING_METHOD_LABEL: str = "Benjamini–Yekutieli (BY) FDR"
     DEFAULT_CI_ALPHA: float = 0.05  # 95% CI
+
+    @staticmethod
+    def _load_cosmx_graph(run_id: int, fov_id: int, graphs_dir: str | os.PathLike[str] = "data/CosMx/graphs"):
+        """
+        Load a CosMx graph by run/FOV from the current `.h5py` graph layout.
+
+        Older notebooks used `data/CosMx/graphs_py/complete/*.p`; the submission
+        pipeline uses `.h5py` OmicsGraph files.  Keep the legacy candidates as a
+        fallback so old cached analyses can still be inspected, but make the graph
+        root explicit for reproducible runs.
+        """
+        global data_handling
+        if data_handling is None:
+            try:
+                import SORBET.data_handling as data_handling  # type: ignore
+            except Exception as e:
+                raise ImportError(
+                    "SORBET.data_handling could not be imported (likely due to missing/ABI-incompatible "
+                    "torch_geometric / compiled deps). TCN construction requires graph loading."
+                ) from e
+
+        graph_id = f"run_{int(run_id)}_fov_{int(fov_id)}"
+        root = Path(graphs_dir)
+        candidates = [
+            root / f"{graph_id}.h5py",
+            root / f"{graph_id}.p",
+            root / "complete" / f"{graph_id}.p",
+            Path("data") / "CosMx" / "graphs" / f"{graph_id}.h5py",
+            Path("data") / "CosMx" / "graphs_py" / "complete" / f"{graph_id}.p",
+        ]
+        for path in candidates:
+            if path.exists():
+                return data_handling.load_omicsgraph(str(path))
+        raise FileNotFoundError(
+            f"No modeled graph found for run {run_id} and fov {fov_id}. "
+            f"Tried: {', '.join(str(p) for p in candidates)}"
+        )
+
+    @staticmethod
+    def _get_marker_vector(graph, vertex: int, node_data_key: str | None = None) -> np.ndarray:
+        """
+        Return a marker vector for one graph vertex.
+
+        Legacy pickle graphs exposed `graph.node_attributes[vertex]`; submission
+        `.h5py` graphs expose matrix-valued node data keyed by normalization name.
+        Support both layouts, preferring the explicit matrix API.
+        """
+        if hasattr(graph, "get_node_data"):
+            _markers, data = graph.get_node_data(node_data_key)
+            idx = graph._vertex_indexing[int(vertex)]
+            return np.asarray(data[idx], dtype=float)
+        node_attr = graph.node_attributes[int(vertex)]
+        if isinstance(node_attr, dict):
+            return np.asarray(list(node_attr.values()), dtype=float)
+        return np.asarray(node_attr, dtype=float)
 
     @staticmethod
     def adjust_pvalues(p_values: List[float], method: str | None = None) -> np.ndarray:
@@ -154,7 +210,11 @@ class TCNAnalysis:
         }
 
     @staticmethod
-    def calculate_TCNs(cell_type_mapping: Dict[Tuple[int, int], Dict[int, str]], cell_type_indexing: Dict[str, int]) -> List[TCN]:
+    def calculate_TCNs(
+        cell_type_mapping: Dict[Tuple[int, int], Dict[int, str]],
+        cell_type_indexing: Dict[str, int],
+        graphs_dir: str | os.PathLike[str] = "data/CosMx/graphs",
+    ) -> List[TCN]:
         """
         Calculates and returns a list of TCN objects.
 
@@ -172,22 +232,10 @@ class TCNAnalysis:
 
         Note: The TCN here is calculated for each vertex in the whole graph and not only for vertices in subgraphs.
         """
-        global data_handling
-        if data_handling is None:
-            try:
-                import SORBET.data_handling as data_handling  # type: ignore
-            except Exception as e:
-                raise ImportError(
-                    "SORBET.data_handling could not be imported (likely due to missing/ABI-incompatible "
-                    "torch_geometric / compiled deps). Functions that build TCNs from raw graphs are unavailable. "
-                    "If you only need plotting from precomputed `results.pkl`, you can ignore this by not calling "
-                    "`calculate_TCNs*`."
-                ) from e
         tcns = []
         for (run_id, fov_id), _ in cell_type_mapping.items():
-            graph_fpath = f'data/CosMx/graphs_py/complete/run_{run_id}_fov_{fov_id}.p'
             try:
-                graph = data_handling.load_omicsgraph(graph_fpath)
+                graph = TCNAnalysis._load_cosmx_graph(run_id, fov_id, graphs_dir)
             except FileNotFoundError:
                 print(f'No modeled graph found for run {run_id} and fov {fov_id}')
                 continue
@@ -224,17 +272,9 @@ class TCNAnalysis:
                                  scores: np.ndarray,
                                  vertices: np.ndarray,
                                  neighberhood_size: int = 3,
-                                 add_markers: bool = False) -> Tuple[List['TCN'], Dict[Tuple[int, int], Dict[int, float]], Dict[Tuple[int, int], Dict[int, np.ndarray]]]:
-        global data_handling
-        if data_handling is None:
-            try:
-                import SORBET.data_handling as data_handling  # type: ignore
-            except Exception as e:
-                raise ImportError(
-                    "SORBET.data_handling could not be imported (likely due to missing/ABI-incompatible "
-                    "torch_geometric / compiled deps). This function requires raw graph loading. "
-                    "If you have precomputed `results.pkl` and `significance_scores.npz`, use those instead."
-                ) from e
+                                 add_markers: bool = False,
+                                 graphs_dir: str | os.PathLike[str] = "data/CosMx/graphs",
+                                 marker_data_key: str | None = None) -> Tuple[List['TCN'], Dict[Tuple[int, int], Dict[int, float]], Dict[Tuple[int, int], Dict[int, np.ndarray]]]:
         tcns = []
         scores_per_fov = defaultdict(dict)
         cell_profiles = defaultdict(lambda: defaultdict(lambda: None))
@@ -251,14 +291,14 @@ class TCNAnalysis:
         # Process each FOV
         for (run_id, fov_id), subgraph_keys in per_fov.items():
             print(f"[TCN] Processing run {run_id} fov {fov_id} ({len(subgraph_keys)} subgraphs)", flush=True)
-            graph_fpath = f'data/CosMx/graphs_py/complete/run_{run_id}_fov_{fov_id}.p'
             try:
-                graph = data_handling.load_omicsgraph(graph_fpath)
+                graph = TCNAnalysis._load_cosmx_graph(run_id, fov_id, graphs_dir)
             except FileNotFoundError:
                 print(f'No modeled graph found for run {run_id} and fov {fov_id}')
                 continue
 
             n_cts = len(cell_type_indexing)
+            n_markers = len(TCNAnalysis._get_marker_vector(graph, graph.vertices[0], marker_data_key)) if add_markers else 0
             processed_vertices = set()
             # Calculate TCN and IDWS for each modeled vertex
             for sgi in subgraph_keys:
@@ -270,7 +310,7 @@ class TCNAnalysis:
                     if vi not in processed_vertices:
                         processed_vertices.add(vi)
                         tcn_arr = np.zeros((1 + neighberhood_size, n_cts))
-                        marker_tcn_arr = np.zeros((4, len(graph.markers))) if add_markers else None
+                        marker_tcn_arr = np.zeros((1 + neighberhood_size, n_markers)) if add_markers else None
 
                         vi_ct_index = cell_type_mapping[(run_id, fov_id)].get(vi, None)
                         if vi_ct_index is None:
@@ -281,7 +321,7 @@ class TCNAnalysis:
                             cell_type_indices[vi_ct_index][0].append(vi)
                         
                         if add_markers:
-                            node_attr = list(graph.node_attributes[vi].values())
+                            node_attr = TCNAnalysis._get_marker_vector(graph, vi, marker_data_key)
                             marker_tcn_arr[0, :] = np.array(node_attr)
                             cell_profiles[(run_id, fov_id)][vi] = np.array(node_attr)
 
@@ -293,8 +333,11 @@ class TCNAnalysis:
                                 if ctj_idx is not None:
                                     tcn_arr[k, cell_type_indexing[ctj_idx]] += 1
                                     cell_type_indices[ctj_idx][k].append(vj) 
-                                    if add_markers and vj in graph.node_attributes:
-                                        node_attr = list(graph.node_attributes[vj].values())
+                                    if add_markers and (
+                                        (hasattr(graph, "_vertex_indexing") and vj in graph._vertex_indexing)
+                                        or vj in getattr(graph, "node_attributes", {})
+                                    ):
+                                        node_attr = TCNAnalysis._get_marker_vector(graph, vj, marker_data_key)
                                         marker_tcn_arr[k, :] += np.array(node_attr)
                                         # Ensure downstream marker analysis can access profiles for ALL cells (not only centers)
                                         if cell_profiles[(run_id, fov_id)].get(vj) is None:
@@ -629,7 +672,12 @@ class TCNAnalysis:
         return pca_result
     
     @staticmethod
-    def calculate_original_marker_rep_TCN_with_IDWS(subgraphs: np.ndarray, scores: np.ndarray, vertices: np.ndarray) -> Tuple[List[TCN], Dict[Tuple[int, int], Dict[int, float]], List[int]]:
+    def calculate_original_marker_rep_TCN_with_IDWS(
+        subgraphs: np.ndarray,
+        scores: np.ndarray,
+        vertices: np.ndarray,
+        graphs_dir: str | os.PathLike[str] = "data/CosMx/graphs",
+    ) -> Tuple[List[TCN], Dict[Tuple[int, int], Dict[int, float]], List[int]]:
         """
         Calculates and returns a list of TCN objects with associated IDWS scores. The TCN in this case is represented by the original marker distribution.
         
@@ -665,9 +713,8 @@ class TCNAnalysis:
         
         # Process each FOV
         for (run_id, fov_id), subgraph_keys in per_fov.items():
-            graph_fpath = f'data/CosMx/graphs_py/complete/run_{run_id}_fov_{fov_id}.p'
             try:
-                graph = data_handling.load_omicsgraph(graph_fpath)
+                graph = TCNAnalysis._load_cosmx_graph(run_id, fov_id, graphs_dir)
             except FileNotFoundError:
                 print(f'No modeled graph found for run {run_id} and fov {fov_id}')
                 continue
@@ -684,16 +731,16 @@ class TCNAnalysis:
                     if vi not in processed_vertices:
                         processed_vertices.add(vi)
                         # tcn in this case is of size 4 x N where N is the number of original markers
-                        tcn_arr = np.zeros((4, len(graph.markers)))
+                        tcn_arr = np.zeros((4, len(TCNAnalysis._get_marker_vector(graph, vi))))
                         # the first row is the center cell marker distribution
-                        node_attr = list(graph.node_attributes[vi].values())
+                        node_attr = TCNAnalysis._get_marker_vector(graph, vi)
                         tcn_arr[0, :] = np.array(node_attr)
                         # the rest are the sum of the marker distribution of the neighborhood
                         seen = set([vi])
                         for k in range(1, 4):
                             neighborhood_k = set(graph.get_khop_neighborhood(vi, k)).difference(seen)
                             for vj in neighborhood_k:
-                                node_attr = list(graph.node_attributes[vj].values())
+                                node_attr = TCNAnalysis._get_marker_vector(graph, vj)
                                 tcn_arr[k, :] += np.array(node_attr)
                             seen.update(neighborhood_k)
                             
@@ -859,7 +906,8 @@ class TCNAnalysis:
                                         min_cells: int = 500, 
                                         min_patients: int = 2, 
                                         significance_level: float = 0.05, 
-                                        use_original_labels: bool = False) -> Tuple[Dict[Tuple[int, ...], List['TCN']], Dict[Tuple[int, ...], float], Dict[Tuple[int, ...], int]]:
+                                        use_original_labels: bool = False,
+                                        idws_threshold: float = 0.5) -> Tuple[Dict[Tuple[int, ...], List['TCN']], Dict[Tuple[int, ...], float], Dict[Tuple[int, ...], int]]:
         def _unique_patients(cluster_tcns: List['TCN']) -> int:
             pts: set[Tuple[int, int]] = set()
             for tcn in cluster_tcns:
@@ -880,7 +928,7 @@ class TCNAnalysis:
         count = 0  # Initialize count for tracking significant combinations
 
         # Precompute global counts for all TCNs for "outside" distribution
-        global_positive_count, global_negative_count = TCNAnalysis.get_global_center_cell_dist(tcns_dict, idws_scores, use_original_labels)
+        global_positive_count, global_negative_count = TCNAnalysis.get_global_center_cell_dist(tcns_dict, idws_scores, use_original_labels, idws_threshold)
         print(f"Global counts for positive {global_positive_count}, Global counts for negative {global_negative_count}")
 
         all_combinations: List[Tuple[int, ...]] = []
@@ -890,7 +938,7 @@ class TCNAnalysis:
             # Initialize counts for the "inside" distribution of the current TCN cluster
             inside_positive_count, inside_negative_count = 0, 0
 
-            inside_positive_count, inside_negative_count = TCNAnalysis.get_inside_center_cell_dist(idws_scores, use_original_labels, inside_positive_count, inside_negative_count, cluster_tcns)
+            inside_positive_count, inside_negative_count = TCNAnalysis.get_inside_center_cell_dist(idws_scores, use_original_labels, inside_positive_count, inside_negative_count, cluster_tcns, idws_threshold)
             # print(f"local counts for positive {inside_positive_count}, local counts for negative {inside_negative_count}")
 
             # Compute the "outside" distribution by subtracting "inside" counts from global counts
@@ -928,14 +976,14 @@ class TCNAnalysis:
         return significant_combinations, significant_p_values, significant_indices
 
     @staticmethod
-    def get_global_center_cell_dist(tcns_dict, idws_scores, use_original_labels):
+    def get_global_center_cell_dist(tcns_dict, idws_scores, use_original_labels, idws_threshold: float = 0.5):
         global_positive_count, global_negative_count = 0, 0
         for _, cluster_tcns in tcns_dict.items():
-            global_positive_count, global_negative_count = TCNAnalysis.get_inside_center_cell_dist(idws_scores, use_original_labels, global_positive_count, global_negative_count, cluster_tcns)
+            global_positive_count, global_negative_count = TCNAnalysis.get_inside_center_cell_dist(idws_scores, use_original_labels, global_positive_count, global_negative_count, cluster_tcns, idws_threshold)
         return global_positive_count,global_negative_count
 
     @staticmethod
-    def get_inside_center_cell_dist(idws_scores, use_original_labels, global_positive_count, global_negative_count, cluster_tcns):
+    def get_inside_center_cell_dist(idws_scores, use_original_labels, global_positive_count, global_negative_count, cluster_tcns, idws_threshold: float = 0.5):
         for tcn in cluster_tcns:
             if use_original_labels:
                 if tcn.label[0] == 1:
@@ -946,9 +994,9 @@ class TCNAnalysis:
                 for run_id, fov_id, cell_id in zip(tcn.run_id, tcn.fov_id, tcn.center_cell_index):
                     if (run_id, fov_id) in idws_scores and cell_id in idws_scores[(run_id, fov_id)]:
                         score = idws_scores[(run_id, fov_id)][cell_id]
-                        if score > 0.5:
+                        if score > idws_threshold:
                             global_positive_count += 1
-                        elif score < -0.5:
+                        elif score < -idws_threshold:
                             global_negative_count += 1
         return global_positive_count, global_negative_count
 

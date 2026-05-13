@@ -113,14 +113,13 @@ def build_cell_type_mapping_from_h5ad(h5ad_path: Path, tma_id: int) -> Dict[Tupl
         mapping[(int(tma_id), int(fov_id))][int(cell_id)] = ct
     return dict(mapping)
 
-def infer_marker_names_from_any_graph() -> List[str]:
+def infer_marker_names_from_any_graph(graphs_dir: Path) -> List[str]:
     """
     Load one available modeled graph and return its marker order.
     """
     import SORBET.data_handling as dh
 
-    complete_dir = Path(__file__).resolve().parent / "data" / "CosMx" / "graphs_py" / "complete"
-    for p in sorted(complete_dir.glob("run_*_fov_*.p")):
+    for p in sorted(graphs_dir.glob("*.h5py")) + sorted(graphs_dir.glob("*.p")) + sorted((graphs_dir / "complete").glob("*.p")):
         g = dh.load_omicsgraph(str(p))
         markers = getattr(g, "markers", None)
         if markers is None:
@@ -128,7 +127,7 @@ def infer_marker_names_from_any_graph() -> List[str]:
         markers_list = list(markers)
         if len(markers_list) > 0:
             return markers_list
-    raise FileNotFoundError("Could not find any modeled graph under data/CosMx/graphs_py/complete/")
+    raise FileNotFoundError(f"Could not find any modeled graph under {graphs_dir}")
 
 def build_combination_results_fast(tcns: List, cell_type_group: List[str]) -> Dict[Tuple[int, ...], List]:
     """
@@ -192,6 +191,9 @@ def compute_from_raw_inputs(
     q_threshold: float = 1.0,
     alpha_ci: float = 0.05,
     cache_dir: Optional[Path] = None,
+    graphs_dir: Path = Path("data/CosMx/graphs"),
+    marker_data_key: Optional[str] = None,
+    idws_threshold: float = 0.5,
 ) -> dict:
     """
     Reproduce the notebook computations starting from:
@@ -298,6 +300,8 @@ def compute_from_raw_inputs(
             chosen_scores,
             cell_npz["vertices"].astype(int),
             add_markers=True,
+            graphs_dir=str(graphs_dir),
+            marker_data_key=marker_data_key,
         )
         if tcns_path is not None:
             save_pickle(tcns_path, tcns)
@@ -363,6 +367,7 @@ def compute_from_raw_inputs(
             min_patients=min_patients,
             significance_level=q_threshold,
             use_original_labels=False,
+            idws_threshold=idws_threshold,
         )
         sclusters_org, sp_values_org, sclusters_indices_org = TCNAnalysis.filter_significant_combinations(
             results,
@@ -371,6 +376,7 @@ def compute_from_raw_inputs(
             min_patients=min_patients,
             significance_level=q_threshold,
             use_original_labels=True,
+            idws_threshold=idws_threshold,
         )
         if sig_idws_path is not None:
             save_pickle(sig_idws_path, sclusters_idws)
@@ -396,7 +402,7 @@ def compute_from_raw_inputs(
     if marker_names_path is not None and marker_names_path.exists():
         marker_names = load_pickle(marker_names_path)
     else:
-        marker_names = infer_marker_names_from_any_graph()
+        marker_names = infer_marker_names_from_any_graph(graphs_dir)
         if marker_names_path is not None:
             save_pickle(marker_names_path, marker_names)
 
@@ -415,22 +421,28 @@ def compute_from_raw_inputs(
         marker_results_org = load_pickle(marker_results_org_path)
         marker_expr_results_org = load_pickle(marker_expr_org_path)
     else:
-        marker_results_idws, marker_expr_results_idws = TCNAnalysis.analyze_markers_by_cell_type_and_hop_conservative(
-            sclusters_idws,
-            scores_per_fov,
-            cell_profiles,
-            results,
-            is_conservative=False,
-            use_original_labels=False,
-        )
-        marker_results_org, marker_expr_results_org = TCNAnalysis.analyze_markers_by_cell_type_and_hop_conservative(
-            sclusters_org,
-            scores_per_fov,
-            cell_profiles,
-            results,
-            is_conservative=False,
-            use_original_labels=True,
-        )
+        if sclusters_idws:
+            marker_results_idws, marker_expr_results_idws = TCNAnalysis.analyze_markers_by_cell_type_and_hop_conservative(
+                sclusters_idws,
+                scores_per_fov,
+                cell_profiles,
+                results,
+                is_conservative=False,
+                use_original_labels=False,
+            )
+        else:
+            marker_results_idws, marker_expr_results_idws = {}, {}
+        if sclusters_org:
+            marker_results_org, marker_expr_results_org = TCNAnalysis.analyze_markers_by_cell_type_and_hop_conservative(
+                sclusters_org,
+                scores_per_fov,
+                cell_profiles,
+                results,
+                is_conservative=False,
+                use_original_labels=True,
+            )
+        else:
+            marker_results_org, marker_expr_results_org = {}, {}
         if marker_results_idws_path is not None:
             save_pickle(marker_results_idws_path, marker_results_idws)
         if marker_expr_idws_path is not None:
@@ -953,7 +965,14 @@ def plot_effect_size_forest_from_table(
     Forest plot from `top_markers_effect_sizes_<CELLTYPE>.csv`.
     """
     _ensure_dir(outpath.parent)
-    df = pd.read_csv(effect_csv)
+    if not effect_csv.exists() or effect_csv.stat().st_size == 0:
+        return
+    try:
+        df = pd.read_csv(effect_csv)
+    except pd.errors.EmptyDataError:
+        return
+    if df.empty:
+        return
     required = {"Cell_Type", "Hop", "Marker", "P_Adj_BY", "Cliffs_Delta", "Delta_CI_Low", "Delta_CI_High"}
     missing = required.difference(df.columns)
     if missing:
@@ -1852,6 +1871,8 @@ def main() -> None:
     parser.add_argument("--h5ad-5619", default="adata_combined_fovs_scvi_2.h5ad")
     parser.add_argument("--cell-embedding-npz", default="cell_embedding.npz")
     parser.add_argument("--subgraph-embedding-npz", default="subgraph_embedding.npz")
+    parser.add_argument("--graphs-dir", default="data/CosMx/graphs", help="CosMx OmicsGraph directory used for TCN neighborhoods.")
+    parser.add_argument("--marker-data-key", default="non_normalized", help="Graph node-data key used for marker-effect analyses.")
     parser.add_argument("--chosen-p", type=float, default=2.0)
     parser.add_argument("--n-pcs", type=int, default=10)
     parser.add_argument("--distance", default="euclidean")
@@ -1880,7 +1901,7 @@ def main() -> None:
     # Use non-grid style to avoid SVG "grid" artifacts in some viewers.
     plt.style.use("seaborn-v0_8-white")
 
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parents[1]
     outdir = (root / args.outdir).resolve()
     _ensure_dir(outdir)
 
@@ -1892,6 +1913,7 @@ def main() -> None:
             subgraph_embedding_npz=root / args.subgraph_embedding_npz,
             h5ad_5612=root / args.h5ad_5612,
             h5ad_5619=root / args.h5ad_5619,
+            graphs_dir=root / args.graphs_dir,
             chosen_p=float(args.chosen_p),
             n_pcs=int(args.n_pcs),
             distance=str(args.distance),
@@ -1902,6 +1924,8 @@ def main() -> None:
             q_threshold=float(args.q_threshold),
             alpha_ci=float(args.alpha),
             cache_dir=cache_dir,
+            marker_data_key=args.marker_data_key,
+            idws_threshold=float(args.idws_thresh),
         )
         # Build signature tables for downstream plots / RBO (saved under outdir)
         # IDWS signature
@@ -1915,7 +1939,20 @@ def main() -> None:
             top_n=20,
             include_effect_sizes=True,
         )
-        pd.DataFrame(rows_idws).to_csv(sig_idws_csv, index=False)
+        signature_columns = [
+            "Combination",
+            "Hop",
+            "Cell_Type",
+            "Marker",
+            "Direction",
+            "P_Value",
+            "Mean Expression",
+            "P_Adj_BY",
+            "Cliffs_Delta",
+            "Cliffs_Delta_CI_Low",
+            "Cliffs_Delta_CI_High",
+        ]
+        pd.DataFrame(rows_idws, columns=signature_columns).to_csv(sig_idws_csv, index=False)
 
         # Original-label signature (no BY q; keep notebook-like columns)
         rows_org_full = signature_rows_from_marker_results(
@@ -1927,7 +1964,16 @@ def main() -> None:
             include_effect_sizes=False,
         )
         # drop effect-size cols if present (shouldn't be) and keep notebook naming
-        pd.DataFrame(rows_org_full).to_csv(sig_orig_csv, index=False)
+        original_signature_columns = [
+            "Combination",
+            "Hop",
+            "Cell_Type",
+            "Marker",
+            "Direction",
+            "P_Value",
+            "Mean Expression",
+        ]
+        pd.DataFrame(rows_org_full, columns=original_signature_columns).to_csv(sig_orig_csv, index=False)
 
         signature_df = read_signature_csv(sig_idws_csv)
         signature_orig_df = read_signature_original_csv(sig_orig_csv)
@@ -1953,6 +1999,7 @@ def main() -> None:
             min_cells=args.min_cells,
             min_patients=args.min_patients,
             significance_level=args.q_threshold,
+            idws_threshold=float(args.idws_thresh),
         )
 
         # Compute cell-type significance (without expression) for plotting.

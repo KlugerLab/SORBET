@@ -9,6 +9,13 @@ PROMOTED_OTHER_DATASETS_RESULT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_ru
 EXPLAINABILITY_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001
 EXPLAINABILITY_DATASETS ?= cosmx imc codex
 FIGURE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/paper_figures/promoted_uncertainty_heuristic_$(shell date -u +%Y%m%dT%H%M%SZ)
+COSMX_GRAPH_ROOT ?= /banach1/shay/CosMx_graphs
+CELL_TYPING_H5AD_5612 ?= /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_1.h5ad
+CELL_TYPING_H5AD_5619 ?= /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_2.h5ad
+TCN_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/tcn_promoted_$(shell date -u +%Y%m%dT%H%M%SZ)
+TCN_IDWS_THRESH ?= 0.0
+TCN_Q_THRESHOLD ?= 0.05
+TCN_DOCKER_IMAGE ?= sorbet:latest
 BASELINE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/baseline_runs/submission_baselines_same_splits_20260429_001
 BASELINE_DATASETS ?= imc codex
 BASELINE_METHODS ?= citrus augur spacegm
@@ -50,7 +57,7 @@ RESUME ?=
 EXECUTE_FLAG := $(if $(EXECUTE),--execute,)
 RESUME_FLAG := $(if $(RESUME),--resume,)
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability validate-cell-typing-inputs run-tcn-analysis run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -106,6 +113,12 @@ summarize-promoted-other-datasets:
 
 run-promoted-explainability:
 	$(PYTHON) scripts/run_promoted_explainability.py --output-root $(EXPLAINABILITY_OUTPUT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --datasets $(EXPLAINABILITY_DATASETS) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+validate-cell-typing-inputs:
+	$(PYTHON) scripts/validate_cell_typing_inputs.py --dataset cosmx --h5ad 5612=$(CELL_TYPING_H5AD_5612) --h5ad 5619=$(CELL_TYPING_H5AD_5619) --graphs-dir $(COSMX_GRAPH_ROOT) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --allow-extra-h5ad-fovs --allow-missing-embedding-cell-types --write-manifest docs/external_top_models_repro/manifests/cosmx_cell_typing_inputs_20260513.csv
+
+run-tcn-analysis:
+	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(TCN_DOCKER_IMAGE) python scripts/4_tcn_analysis_combined_script.py --from-raw --mode all --outdir $(TCN_OUTPUT_ROOT)/figures --cache-dir $(TCN_OUTPUT_ROOT)/cache --h5ad-5612 $(CELL_TYPING_H5AD_5612) --h5ad-5619 $(CELL_TYPING_H5AD_5619) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --graphs-dir $(COSMX_GRAPH_ROOT) --marker-data-key non_normalized --cell-types Mal,T.CD8,T.CD4,T.cell,B.cell,Macrophage,CAF --q-threshold $(TCN_Q_THRESHOLD) --idws-thresh $(TCN_IDWS_THRESH) --min-cells 100 --min-patients 10
 
 run-submission-baselines-smoke:
 	$(BASELINE_PYTHON) scripts/run_submission_baselines_same_splits.py --smoke --output-root $(BASELINE_OUTPUT_ROOT)_smoke --datasets $(BASELINE_DATASETS) --methods $(BASELINE_METHODS) --augur-workers $(BASELINE_AUGUR_WORKERS) --augur-subsample-size $(BASELINE_SMOKE_AUGUR_SUBSAMPLE_SIZE) --augur-n-subsamples $(BASELINE_SMOKE_AUGUR_N_SUBSAMPLES) --augur-n-trees $(BASELINE_SMOKE_AUGUR_N_TREES) --spacegm-num-iterations $(BASELINE_SMOKE_SPACEGM_NUM_ITERATIONS) --spacegm-num-eval-iterations $(BASELINE_SMOKE_SPACEGM_NUM_EVAL_ITERATIONS) --cytocommunity-epochs $(BASELINE_SMOKE_CYTOCOMMUNITY_EPOCHS) $(EXECUTE_FLAG) $(RESUME_FLAG)

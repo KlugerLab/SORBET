@@ -38,7 +38,7 @@ This target writes a non-overwriting figure input packet under `/banach1/shay/su
 |---|---|---|---|---|
 | Main Figure 1 | `images/fig.1.overview_perf.png` | SORBET overview, CosMx performance, subgraph predictions | `make summarize-top-models`; plotting lineage not frozen | Blocked: final image absent locally; performance table validated |
 | Main Figure 3 | `images/fig.3.tissue_prioritization.png` | CPS, CNE UMAP, tissue maps, PCA/mislabeling, T-cell activation | `make run-promoted-explainability`; `scripts/3_3_sub_pca_mislabelling.py`; `scripts/3_3_sub_tcell_analysis.py` | Partial: CNE/SE embeddings, IDWS/CPS, per-graph tissue plots, and CosMx PCA/mislabeling regenerated; T-cell panel blocked; final assembled image absent |
-| Main Figure 4 | `images/fig.4.tcn_analysis.png` | TCN patterns, CT-distance significance, marker heatmaps/violins | `scripts/4_tcn_analysis_combined_script.py` | Blocked: TCN input packet not frozen |
+| Main Figure 4 | `images/fig.4.tcn_analysis.png` | TCN patterns, CT-distance significance, marker heatmaps/violins | `make validate-cell-typing-inputs`; `make run-tcn-analysis`; `scripts/4_tcn_analysis_combined_script.py` | Ran with caveats: h5ad packet validated and TCN completed, but promoted-IDWS significant combinations are empty at BY `q<0.05`; original-label diagnostics and performance panels exist, not a paper-safe IDWS TCN panel |
 | Main Figure 5 | `images/fig.5.marker_prioritization.png` | sCCA marker programs and Local Moran's I | `scripts/5_1_fit_sparse_cca_cv.py`, `scripts/5_2_fit_sparse_cca_combined.py` | Blocked: sCCA inputs/model lineage not frozen |
 | Main Figure 6 | `images/fig.6.additional_datasets.png` | IMC/CODEX performance, CPS, tissue plots, marker importance | `make regenerate-dataset-artifacts`; `make run-promoted-other-datasets-smoke`; `make summarize-promoted-other-datasets`; `make run-promoted-explainability` | Partial: fresh promoted metrics and IMC/CODEX explainability artifacts complete; final rendered image and marker-importance panel assembly still absent |
 | Supplementary Fig. 1 | `images/graph_predictions.validation.png` | CosMx held-out batch ROC | `scripts/run_top_model_batch_holdout.py`; `docs/external_top_models_repro/metrics/batch_holdout_run5612_to_run5619.csv` | Data ready; final image absent |
@@ -51,11 +51,11 @@ This target writes a non-overwriting figure input packet under `/banach1/shay/su
 | Supplementary Fig. 8 | `images/sfig.8.tcell_analysis.png` | Additional T-cell activation CPS analyses | `scripts/3_3_sub_tcell_analysis.py` | Blocked: T-cell analysis inputs absent |
 | Supplementary Fig. 9 | `images/sfig.9.pca_center.png` | PCA/mislabeling analysis | `scripts/3_3_sub_pca_mislabelling.py` | Input ready for CosMx promoted packet: PCA/mislabeling plots regenerated and copied into the figure packet; final assembled image absent |
 | Supplementary Fig. 10 | `images/sfig.9.cosmx_qc.png` | CosMx QC and clinical/data characteristics | preprocessing/QC plotting lineage not identified | Blocked: final image absent |
-| Supplementary Fig. 11 | `images/sfig.10.TCN_patterns.png` | Significant TCN pattern heatmaps | `scripts/4_tcn_analysis_combined_script.py` | Blocked |
-| Supplementary Fig. 12 | `images/sfig.11.TCN_ct_significance.png` | TCN CT-distance significance | `scripts/4_tcn_analysis_combined_script.py` | Blocked |
-| Supplementary Fig. 13a | `images/sfig.12.TCN_marker_heatmap.a.png` | TCN marker heatmap part A | `scripts/4_tcn_analysis_combined_script.py` | Blocked |
-| Supplementary Fig. 13b | `images/sfig.12.TCN_marker_heatmap.b.png` | TCN marker heatmap part B | `scripts/4_tcn_analysis_combined_script.py` | Blocked |
-| Supplementary Fig. 14 | `images/sfig.14.TCN_Marker_Per_CT.png` | Top ten markers per cell type | `scripts/4_tcn_analysis_combined_script.py` | Blocked |
+| Supplementary Fig. 11 | `images/sfig.10.TCN_patterns.png` | Significant TCN pattern heatmaps | `make run-tcn-analysis` | Ran with caveats: no promoted-IDWS significant combinations, so no IDWS pattern heatmaps are available |
+| Supplementary Fig. 12 | `images/sfig.11.TCN_ct_significance.png` | TCN CT-distance significance | `make run-tcn-analysis` | Ran with caveats: no promoted-IDWS significant combinations, so no IDWS CT-significance heatmap is available |
+| Supplementary Fig. 13a | `images/sfig.12.TCN_marker_heatmap.a.png` | TCN marker heatmap part A | `make run-tcn-analysis` | Ran with caveats: IDWS marker signature table is header-only |
+| Supplementary Fig. 13b | `images/sfig.12.TCN_marker_heatmap.b.png` | TCN marker heatmap part B | `make run-tcn-analysis` | Ran with caveats: IDWS marker signature table is header-only |
+| Supplementary Fig. 14 | `images/sfig.14.TCN_Marker_Per_CT.png` | Top ten markers per cell type | `make run-tcn-analysis` | Ran with caveats: original-label marker diagnostics exist; promoted-IDWS top-marker tables are empty |
 | Commented-out supplementary figure | `images/sfig.13.TCN_classifier_perf.png` | Cell-origin classifier performance | commented out in manuscript | Not required unless uncommented |
 
 ## Exact Manuscript Table Matrix
@@ -128,7 +128,7 @@ This packet supplies figure inputs with explicit `.png` extensions and checksums
 | Mislabeling/PCA analysis | Done for CosMx promoted packet | `scripts/3_3_sub_pca_mislabelling.py` repaired, run in Docker, and copied into the latest figure packet |
 | T-cell analysis | Blocked | script entry point exists, but cell typing input is not frozen and runtime defects remain |
 | Sparse CCA | Partial | full-data CV completed for CosMx, IMC, and CODEX; combined marker-program fits remain blocked by dense multi-hour runtime |
-| TCN figures | Blocked | CLI help works after argparse repair, but final TCN input packet is absent |
+| TCN figures | Ran with caveats | Cell-typing h5ad inputs were validated and TCN completed from promoted CosMx embeddings/current `.h5py` graphs; promoted-IDWS combinations are empty at BY `q<0.05`, so original IDWS/CPS TCN marker panels are not paper-safe |
 | Final performance summaries | Done for CosMx, IMC, and CODEX | Fresh promoted IMC/CODEX AUROC/PR-AUC/Brier/ECE complete; operating-point metrics and final rendered figure still pending |
 | Robustness/sensitivity analyses | Partial | CosMx batch holdout done; whole-graph/permutation/marker/k/MS/aggregation sweeps not frozen |
 

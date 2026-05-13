@@ -97,7 +97,7 @@ docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
 | Cell/subgraph visualization | Done as figure inputs | Latest figure packet includes CNE UMAP, subgraph UMAP, IDWS UMAP, positive/negative IDWS subset plots, and per-graph tissue plots | Final layout/export only |
 | Mislabeling/PCA | Done for CosMx promoted packet | Four CosMx PCA/mislabeling artifacts generated and copied into the latest figure packet | Final layout/export only |
 | Sparse CCA | Partial | Full-data CV completed for CosMx, IMC, and CODEX on 2026-05-12; combined marker-program fits remain blocked by dense multi-hour runtime | Implement streaming or sampled combined-fit wrapper, then run marker-program models to completion |
-| TCN | Formally blocked | CLI help works after argparse repair, but no frozen current TCN input packet is aligned to the promoted reasoning artifacts and cell typing source | Freeze h5ad/cell typing inputs, run from promoted embeddings, checksum panel outputs |
+| TCN | Ran with caveats | h5ad cell-typing inputs were found under `/banach1/shay/cosmx_cell_typing_notebook`; TCN completed from promoted CosMx embeddings and current `.h5py` graphs; IDWS-significant combinations were empty at BY `q<0.05` even with sign threshold | Do not claim promoted-IDWS TCN marker programs; either revise Figure 4/text to report the empty result or choose an approved alternative TCN policy |
 | T-cell analysis | Formally blocked | CLI help works, but runtime code still depends on an unfrozen cell typing file and has unresolved runtime defects: `record` is used before assignment, several imports are missing, old graph paths remain, and variable typos remain | Repair script, freeze cell typing CSV, smoke run, then full run |
 | Reviewer ablations/sensitivity | Formally blocked except completed baseline and transfer summaries | Same-split Augur/CITRUS/Space-GM summaries are complete where supported; whole graph, permutation, marker/k/MS/sampling, aggregation, baseline batch holdout, CIs/effect sizes are not frozen | Decide which ablations are required for the response and run them with smoke-first wrappers |
 
@@ -152,3 +152,25 @@ Best CV lambdas:
 
 The partial IMC combined CCA artifacts are not paper-safe and should not be used
 for manuscript marker-program claims.
+
+## 2026-05-13 TCN Update
+
+Cell-typing inputs were found under `/banach1/shay/cosmx_cell_typing_notebook`
+and validated with:
+
+- `docs/external_top_models_repro/manifests/cosmx_cell_typing_inputs_20260513.csv`
+
+TCN run summary:
+
+- `docs/external_top_models_repro/metrics/tcn_promoted_summary_20260513.csv`
+- `docs/external_top_models_repro/manifests/tcn_promoted_artifacts_20260513.csv`
+- Detailed interpretation: `docs/TCN_ANALYSIS_STATUS_20260513.md`
+
+Result:
+
+- Promoted-IDWS significant TCN combinations: `0`
+- Original-label significant TCN combinations: `8`
+- Performance panels generated: `4`
+
+This makes TCN technically runnable but not paper-safe as an IDWS/CPS discovery
+figure without text/caption changes.

@@ -126,6 +126,16 @@ Conclusion:
 
 No TCN input packet was found in `/banach1/joe/share/SORBET`.
 
+2026-05-13 update:
+
+- The from-raw h5ad packet was later found under `/banach1/shay/cosmx_cell_typing_notebook`.
+- Validation manifest: `docs/external_top_models_repro/manifests/cosmx_cell_typing_inputs_20260513.csv`.
+- The TCN pipeline was updated to read current `.h5py` graph files instead of legacy `graphs_py/complete/*.p` files.
+- Completed run: `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_promoted_20260513_idws0_001`.
+- Summary: `docs/external_top_models_repro/metrics/tcn_promoted_summary_20260513.csv`.
+- Artifact manifest: `docs/external_top_models_repro/manifests/tcn_promoted_artifacts_20260513.csv`.
+- Result: no promoted-IDWS significant TCN combinations at BY `q<0.05`; original-label diagnostic combinations exist, but they are not promoted-IDWS discovery results.
+
 The current TCN script can run in two modes. To unblock it, provide one of the
 following packets.
 

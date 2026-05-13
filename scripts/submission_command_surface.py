@@ -316,6 +316,8 @@ def submission_audit(args: argparse.Namespace) -> None:
     print("- make summarize-other-datasets")
     print("- make summarize-promoted-other-datasets")
     print("- make run-promoted-explainability")
+    print("- make validate-cell-typing-inputs")
+    print("- make run-tcn-analysis")
     print("- make inventory-shared-assets")
     print("- make inventory-all-references")
     print("- make regenerate-dataset-artifacts")
