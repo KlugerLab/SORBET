@@ -1,0 +1,2 @@
+run_root,chosen_p,metadata_chosen_p,idws_threshold,idws_significant_combinations,original_label_significant_combinations,signature_idws_rows,signature_origin_rows,performance_panel_count,chosen_score_min,chosen_score_max,chosen_score_mean,chosen_score_std,n_score_positive,n_score_negative
+/banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001,3,3.0,0.5,7,8,1800,2000,6,-0.9554144189,0.8762333181,-0.2880442859,0.7005386990,65103,93674

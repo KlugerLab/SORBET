@@ -109,3 +109,42 @@ Not safe:
 - Do not select `p=5` or `p=10` solely because they produce more positive IDWS
   cells or more favorable downstream panels.
 - Do not present original-label TCN marker tables as promoted-IDWS discoveries.
+
+## 2026-05-14 Architecture Correction
+
+The 2026-05-13 p-selection result used saved model SE embeddings as IDWS anchors.
+That is not geometrically consistent with the manuscript assumption for the
+promoted model family, because the selected `uncertainty_heuristic_final` model
+uses `set2set` pooling rather than max-pooling. Set2set SEs are learned graph
+readout vectors, not guaranteed same-space CNE anchors.
+
+The corrected paper path is therefore not to tune `p` upward for downstream TCN
+success. Instead, CPS/IDWS uses CNE-space max-pooled anchors with the manuscript
+`p=3` convention:
+
+- anchor mode: `cne_max`
+- p: `3`
+- IDWS threshold: `0.5`
+- run root: `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001`
+
+Result:
+
+- IDWS-significant TCN combinations at BY `q < 0.05`: `7`
+- original-label significant TCN combinations at BY `q < 0.05`: `8`
+- IDWS signature rows: `1,800`
+- generated figure/table artifacts: `102`
+- CPS score AUROC versus original graph label: `0.9733112470`
+- CPS score PR-AUC versus original graph label: `0.9469032103`
+
+Recorded outputs:
+
+- `docs/CPS_IDWS_ARCHITECTURE_AUDIT_20260514.md`
+- `docs/external_top_models_repro/metrics/tcn_cne_max_cps_summary_20260514.csv`
+- `docs/external_top_models_repro/manifests/tcn_cne_max_cps_artifacts_20260514.csv`
+
+Paper-safe interpretation after this correction:
+
+- `p=3` should be described as the manuscript/default CPS exponent, not as a
+  downstream-optimized parameter.
+- The key methodological change is the anchor space, not the IDWS equation.
+- Saved set2set SEs should not be described as same-space CPS anchors.

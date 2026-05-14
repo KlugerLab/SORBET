@@ -85,6 +85,7 @@ def _idws_cache_metadata(
     *,
     cell_embedding_npz: Path,
     subgraph_embedding_npz: Path,
+    idws_anchor_mode: str,
     chosen_p: float,
     p_list: List[float],
     n_pcs: int,
@@ -94,6 +95,7 @@ def _idws_cache_metadata(
     return {
         "cell_embedding_npz": str(cell_embedding_npz.resolve()),
         "subgraph_embedding_npz": str(subgraph_embedding_npz.resolve()),
+        "idws_anchor_mode": str(idws_anchor_mode),
         "chosen_p": float(chosen_p),
         "p_list": [float(p) for p in p_list],
         "n_pcs": int(n_pcs),
@@ -105,7 +107,7 @@ def _idws_cache_metadata(
 def _same_idws_cache_metadata(a: dict, b: dict) -> bool:
     if set(a) != set(b):
         return False
-    for key in ("cell_embedding_npz", "subgraph_embedding_npz", "distance"):
+    for key in ("cell_embedding_npz", "subgraph_embedding_npz", "distance", "idws_anchor_mode"):
         if str(a.get(key)) != str(b.get(key)):
             return False
     for key in ("chosen_p",):
@@ -128,6 +130,71 @@ def to_plain_nested_dict(d):
 def load_npz_embeddings(npz_path: Path) -> dict:
     d = np.load(npz_path, allow_pickle=True)
     return {k: d[k] for k in d.files}
+
+def build_idws_anchor_embeddings(cell_npz: dict, sub_npz: dict, anchor_mode: str) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Return IDWS anchors and labels aligned to `sub_npz['subgraphs']`.
+
+    The historical CPS/IDWS derivation assumes subgraph embeddings and cell niche
+    embeddings live in the same coordinate system. That is true by construction
+    for max-pooled SEs, but not necessarily for learned set2set projections. The
+    `cne_*` modes keep anchors in CNE space by pooling the cell embeddings that
+    belong to each labeled subgraph.
+    """
+    subgraph_labels = np.asarray(sub_npz["labels"]).astype(int).reshape(-1)
+    if anchor_mode == "model_se":
+        return np.asarray(sub_npz["embeddings"], dtype=float), subgraph_labels
+
+    if anchor_mode not in {"cne_max", "cne_mean", "cne_median"}:
+        raise ValueError(f"Unsupported IDWS anchor mode: {anchor_mode}")
+
+    required_cell_keys = {"embeddings", "subgraphs"}
+    required_sub_keys = {"subgraphs", "labels"}
+    missing_cell = required_cell_keys.difference(cell_npz)
+    missing_sub = required_sub_keys.difference(sub_npz)
+    if missing_cell or missing_sub:
+        raise ValueError(
+            "Cannot build CNE-space IDWS anchors; "
+            f"cell npz missing {sorted(missing_cell)}, subgraph npz missing {sorted(missing_sub)}"
+        )
+
+    cell_embeddings = np.asarray(cell_npz["embeddings"], dtype=float)
+    cell_subgraphs = np.asarray(cell_npz["subgraphs"]).astype(str)
+    subgraph_ids = np.asarray(sub_npz["subgraphs"]).astype(str)
+    if len(subgraph_ids) != len(subgraph_labels):
+        raise ValueError(
+            f"Subgraph ID/label length mismatch: {len(subgraph_ids)} ids vs {len(subgraph_labels)} labels"
+        )
+    if len(cell_subgraphs) != cell_embeddings.shape[0]:
+        raise ValueError(
+            f"Cell subgraph/embedding length mismatch: {len(cell_subgraphs)} ids vs {cell_embeddings.shape[0]} rows"
+        )
+
+    cell_rows_by_subgraph: Dict[str, List[int]] = defaultdict(list)
+    for row_idx, subgraph_id in enumerate(cell_subgraphs):
+        cell_rows_by_subgraph[str(subgraph_id)].append(int(row_idx))
+
+    anchor_rows = []
+    missing_subgraphs = []
+    for subgraph_id in subgraph_ids:
+        idxs = cell_rows_by_subgraph.get(str(subgraph_id))
+        if not idxs:
+            missing_subgraphs.append(str(subgraph_id))
+            continue
+        block = cell_embeddings[np.asarray(idxs, dtype=int)]
+        if anchor_mode == "cne_max":
+            anchor_rows.append(np.max(block, axis=0))
+        elif anchor_mode == "cne_mean":
+            anchor_rows.append(np.mean(block, axis=0))
+        else:
+            anchor_rows.append(np.median(block, axis=0))
+
+    if missing_subgraphs:
+        preview = ", ".join(missing_subgraphs[:8])
+        suffix = "" if len(missing_subgraphs) <= 8 else f", ... ({len(missing_subgraphs)} total)"
+        raise ValueError(f"Missing cell rows for subgraph anchors: {preview}{suffix}")
+
+    return np.vstack(anchor_rows), subgraph_labels
 
 def build_cell_type_mapping_from_h5ad(h5ad_path: Path, tma_id: int) -> Dict[Tuple[int, int], Dict[int, str]]:
     """
@@ -217,6 +284,7 @@ def compute_from_raw_inputs(
     subgraph_embedding_npz: Path,
     h5ad_5612: Path,
     h5ad_5619: Path,
+    idws_anchor_mode: str = "model_se",
     chosen_p: float = 2.0,
     p_list: Optional[List[float]] = None,
     n_pcs: int = 10,
@@ -257,6 +325,7 @@ def compute_from_raw_inputs(
     expected_score_meta = _idws_cache_metadata(
         cell_embedding_npz=cell_embedding_npz,
         subgraph_embedding_npz=subgraph_embedding_npz,
+        idws_anchor_mode=idws_anchor_mode,
         chosen_p=chosen_p,
         p_list=p_list,
         n_pcs=n_pcs,
@@ -283,8 +352,11 @@ def compute_from_raw_inputs(
         cell_npz = load_npz_embeddings(cell_embedding_npz)
         sub_npz = load_npz_embeddings(subgraph_embedding_npz)
         cell_embedding = cell_npz["embeddings"].astype(float)
-        subgraph_embedding = sub_npz["embeddings"].astype(float)
-        subgraph_labels = sub_npz["labels"].astype(int)
+        subgraph_embedding, subgraph_labels = build_idws_anchor_embeddings(
+            cell_npz,
+            sub_npz,
+            anchor_mode=idws_anchor_mode,
+        )
 
         from sklearn.decomposition import PCA
 
@@ -1938,6 +2010,16 @@ def main() -> None:
     parser.add_argument("--subgraph-embedding-npz", default="subgraph_embedding.npz")
     parser.add_argument("--graphs-dir", default="data/CosMx/graphs", help="CosMx OmicsGraph directory used for TCN neighborhoods.")
     parser.add_argument("--marker-data-key", default="non_normalized", help="Graph node-data key used for marker-effect analyses.")
+    parser.add_argument(
+        "--idws-anchor-mode",
+        default="model_se",
+        choices=["model_se", "cne_max", "cne_mean", "cne_median"],
+        help=(
+            "Anchor representation used for CPS/IDWS. `model_se` uses saved model subgraph "
+            "embeddings. `cne_*` pools cell niche embeddings within each labeled subgraph so "
+            "anchors remain in CNE space."
+        ),
+    )
     parser.add_argument("--chosen-p", type=float, default=2.0)
     parser.add_argument("--n-pcs", type=int, default=10)
     parser.add_argument("--distance", default="euclidean")
@@ -1979,6 +2061,7 @@ def main() -> None:
             h5ad_5612=root / args.h5ad_5612,
             h5ad_5619=root / args.h5ad_5619,
             graphs_dir=root / args.graphs_dir,
+            idws_anchor_mode=str(args.idws_anchor_mode),
             chosen_p=float(args.chosen_p),
             n_pcs=int(args.n_pcs),
             distance=str(args.distance),

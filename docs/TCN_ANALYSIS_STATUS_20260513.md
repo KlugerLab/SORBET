@@ -129,3 +129,45 @@ Not safe:
 - Do not claim regenerated IDWS/CPS TCN marker programs exist for the promoted model.
 - Do not use the original-label TCN marker tables as if they were promoted-IDWS results.
 - Do not assemble manuscript Figure 4 as originally written unless the text/caption is changed to reflect the empty promoted-IDWS TCN result, or a reviewer-approved alternative TCN policy is selected.
+
+## 2026-05-14 CNE-Max CPS Update
+
+The empty promoted-IDWS result above was traced to an architecture/protocol
+mismatch. The manuscript CPS equation assumes max-pooled SE anchors share the
+CNE coordinate system, but the promoted `uncertainty_heuristic_final` model uses
+`set2set` pooling plus a learned projection. Saved set2set SEs are useful for
+classification but are not a safe CPS anchor space.
+
+The TCN pipeline now supports explicit IDWS anchor modes. The manuscript-aligned
+submission candidate uses CNE-space max-pooled anchors:
+
+- anchor mode: `cne_max`
+- p: `3`
+- IDWS threshold: `0.5`
+- run root: `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001`
+
+Summary:
+
+- IDWS-significant TCN combinations at BY `q < 0.05`: `7`
+- original-label significant TCN combinations at BY `q < 0.05`: `8`
+- IDWS signature rows: `1,800`
+- original-label signature rows: `2,000`
+- generated figure/table artifacts: `102`
+- score range: `[-0.9554144189, 0.8762333181]`
+- all-cell threshold split at `|CPS| >= 0.5`: `47,311` CPS-positive,
+  `89,948` CPS-negative, `21,518` ambiguous
+
+Recorded outputs:
+
+- `docs/CPS_IDWS_ARCHITECTURE_AUDIT_20260514.md`
+- `docs/external_top_models_repro/metrics/tcn_cne_max_cps_summary_20260514.csv`
+- `docs/external_top_models_repro/manifests/tcn_cne_max_cps_artifacts_20260514.csv`
+
+Updated paper-safe interpretation:
+
+- It is safe to keep `uncertainty_heuristic_final` as the promoted classifier.
+- It is safe to present CPS/TCN results only after the methods text states that
+  CPS anchors are recomputed in CNE space by max-pooling CNEs over each labeled
+  subgraph for set2set classifier variants.
+- It is not safe to claim saved set2set SE embeddings share CNE space by
+  construction.

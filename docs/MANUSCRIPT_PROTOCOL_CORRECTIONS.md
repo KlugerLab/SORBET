@@ -92,6 +92,36 @@ Avoid:
 
 > `uncertainty_heuristic_final` is best under every evaluation protocol.
 
+## Replacement Language: CPS/IDWS For Set2Set Models
+
+The manuscript currently says CNEs and SEs share a coordinate system by
+construction under max-pooling. That statement is not true for the promoted
+`uncertainty_heuristic_final` implementation, which uses `set2set` pooling plus
+a learned projection. Use language that separates the classification readout
+from the CPS anchor space:
+
+> For set2set classifier variants, the learned set2set subgraph readout was used
+> for graph/subgraph classification, but not as the CPS anchor representation.
+> To preserve the CPS same-space assumption, each labeled subgraph anchor was
+> represented in CNE space by max-pooling the CNE embeddings of cells contained
+> in that subgraph. CPS was then computed by inverse-distance weighting from
+> each CNE to these labeled CNE-space anchors with `p = 3`.
+
+Use for TCN thresholding:
+
+> TCN analyses used the manuscript CPS threshold `|CPS| >= 0.5`. Cells with
+> intermediate CPS values were treated as ambiguous for responder/non-responder
+> TCN enrichment tests.
+
+Avoid:
+
+> The saved set2set SE embeddings share the same coordinate system as CNEs by
+> construction.
+
+Avoid:
+
+> The old model-SE IDWS result is the promoted CPS/TCN result.
+
 ## Replacement Language: Robustness Caveats
 
 Use:
@@ -109,3 +139,5 @@ Use:
   - CODEX CRC (`to-range`): AUROC 0.7298611111, PR-AUC 0.7824682540 across 50 splits.
 - Do not say IMC/CODEX inputs are unavailable; raw inputs and historical reference artifacts were found under `/banach1/joe/projects/SORBET/data`, and regenerated promoted runs have now completed under `/banach1/shay/submission_ready_20260428/`.
 - Frame IMC as more variable and calibration-limited than CODEX unless follow-up dataset-specific modeling improves it.
+- Replace CPS/IDWS same-space language with the CNE-space anchor correction above for set2set models.
+- Use the corrected CNE-max TCN run (`docs/CPS_IDWS_ARCHITECTURE_AUDIT_20260514.md`) for Figure 4 and TCN supplementary panels, not the old model-SE p=2 run.

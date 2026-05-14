@@ -12,13 +12,14 @@ FIGURE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/paper_figures/promoted_uncertaint
 COSMX_GRAPH_ROOT ?= /banach1/shay/CosMx_graphs
 CELL_TYPING_H5AD_5612 ?= /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_1.h5ad
 CELL_TYPING_H5AD_5619 ?= /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_2.h5ad
-TCN_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/tcn_promoted_$(shell date -u +%Y%m%dT%H%M%SZ)
-TCN_IDWS_THRESH ?= 0.0
+TCN_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/tcn_cne_max_cps_$(shell date -u +%Y%m%dT%H%M%SZ)
+TCN_IDWS_THRESH ?= 0.5
 TCN_Q_THRESHOLD ?= 0.05
 TCN_DOCKER_IMAGE ?= sorbet:latest
-TCN_CHOSEN_P ?= 2.0
-TCN_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/tcn_promoted_summary_20260513.csv
-TCN_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/tcn_promoted_artifacts_20260513.csv
+TCN_CHOSEN_P ?= 3.0
+TCN_IDWS_ANCHOR_MODE ?= cne_max
+TCN_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/tcn_cne_max_cps_summary_20260514.csv
+TCN_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/tcn_cne_max_cps_artifacts_20260514.csv
 IDWS_P_SELECTION_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/idws_p_selection_$(shell date -u +%Y%m%dT%H%M%SZ)
 IDWS_P_VALUES ?= 0.5 1 2 3 4 5 10
 IDWS_P_TIE_TOLERANCE ?= 0.005
@@ -130,7 +131,7 @@ select-idws-p:
 	$(PYTHON) scripts/select_idws_p.py --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --output-dir $(IDWS_P_SELECTION_ROOT) --p-values $(IDWS_P_VALUES) --default-p 2.0 --tie-tolerance $(IDWS_P_TIE_TOLERANCE) --n-pcs 10 --distance euclidean --idws-threshold $(TCN_IDWS_THRESH) --write-metrics $(IDWS_P_SELECTION_METRICS) --write-distribution $(IDWS_P_SELECTION_DISTRIBUTION) --write-summary $(IDWS_P_SELECTION_SUMMARY)
 
 run-tcn-analysis:
-	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(TCN_DOCKER_IMAGE) python scripts/4_tcn_analysis_combined_script.py --from-raw --mode all --outdir $(TCN_OUTPUT_ROOT)/figures --cache-dir $(TCN_OUTPUT_ROOT)/cache --h5ad-5612 $(CELL_TYPING_H5AD_5612) --h5ad-5619 $(CELL_TYPING_H5AD_5619) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --graphs-dir $(COSMX_GRAPH_ROOT) --marker-data-key non_normalized --chosen-p $(TCN_CHOSEN_P) --cell-types Mal,T.CD8,T.CD4,T.cell,B.cell,Macrophage,CAF --q-threshold $(TCN_Q_THRESHOLD) --idws-thresh $(TCN_IDWS_THRESH) --min-cells 100 --min-patients 10
+	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(TCN_DOCKER_IMAGE) python scripts/4_tcn_analysis_combined_script.py --from-raw --mode all --outdir $(TCN_OUTPUT_ROOT)/figures --cache-dir $(TCN_OUTPUT_ROOT)/cache --h5ad-5612 $(CELL_TYPING_H5AD_5612) --h5ad-5619 $(CELL_TYPING_H5AD_5619) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --graphs-dir $(COSMX_GRAPH_ROOT) --marker-data-key non_normalized --chosen-p $(TCN_CHOSEN_P) --idws-anchor-mode $(TCN_IDWS_ANCHOR_MODE) --cell-types Mal,T.CD8,T.CD4,T.cell,B.cell,Macrophage,CAF --q-threshold $(TCN_Q_THRESHOLD) --idws-thresh $(TCN_IDWS_THRESH) --min-cells 100 --min-patients 10
 
 summarize-tcn-analysis:
 	$(PYTHON) scripts/summarize_tcn_run.py --run-root $(TCN_OUTPUT_ROOT) --chosen-p $(TCN_CHOSEN_P) --idws-threshold $(TCN_IDWS_THRESH) --write-summary $(TCN_SUMMARY_CSV) --write-manifest $(TCN_ARTIFACT_MANIFEST)

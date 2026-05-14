@@ -97,7 +97,7 @@ docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
 | Cell/subgraph visualization | Done as figure inputs | Latest figure packet includes CNE UMAP, subgraph UMAP, IDWS UMAP, positive/negative IDWS subset plots, and per-graph tissue plots | Final layout/export only |
 | Mislabeling/PCA | Done for CosMx promoted packet | Four CosMx PCA/mislabeling artifacts generated and copied into the latest figure packet | Final layout/export only |
 | Sparse CCA | Partial | Full-data CV completed for CosMx, IMC, and CODEX on 2026-05-12; combined marker-program fits remain blocked by dense multi-hour runtime | Implement streaming or sampled combined-fit wrapper, then run marker-program models to completion |
-| TCN | Ran with caveats | h5ad cell-typing inputs were found under `/banach1/shay/cosmx_cell_typing_notebook`; IDWS p-selection selected `p=2` by upstream anchor-label AUROC with same-graph/FOV anchors excluded; selected-p TCN completed from promoted CosMx embeddings and current `.h5py` graphs; IDWS-significant combinations were empty at BY `q<0.05` even with sign threshold | Do not claim promoted-IDWS TCN marker programs; revise Figure 4/text to report the empty selected-p result or explicitly label any alternative p as exploratory |
+| TCN | Regenerated; text update required | h5ad cell-typing inputs were found under `/banach1/shay/cosmx_cell_typing_notebook`; the old model-SE IDWS run failed because set2set SEs are not same-space CPS anchors; corrected `cne_max`, p=3, `|CPS|>=0.5` TCN run produced 7 promoted-IDWS combinations and 1,800 IDWS signature rows | Assemble final Figure 4/supplement panels and update methods to describe CNE-space CPS anchors for set2set classifier variants |
 | T-cell analysis | Formally blocked | CLI help works, but runtime code still depends on an unfrozen cell typing file and has unresolved runtime defects: `record` is used before assignment, several imports are missing, old graph paths remain, and variable typos remain | Repair script, freeze cell typing CSV, smoke run, then full run |
 | Reviewer ablations/sensitivity | Formally blocked except completed baseline and transfer summaries | Same-split Augur/CITRUS/Space-GM summaries are complete where supported; whole graph, permutation, marker/k/MS/sampling, aggregation, baseline batch holdout, CIs/effect sizes are not frozen | Decide which ablations are required for the response and run them with smoke-first wrappers |
 
@@ -176,3 +176,34 @@ Result:
 
 This makes TCN technically runnable but not paper-safe as an IDWS/CPS discovery
 figure without text/caption changes.
+
+## 2026-05-14 TCN Architecture Correction
+
+The empty promoted-IDWS TCN run above was traced to a CPS anchor-space mismatch.
+The manuscript assumes max-pooled SE anchors share CNE space, but the promoted
+`uncertainty_heuristic_final` model uses `set2set` pooling. The TCN/IDWS script
+now supports CNE-space anchors, and the manuscript-aligned candidate was rerun
+with:
+
+- anchor mode: `cne_max`
+- p: `3`
+- IDWS threshold: `0.5`
+- run root: `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001`
+
+Result:
+
+- Promoted-IDWS significant TCN combinations: `7`
+- Original-label significant TCN combinations: `8`
+- IDWS signature rows: `1,800`
+- Original-label signature rows: `2,000`
+- Generated figure/table artifacts: `102`
+
+Recorded outputs:
+
+- `docs/CPS_IDWS_ARCHITECTURE_AUDIT_20260514.md`
+- `docs/external_top_models_repro/metrics/tcn_cne_max_cps_summary_20260514.csv`
+- `docs/external_top_models_repro/manifests/tcn_cne_max_cps_artifacts_20260514.csv`
+
+This resolves the immediate TCN blocker if the manuscript methods are updated to
+state that CPS anchors for set2set classifier variants are recomputed by
+max-pooling CNEs over each labeled subgraph.

@@ -1,0 +1,156 @@
+# CPS/IDWS Architecture Audit 2026-05-14
+
+## Question
+
+The promoted `uncertainty_heuristic_final` classifier has good graph-level
+performance, but the original CPS/IDWS TCN run produced nearly all-negative cell
+scores and zero promoted-IDWS TCN combinations. The user-facing symptom was that
+the CNE embedding colored by original tissue label looked well separated, while
+the same embedding colored by IDWS did not show the expected smooth responder
+gradient.
+
+## Manuscript Assumption
+
+The writeup commit `a9c58c81ad313c19823fb4b3453f4edfb972e817` describes CPS/IDWS
+under a max-pooling architecture:
+
+- CNEs are pooled with max-pooling into SEs.
+- By construction, the SEs and CNEs share a coordinate system.
+- CPS extends subgraph phenotype likelihood to cells by inverse-distance
+  weighting from each CNE to labeled SE anchors.
+- The manuscript text uses `p=3` and a threshold such as `|CPS| > 0.5` for TCN
+  analyses.
+
+That assumption is not true for the promoted top-model family as implemented.
+The selected top models use `pooling_fn = set2set`, and `Set2SetPool` applies a
+learned projection after PyG set2set pooling. Those SEs can be highly predictive
+for graph labels while no longer occupying the same geometric support as CNEs.
+
+## Root Cause
+
+The classifier is not the main failure mode. Recomputed promoted model subgraph
+predictions were effectively perfect on the combined explainability packet
+(subgraph AUROC/AP `1.0`), but model-SE IDWS anchors were geometrically inverted
+or displaced relative to CNEs.
+
+Observed old promoted-IDWS TCN run:
+
+- run root:
+  `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_promoted_p2_selected_20260513_001`
+- anchor mode: saved model SEs
+- selected p: `2`
+- IDWS threshold: `0.0`
+- IDWS-significant TCN combinations: `0`
+- original-label significant TCN combinations: `8`
+- IDWS signature rows: `0`
+- chosen-score positive cells: `244`
+- chosen-score negative cells: `158,533`
+
+## Tested Fix
+
+Instead of changing the classifier, CPS/IDWS now supports CNE-space anchors:
+
+- `model_se`: historical behavior; use saved model SE embeddings.
+- `cne_max`: manuscript-aligned behavior; for each labeled subgraph, max-pool
+  the CNE embeddings belonging to that subgraph and use that pooled vector as
+  the labeled IDWS anchor.
+- `cne_mean` and `cne_median`: sensitivity modes, not the primary manuscript
+  choice.
+
+The implemented command-line switch is:
+
+```bash
+--idws-anchor-mode cne_max
+```
+
+## CNE-Max Result
+
+Completed run:
+
+```bash
+docker run --rm --gpus all --user 6063:6063 \
+  -e PYTHONPATH=/workspace \
+  -e MPLCONFIGDIR=/tmp/matplotlib \
+  -e NUMBA_CACHE_DIR=/tmp/numba \
+  -v /home/shay/SORBET:/workspace \
+  -v /banach1:/banach1 \
+  -w /workspace \
+  sorbet:latest \
+  python scripts/4_tcn_analysis_combined_script.py \
+    --from-raw \
+    --mode all \
+    --outdir /banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001/figures \
+    --cache-dir /banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001/cache \
+    --h5ad-5612 /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_1.h5ad \
+    --h5ad-5619 /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_2.h5ad \
+    --cell-embedding-npz /banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/cell_embeddings.npz \
+    --subgraph-embedding-npz /banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx/sg_embeddings.npz \
+    --graphs-dir /banach1/shay/CosMx_graphs \
+    --marker-data-key non_normalized \
+    --chosen-p 3 \
+    --idws-anchor-mode cne_max \
+    --cell-types Mal,T.CD8,T.CD4,T.cell,B.cell,Macrophage,CAF \
+    --q-threshold 0.05 \
+    --idws-thresh 0.5 \
+    --min-cells 100 \
+    --min-patients 10
+```
+
+Summary:
+
+- run root:
+  `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001`
+- anchor mode: `cne_max`
+- p: `3`
+- IDWS threshold: `0.5`
+- IDWS-significant TCN combinations: `7`
+- original-label significant TCN combinations: `8`
+- IDWS signature rows: `1,800`
+- original-label signature rows: `2,000`
+- generated figure/table artifacts: `102`
+- score range: `[-0.9554144189, 0.8762333181]`
+- score mean/std: `-0.2880442859 / 0.7005386990`
+- all-cell sign split: `65,103` positive, `93,674` negative
+- all-cell threshold split: `47,311` CPS-positive, `89,948` CPS-negative,
+  `21,518` ambiguous
+- AUROC of CPS score versus original graph label: `0.9733112470`
+- PR-AUC of CPS score versus original graph label: `0.9469032103`
+
+Recorded summaries:
+
+- `docs/external_top_models_repro/metrics/tcn_cne_max_cps_summary_20260514.csv`
+- `docs/external_top_models_repro/manifests/tcn_cne_max_cps_artifacts_20260514.csv`
+
+## Recommendation
+
+Keep `uncertainty_heuristic_final` as the promoted classifier, but revise CPS/IDWS
+for the set2set architecture:
+
+1. Do not use saved set2set SE embeddings as CPS anchors for the paper.
+2. Use `cne_max` anchors as the primary CPS definition because it restores the
+   manuscript's same-space max-pooling premise while leaving the promoted
+   classifier unchanged.
+3. Use `p=3` and `|CPS| >= 0.5` for the primary TCN analysis because that matches
+   the manuscript's stated CPS/TCN convention and was not chosen by optimizing
+   downstream marker significance.
+4. Report `cne_mean`/`cne_median` only as sensitivity analyses if included.
+5. Update manuscript methods to say that for set2set classifier variants, CPS
+   anchors are recomputed in CNE space by pooling CNEs over each labeled
+   subgraph; the learned set2set graph embedding is used for classification,
+   not as the CPS anchor.
+
+## Claims Not Safe
+
+- It is not safe to claim the saved set2set SEs and CNEs share a coordinate
+  system by construction.
+- It is not safe to present the old model-SE IDWS run as the promoted CPS/TCN
+  result.
+- It is not safe to choose `p` by downstream TCN marker discovery.
+
+## Claims Safe After Text Update
+
+- The promoted classifier remains `uncertainty_heuristic_final`.
+- CPS/IDWS can be made geometrically consistent with the manuscript premise by
+  using CNE-space max-pooled anchors.
+- Under that corrected CPS definition, the regenerated TCN pipeline produces
+  non-empty BY-significant IDWS TCN combinations and marker signatures.

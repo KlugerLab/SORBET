@@ -230,7 +230,6 @@ Blocked:
 - final manuscript image regeneration
 - T-cell analysis figure
 - sparse CCA figures/tables
-- promoted-IDWS TCN marker/significance figures, because the completed run produced zero BY-significant promoted-IDWS TCN combinations
 - final rendered IMC/CODEX Figure 6 image update
 
 Figure restoration result:
@@ -240,6 +239,7 @@ Figure restoration result:
 - Fresh promoted explainability artifacts were regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`.
 - The explainability manifest is committed at `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`.
 - The latest figure input packet is committed at `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T214916Z` and includes CosMx PCA/mislabeling outputs.
+- The corrected CNE-space CPS/TCN run is staged at `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001` and produced 7 promoted-IDWS TCN combinations, 1,800 IDWS signature rows, and 102 figure/table artifacts.
 - No final multi-panel manuscript figure images were assembled in this pass. Figure 6 still needs to be rendered from the updated results and should report IMC as supportive but variable.
 
 ## Reviewer Ablations
@@ -290,6 +290,9 @@ Validated or documented:
 - IDWS p-selection summary in `docs/external_top_models_repro/manifests/idws_p_selection_summary_20260513.json`
 - promoted TCN summary in `docs/external_top_models_repro/metrics/tcn_promoted_summary_20260513.csv`
 - promoted TCN artifact manifest in `docs/external_top_models_repro/manifests/tcn_promoted_artifacts_20260513.csv`
+- CPS/IDWS architecture correction in `docs/CPS_IDWS_ARCHITECTURE_AUDIT_20260514.md`
+- corrected CNE-space CPS TCN summary in `docs/external_top_models_repro/metrics/tcn_cne_max_cps_summary_20260514.csv`
+- corrected CNE-space CPS TCN artifact manifest in `docs/external_top_models_repro/manifests/tcn_cne_max_cps_artifacts_20260514.csv`
 
 ## Command Reproducibility
 
@@ -338,7 +341,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; they should be reported as non-dominant same-split transfer results.
 - Promoted explainability outputs are regenerated and copied into an extensioned figure input packet, but final manuscript panel assembly/export remains outstanding.
 - Sparse CCA CV is complete for CosMx, IMC, and CODEX, but sparse CCA marker-program model fitting remains blocked because the current dense combined-fit implementation projects to multi-hour runtime and was interrupted before complete paper-safe outputs.
-- TCN now runs from the supplied h5ad cell-typing files, but the h5ad packet covers only 64,405 of 88,660 unique promoted CosMx embedding centers with non-unknown cell types. IDWS p-selection selected `p=2` by upstream anchor-label AUROC/tie-to-default policy, excluding same-graph/FOV anchors from each held-out anchor prediction. The completed selected-p promoted run produced zero BY-significant IDWS TCN combinations at `q<0.05`, so original-label TCN diagnostics must not be presented as promoted-IDWS discoveries.
+- TCN now runs from the supplied h5ad cell-typing files, but the h5ad packet covers only 64,405 of 88,660 unique promoted CosMx embedding centers with non-unknown cell types. The old model-SE IDWS run produced zero BY-significant IDWS TCN combinations because saved set2set SEs are not safe same-space CPS anchors. The corrected `cne_max`, p=3, `|CPS|>=0.5` run produced 7 promoted-IDWS combinations and 1,800 IDWS signature rows; the manuscript methods must be updated before using those panels.
 - Classical same-split baseline comparisons are complete for Augur/CITRUS/Space-GM where supported; CytoCommunity and baseline batch holdout remain unresolved if needed by response claims.
 - `/banach1/joe/submission_ready_20260428/` is not writable by this session; active large staging is under `/banach1/shay/submission_ready_20260428/`.
 
