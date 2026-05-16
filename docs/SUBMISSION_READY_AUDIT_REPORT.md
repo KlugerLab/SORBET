@@ -223,7 +223,8 @@ Validated:
 - CosMx batch holdout table
 - fresh promoted IMC/CODEX metric summary
 - promoted CosMx/IMC/CODEX combined explainability artifact manifest
-- CosMx TCN pipeline execution from h5ad cell typing and current `.h5py` graphs
+- model-faithful CosMx/IMC/CODEX IDWS/tissue rerun manifest
+- CosMx TCN pipeline execution from h5ad cell typing, current `.h5py` graphs, and the all-dataset model-faithful CPS score file
 
 Blocked:
 
@@ -237,10 +238,11 @@ Figure restoration result:
 - Raw IMC/CODEX inputs and historical graph/mask reference artifacts were found under `/banach1/joe/projects/SORBET/data`.
 - Candidate IMC downstream reasoning assets were found under `/banach1/joe/omics/IMC/reasoning`.
 - Fresh promoted explainability artifacts were regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`.
+- IDWS-dependent figure inputs were superseded by the model-faithful all-dataset rerun under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001`.
 - The explainability manifest is committed at `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`.
-- The latest figure input packet is committed at `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T214916Z` and includes CosMx PCA/mislabeling outputs.
+- The latest figure input packet is staged at `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001` and its manifest has `132/132` generated sources.
 - The primary model-faithful CPS attribution run is staged at `/banach1/shay/submission_ready_20260428/downstream_runs/model_faithful_cps_20260516_001`; targeted occlusion confirms top-attribution CNEs reduce the class logit more than random or low-attribution CNEs.
-- The primary model-faithful CPS/TCN run is staged at `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_20260516_001` and produced 7 promoted-IDWS TCN combinations, 1,800 IDWS signature rows, and 102 figure/table artifacts.
+- The current CosMx model-faithful CPS/TCN run tied to the all-dataset CPS score file is staged at `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_by_dataset_20260516_001` and produced 6 promoted-IDWS TCN combinations, 1,620 IDWS signature rows, and 97 figure/table artifacts. The earlier single-dataset model-faithful TCN run produced 7 combinations and remains a cross-check.
 - The earlier CNE-max CPS/TCN run remains staged at `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001` as a sensitivity/sanity-check result, not the primary set2set explainability claim.
 - No final multi-panel manuscript figure images were assembled in this pass. Figure 6 still needs to be rendered from the updated results and should report IMC as supportive but variable.
 
@@ -281,6 +283,10 @@ Validated or documented:
 - fresh IMC/CODEX promoted-result summary in `docs/external_top_models_repro/metrics/other_datasets_summary.csv`
 - promoted CosMx/IMC/CODEX explainability checksum manifest in `docs/external_top_models_repro/manifests/promoted_explainability_artifacts.csv`
 - promoted figure packet checksum manifest in `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`
+- all-dataset model-faithful CPS/IDWS summary in `docs/external_top_models_repro/metrics/model_faithful_cps_by_dataset_summary_20260516.csv`
+- all-dataset model-faithful explainability manifest in `docs/external_top_models_repro/manifests/model_faithful_explainability_by_dataset_artifacts_20260516.csv`
+- current CosMx model-faithful TCN summary from the all-dataset CPS root in `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_by_dataset_summary_20260516.csv`
+- current CosMx model-faithful TCN artifact manifest from the all-dataset CPS root in `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_by_dataset_artifacts_20260516.csv`
 - downstream pre-text status and CosMx PCA/mislabeling checksums in `docs/DOWNSTREAM_ANALYSES_PRE_TEXT_STATUS.md`
 - sparse CCA CV summary in `docs/external_top_models_repro/metrics/sparse_cca_cv_summary_20260512.csv`
 - sparse CCA CV artifact manifest in `docs/external_top_models_repro/manifests/sparse_cca_cv_artifacts_20260512.csv`
@@ -318,6 +324,8 @@ Available targets:
 - `make summarize-other-datasets`
 - `make summarize-promoted-other-datasets`
 - `make run-promoted-explainability`
+- `make run-model-faithful-explainability-smoke`
+- `make run-model-faithful-explainability`
 - `make validate-cell-typing-inputs`
 - `make select-idws-p`
 - `make run-tcn-analysis`
@@ -350,8 +358,8 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
 - IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; they should be reported as non-dominant same-split transfer results.
 - Promoted explainability outputs are regenerated and copied into an extensioned figure input packet, but final manuscript panel assembly/export remains outstanding.
-- Sparse CCA CV is complete for CosMx, IMC, and CODEX, but sparse CCA marker-program model fitting remains blocked because the current dense combined-fit implementation projects to multi-hour runtime and was interrupted before complete paper-safe outputs.
-- TCN now runs from the supplied h5ad cell-typing files, but the h5ad packet covers only 64,405 of 88,660 unique promoted CosMx embedding centers with non-unknown cell types. The old model-SE IDWS run produced zero BY-significant IDWS TCN combinations because saved set2set SEs are not safe same-space CPS anchors. The primary model-faithful Integrated-Gradients CPS run produced 7 promoted-IDWS combinations and 1,800 IDWS signature rows; the manuscript methods must be updated before using those panels. The corrected `cne_max`, p=3, `|CPS|>=0.5` run is retained as a sensitivity/sanity-check result.
+- Sparse CCA CV is complete for CosMx, IMC, and CODEX, but sparse CCA marker-program model fitting remains blocked because the current dense combined-fit implementation projects to multi-hour runtime and was interrupted before complete paper-safe outputs. The IDWS correction does not change CCA inputs because CCA uses CNE embeddings and marker features.
+- TCN now runs from the supplied h5ad cell-typing files, but the h5ad packet covers only 64,405 of 88,660 unique promoted CosMx embedding centers with non-unknown cell types. The old model-SE IDWS run produced zero BY-significant IDWS TCN combinations because saved set2set SEs are not safe same-space CPS anchors. The current all-dataset-score model-faithful Integrated-Gradients CPS/TCN run produced 6 promoted-IDWS combinations and 1,620 IDWS signature rows; the manuscript methods must be updated before using those panels. IMC/CODEX biological TCN analyses remain blocked because only numeric cluster pickles were found for those datasets.
 - Classical same-split baseline comparisons are complete for Augur/CITRUS/Space-GM where supported; CytoCommunity and baseline batch holdout remain unresolved if needed by response claims.
 - `/banach1/joe/submission_ready_20260428/` is not writable by this session; active large staging is under `/banach1/shay/submission_ready_20260428/`.
 
@@ -362,7 +370,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - The best final held-out mean graph AUROC remains 0.8126666667 for `subgraph_attention_final`; this is the top-CV comparator, not the promoted paper model.
 - IMC and CODEX promoted transfer runs must be reported with dataset-specific normalization: IMC `z-normalize` and CODEX `to-range`.
 - Promoted combined explainability artifacts are available for CosMx, IMC, and CODEX, but combined-model training metrics are reasoning-only and not held-out benchmark metrics.
-- The primary CosMx TCN/explainability route for the promoted set2set model now uses model-faithful CNE attributions and attribution-weighted CNE anchors, validated by targeted occlusion.
+- The primary CosMx TCN/explainability route for the promoted set2set model now uses model-faithful CNE attributions and attribution-weighted CNE anchors, validated by targeted occlusion and rerun through the all-dataset IDWS/tissue packet.
 - Final source-of-truth runs used fixed selected configs, `--no_validation`, copied split JSONs, the fixed S100B mask, and no stochastic anchors.
 - Batch holdout was run separately and should be interpreted cautiously.
 - Reference storage was searched broadly under `/banach1/joe`; raw IMC/CODEX inputs and historical graph/mask references were found.

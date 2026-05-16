@@ -316,6 +316,8 @@ def submission_audit(args: argparse.Namespace) -> None:
     print("- make summarize-other-datasets")
     print("- make summarize-promoted-other-datasets")
     print("- make run-promoted-explainability")
+    print("- make run-model-faithful-explainability-smoke")
+    print("- make run-model-faithful-explainability")
     print("- make validate-cell-typing-inputs")
     print("- make select-idws-p")
     print("- make run-tcn-analysis")
@@ -337,6 +339,7 @@ def submission_audit(args: argparse.Namespace) -> None:
     print("- docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md")
     print("- docs/REVIEWER_ABLATION_STATUS.md")
     print("- docs/FIGURE_DELIVERABLES_STATUS.md")
+    print("- docs/MODEL_FAITHFUL_EXPLAINABILITY_RERUN_20260516.md")
     print("- docs/SUBMISSION_READY_AUDIT_REPORT.md")
 
 

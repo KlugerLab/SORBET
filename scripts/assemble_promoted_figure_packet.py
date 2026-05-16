@@ -28,6 +28,9 @@ DEFAULT_STAGE_ROOT = Path("/banach1/shay/submission_ready_20260428")
 DEFAULT_EXPLAINABILITY_ROOT = (
     DEFAULT_STAGE_ROOT / "explainability_runs" / "promoted_uncertainty_heuristic_dataset_norm_001"
 )
+DEFAULT_MODEL_FAITHFUL_EXPLAINABILITY_ROOT = (
+    DEFAULT_STAGE_ROOT / "explainability_runs" / "promoted_uncertainty_heuristic_model_faithful_idws_20260516_001"
+)
 
 
 def sha256_file(path: Path) -> str:
@@ -158,22 +161,44 @@ def plot_dataset_baseline_summary(rows: list[dict[str, str]], output_root: Path)
     record_artifact(rows, "promoted_sorbet_vs_same_split_baselines", "performance", baseline_source, output)
 
 
-def copy_explainability_outputs(rows: list[dict[str, str]], explainability_root: Path, output_root: Path) -> None:
+def first_existing(paths: list[Path]) -> Path:
+    for path in paths:
+        if path.is_file():
+            return path
+    return paths[0]
+
+
+def copy_explainability_outputs(
+    rows: list[dict[str, str]],
+    explainability_root: Path,
+    output_root: Path,
+    embedding_plot_root: Path | None = None,
+) -> None:
+    if embedding_plot_root is None:
+        embedding_plot_root = explainability_root
     named_plots = {
         "cell_niche_umap_k_10": "cell_niche_umap_k10.png",
         "subgraph_umap_k_10": "subgraph_umap_k10.png",
-        "idws_umap_2": "idws_umap_p2.png",
+        "idws_umap_3.0": "idws_umap_p3.png",
         "idw_scores_positive_subset": "idw_scores_positive_subset.png",
         "idw_scores_negative_subset": "idw_scores_negative_subset.png",
     }
     for dataset in ("cosmx", "imc", "codex"):
         plot_dir = explainability_root / dataset / "plots"
         for source_name, output_name in named_plots.items():
+            source_root = embedding_plot_root if source_name.startswith(("cell_niche_", "subgraph_")) else explainability_root
+            source = first_existing(
+                [
+                    source_root / dataset / "plots" / source_name,
+                    explainability_root / dataset / "plots" / source_name,
+                    embedding_plot_root / dataset / "plots" / source_name,
+                ]
+            )
             copy_png_like(
                 rows,
                 f"{dataset}_{source_name}",
                 f"{dataset}_explainability",
-                plot_dir / source_name,
+                source,
                 output_root / "explainability" / dataset / output_name,
             )
         per_graph_dir = plot_dir / "per_graph"
@@ -206,7 +231,8 @@ def copy_explainability_outputs(rows: list[dict[str, str]], explainability_root:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--explainability-root", default=str(DEFAULT_EXPLAINABILITY_ROOT))
+    parser.add_argument("--explainability-root", default=str(DEFAULT_MODEL_FAITHFUL_EXPLAINABILITY_ROOT))
+    parser.add_argument("--embedding-plot-root", default=str(DEFAULT_EXPLAINABILITY_ROOT))
     parser.add_argument("--output-root", required=True, type=Path)
     parser.add_argument(
         "--repo-manifest",
@@ -226,7 +252,7 @@ def main() -> int:
     rows: list[dict[str, str]] = []
     plot_cosmx_top_models(rows, output_root)
     plot_dataset_baseline_summary(rows, output_root)
-    copy_explainability_outputs(rows, Path(args.explainability_root), output_root)
+    copy_explainability_outputs(rows, Path(args.explainability_root), output_root, Path(args.embedding_plot_root))
 
     write_manifest(output_root / "figure_packet_manifest.csv", rows)
     write_manifest(Path(args.repo_manifest), rows)

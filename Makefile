@@ -8,6 +8,10 @@ OTHER_DATASETS_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submis
 PROMOTED_OTHER_DATASETS_RESULT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/other_dataset_runs/submission_uncertainty_heuristic_other_datasets_20260428_dataset_norm_full_001
 EXPLAINABILITY_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001
 EXPLAINABILITY_DATASETS ?= cosmx imc codex
+FAITHFUL_EXPLAINABILITY_ROOT ?= $(SUBMISSION_STAGE_ROOT)/explainability_runs/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001
+FAITHFUL_CPS_BY_DATASET_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/model_faithful_cps_by_dataset_20260516_001
+FAITHFUL_EXPLAINABILITY_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/model_faithful_cps_by_dataset_summary_20260516.csv
+FAITHFUL_EXPLAINABILITY_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/model_faithful_explainability_by_dataset_artifacts_20260516.csv
 FIGURE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/paper_figures/promoted_uncertainty_heuristic_$(shell date -u +%Y%m%dT%H%M%SZ)
 COSMX_GRAPH_ROOT ?= /banach1/shay/CosMx_graphs
 CELL_TYPING_H5AD_5612 ?= /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_1.h5ad
@@ -80,7 +84,7 @@ EXECUTE_FLAG := $(if $(EXECUTE),--execute,)
 RESUME_FLAG := $(if $(RESUME),--resume,)
 TCN_PRECOMPUTED_SCORES_ARG := $(if $(TCN_PRECOMPUTED_SCORES_NPZ),--precomputed-scores-npz $(TCN_PRECOMPUTED_SCORES_NPZ),)
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-tcn-analysis-model-faithful summarize-tcn-analysis-model-faithful run-model-faithful-cps-smoke run-model-faithful-cps run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-model-faithful-explainability-smoke run-model-faithful-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-tcn-analysis-model-faithful summarize-tcn-analysis-model-faithful run-model-faithful-cps-smoke run-model-faithful-cps run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -137,6 +141,12 @@ summarize-promoted-other-datasets:
 run-promoted-explainability:
 	$(PYTHON) scripts/run_promoted_explainability.py --output-root $(EXPLAINABILITY_OUTPUT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --datasets $(EXPLAINABILITY_DATASETS) $(EXECUTE_FLAG) $(RESUME_FLAG)
 
+run-model-faithful-explainability-smoke:
+	$(PYTHON) scripts/run_model_faithful_explainability.py --source-explainability-root $(EXPLAINABILITY_OUTPUT_ROOT) --cps-root $(FAITHFUL_CPS_BY_DATASET_ROOT)_smoke --output-root $(FAITHFUL_EXPLAINABILITY_ROOT)_smoke --datasets $(EXPLAINABILITY_DATASETS) --max-subgraphs 5 --ig-steps 8 --random-trials 2 --skip-plots $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+run-model-faithful-explainability:
+	$(PYTHON) scripts/run_model_faithful_explainability.py --source-explainability-root $(EXPLAINABILITY_OUTPUT_ROOT) --cps-root $(FAITHFUL_CPS_BY_DATASET_ROOT) --output-root $(FAITHFUL_EXPLAINABILITY_ROOT) --datasets $(EXPLAINABILITY_DATASETS) --write-summary $(FAITHFUL_EXPLAINABILITY_SUMMARY_CSV) --write-manifest $(FAITHFUL_EXPLAINABILITY_ARTIFACT_MANIFEST) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
 validate-cell-typing-inputs:
 	$(PYTHON) scripts/validate_cell_typing_inputs.py --dataset cosmx --h5ad 5612=$(CELL_TYPING_H5AD_5612) --h5ad 5619=$(CELL_TYPING_H5AD_5619) --graphs-dir $(COSMX_GRAPH_ROOT) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --allow-extra-h5ad-fovs --allow-missing-embedding-cell-types --write-manifest docs/external_top_models_repro/manifests/cosmx_cell_typing_inputs_20260513.csv
 
@@ -188,7 +198,7 @@ reviewer-ablation-status:
 	@printf '%s\n' 'See docs/REVIEWER_ABLATION_STATUS.md'
 
 generate-paper-figures:
-	$(PYTHON) scripts/assemble_promoted_figure_packet.py --output-root $(FIGURE_OUTPUT_ROOT) --explainability-root $(EXPLAINABILITY_OUTPUT_ROOT)
+	$(PYTHON) scripts/assemble_promoted_figure_packet.py --output-root $(FIGURE_OUTPUT_ROOT) --explainability-root $(FAITHFUL_EXPLAINABILITY_ROOT) --embedding-plot-root $(EXPLAINABILITY_OUTPUT_ROOT)
 
 regenerate-figures: generate-paper-figures
 

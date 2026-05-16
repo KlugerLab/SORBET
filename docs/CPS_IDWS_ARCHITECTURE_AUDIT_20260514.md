@@ -181,6 +181,56 @@ Recorded summaries:
 - `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_summary_20260516.csv`
 - `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_artifacts_20260516.csv`
 
+## 2026-05-16 All-Dataset IDWS/Tissue Rerun
+
+The model-faithful CPS correction was then applied to all promoted combined
+reasoning datasets, not only CosMx. The rerun uses the same Integrated-Gradients
+attribution-weighted CNE anchors and writes replacement IDWS UMAP/tissue plots
+without overwriting the old promoted explainability packet.
+
+Completed command surface:
+
+```bash
+make run-model-faithful-explainability-smoke EXECUTE=1
+make run-model-faithful-explainability EXECUTE=1
+```
+
+All-dataset CPS/IDWS summary:
+
+| Dataset | Subgraphs | Cells | CPS AUROC vs graph label | CPS PR-AUC vs graph label | CPS >= 0.5 | CPS <= -0.5 |
+|---|---:|---:|---:|---:|---:|---:|
+| CosMx | 430 | 158,777 | 0.9835202479 | 0.9791095403 | 60,937 | 91,009 |
+| IMC | 378 | 52,286 | 0.8419617858 | 0.7970147354 | 20,955 | 18,545 |
+| CODEX | 1,255 | 512,614 | 0.9813206775 | 0.9729010012 | 225,420 | 251,748 |
+
+Tissue plot validation:
+
+- CosMx: `47/47` per-graph plots regenerated.
+- IMC: `29/29` per-graph plots regenerated.
+- CODEX: `35/35` per-graph plots regenerated.
+
+The CosMx TCN analysis was also rerun against the all-dataset CPS score file:
+
+- run root:
+  `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_by_dataset_20260516_001`
+- IDWS-significant TCN combinations: `6`
+- original-label significant TCN combinations: `8`
+- IDWS signature rows: `1,620`
+- original-label signature rows: `2,000`
+- generated TCN figure/table artifacts: `97`
+
+Recorded summaries:
+
+- `docs/MODEL_FAITHFUL_EXPLAINABILITY_RERUN_20260516.md`
+- `docs/external_top_models_repro/metrics/model_faithful_cps_by_dataset_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/model_faithful_explainability_by_dataset_artifacts_20260516.csv`
+- `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_by_dataset_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_by_dataset_artifacts_20260516.csv`
+
+Sparse CCA is not rerun by this correction because CCA uses CNE embeddings and
+marker features, not IDWS scores. IMC/CODEX biological TCN analyses remain
+blocked because only numeric cluster pickles were found for those datasets.
+
 ## Recommendation
 
 Keep `uncertainty_heuristic_final` as the promoted classifier, but revise CPS/IDWS

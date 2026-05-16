@@ -9,6 +9,28 @@ import umap
 
 import SORBET.reasoning as reasoning
 
+
+def load_precomputed_scores(scores_npz: str, record, score_key: str = "significance") -> np.ndarray:
+    """Load externally computed cell scores and verify row alignment when possible."""
+    score_arr = np.load(scores_npz, allow_pickle=True)
+    if score_key not in score_arr:
+        raise ValueError(f"{scores_npz} missing score key {score_key!r}; available keys: {score_arr.files}")
+    scores = np.asarray(score_arr[score_key], dtype=float).reshape(-1)
+    _, _, cell_subgraphs, cell_vertices = reasoning.load_model_precomputed_embedding(record.cell_embedding_file)
+    if len(scores) != len(cell_subgraphs):
+        raise ValueError(f"{scores_npz} has {len(scores)} scores, but cell embeddings have {len(cell_subgraphs)} rows")
+    if "subgraphs" in score_arr:
+        observed = np.asarray(score_arr["subgraphs"]).astype(str)
+        expected = np.asarray(cell_subgraphs).astype(str)
+        if len(observed) != len(expected) or not np.all(observed == expected):
+            raise ValueError(f"{scores_npz} subgraphs are not aligned to cell embedding rows")
+    if "vertices" in score_arr:
+        observed = np.asarray(score_arr["vertices"]).astype(int)
+        expected = np.asarray(cell_vertices).astype(int)
+        if len(observed) != len(expected) or not np.all(observed == expected):
+            raise ValueError(f"{scores_npz} vertices are not aligned to cell embedding rows")
+    return scores
+
 def _reformat_umap_axis(ax: plt.axis):
     """Removes top and left border + labels axis for UMAP plots.
     """
@@ -26,6 +48,7 @@ def plot_umap_embeddings(umap_coords: np.ndarray, idw_scores: dict,
     
     cmap = matplotlib.colors.LinearSegmentedColormap.from_list('bwr_gi', ['#1A99D5','#DCDCDC', '#DCDCDC', '#EE2B5E'])
     fig, axes = plt.subplots(1, n_params, figsize=(5 * n_params, 5)) 
+    axes = np.atleast_1d(axes)
     for i, p in enumerate(sorted(idw_scores.keys())):
         scores = idw_scores[p]
 
@@ -66,6 +89,8 @@ if __name__=='__main__':
     parser.add_argument("--embedding_coordinates_filename", type=str, default="{0}_embedding_dimred_coords.npz")
     parser.add_argument("--idw_scores_filename", type=str, default="idw_scores.npz")
     parser.add_argument("--idw_chunk_size", type=int, default=None)
+    parser.add_argument("--precomputed_scores_npz", type=str, default=None)
+    parser.add_argument("--precomputed_score_key", type=str, default="significance")
     opts = parser.parse_args()
 
     record = reasoning.create_data_split_record(opts.reasoning_dir)
@@ -74,24 +99,28 @@ if __name__=='__main__':
     cell_arr = np.load(cell_niche_coords_ifile)
     cell_niche_pcs = cell_arr["PCA"]
     
-    subgraph_coords_ifile = os.path.join(record.embeddings_dir, opts.embedding_coordinates_filename.format("subgraph"))
-    subgraph_arr = np.load(subgraph_coords_ifile)
-    subgraph_pcs = subgraph_arr["PCA"]
+    if opts.precomputed_scores_npz:
+        precomputed = load_precomputed_scores(opts.precomputed_scores_npz, record, opts.precomputed_score_key)
+        scores = {float(p): precomputed for p in opts.distance_parameters}
+    else:
+        subgraph_coords_ifile = os.path.join(record.embeddings_dir, opts.embedding_coordinates_filename.format("subgraph"))
+        subgraph_arr = np.load(subgraph_coords_ifile)
+        subgraph_pcs = subgraph_arr["PCA"]
 
-    N_pcs = min(subgraph_pcs.shape[1], cell_niche_pcs.shape[1])
-    cell_niche_pcs = cell_niche_pcs[:,:N_pcs]
-    subgraph_pcs = subgraph_pcs[:,:N_pcs]
-    
-    _, subgraph_labels, _ = reasoning.load_model_precomputed_embedding(record.subgraph_embedding_file)
+        N_pcs = min(subgraph_pcs.shape[1], cell_niche_pcs.shape[1])
+        cell_niche_pcs = cell_niche_pcs[:,:N_pcs]
+        subgraph_pcs = subgraph_pcs[:,:N_pcs]
+        
+        _, subgraph_labels, _ = reasoning.load_model_precomputed_embedding(record.subgraph_embedding_file)
 
-    scores = reasoning.cell_niche_significance_idw(
-        cell_niche_pcs,
-        subgraph_pcs,
-        subgraph_labels,
-        distance='euclidean',
-        p=opts.distance_parameters,
-        chunk_size=opts.idw_chunk_size,
-    )
+        scores = reasoning.cell_niche_significance_idw(
+            cell_niche_pcs,
+            subgraph_pcs,
+            subgraph_labels,
+            distance='euclidean',
+            p=opts.distance_parameters,
+            chunk_size=opts.idw_chunk_size,
+        )
     output_scores = {f'p_{p}':v for p,v in scores.items()}
     idws_output_ofile = os.path.join(record.embeddings_dir, opts.idw_scores_filename)
     np.savez(idws_output_ofile, **output_scores)

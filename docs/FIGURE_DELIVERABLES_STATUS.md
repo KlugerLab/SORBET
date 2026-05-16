@@ -18,7 +18,8 @@ Critical status:
 - Fresh promoted IMC/CODEX performance runs are complete from regenerated artifacts under `/banach1/shay/submission_ready_20260428/`.
 - Reference derived artifacts are not promoted as regenerated figure inputs unless regeneration remains blocked and the exception is explicitly labeled.
 - Several manuscript/response figure references still use `***` placeholders.
-- Fresh promoted explainability artifacts have now been regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`.
+- Fresh promoted explainability artifacts were first regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`.
+- The IDWS-dependent explainability artifacts were then superseded by the model-faithful all-dataset rerun under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001`; see `docs/MODEL_FAITHFUL_EXPLAINABILITY_RERUN_20260516.md`.
 - Therefore figure inputs are substantially improved, but final multi-panel manuscript image files have still not been assembled or validated against the writeup figure layout.
 
 ## Command Surface
@@ -37,24 +38,24 @@ This target writes a non-overwriting figure input packet under `/banach1/shay/su
 | Manuscript artifact | Required image path in writeup | Content | Local source script / command | Local status |
 |---|---|---|---|---|
 | Main Figure 1 | `images/fig.1.overview_perf.png` | SORBET overview, CosMx performance, subgraph predictions | `make summarize-top-models`; plotting lineage not frozen | Blocked: final image absent locally; performance table validated |
-| Main Figure 3 | `images/fig.3.tissue_prioritization.png` | CPS, CNE UMAP, tissue maps, PCA/mislabeling, T-cell activation | `make run-promoted-explainability`; `scripts/3_3_sub_pca_mislabelling.py`; `scripts/3_3_sub_tcell_analysis.py` | Partial: CNE/SE embeddings, IDWS/CPS, per-graph tissue plots, and CosMx PCA/mislabeling regenerated; T-cell panel blocked; final assembled image absent |
-| Main Figure 4 | `images/fig.4.tcn_analysis.png` | TCN patterns, CT-distance significance, marker heatmaps/violins | `make validate-cell-typing-inputs`; `make run-model-faithful-cps`; `make run-tcn-analysis-model-faithful`; `scripts/4_tcn_analysis_combined_script.py` | Regenerated with model-faithful, attribution-weighted CNE CPS anchors: Integrated Gradients through the set2set readout/head, p=3, `|CPS|>=0.5`; 7 promoted-IDWS TCN combinations, 1,800 IDWS signature rows, 102 artifacts under `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_20260516_001`; final assembled image still absent |
+| Main Figure 3 | `images/fig.3.tissue_prioritization.png` | CPS, CNE UMAP, tissue maps, PCA/mislabeling, T-cell activation | `make run-model-faithful-explainability`; `scripts/3_3_sub_pca_mislabelling.py`; `scripts/3_3_sub_tcell_analysis.py` | Partial: model-faithful IDWS/CPS and per-graph tissue plots regenerated for CosMx/IMC/CODEX; CosMx PCA/mislabeling rerun with p=3 model-faithful scores; T-cell panel blocked; final assembled image absent |
+| Main Figure 4 | `images/fig.4.tcn_analysis.png` | TCN patterns, CT-distance significance, marker heatmaps/violins | `make validate-cell-typing-inputs`; `make run-model-faithful-explainability`; `make run-tcn-analysis-model-faithful`; `scripts/4_tcn_analysis_combined_script.py` | Regenerated with model-faithful, attribution-weighted CNE CPS anchors: Integrated Gradients through the set2set readout/head, p=3, `|CPS|>=0.5`; current all-dataset-score TCN root produced 6 promoted-IDWS TCN combinations, 1,620 IDWS signature rows, 97 figure/table artifacts under `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_by_dataset_20260516_001`; final assembled image still absent |
 | Main Figure 5 | `images/fig.5.marker_prioritization.png` | sCCA marker programs and Local Moran's I | `scripts/5_1_fit_sparse_cca_cv.py`, `scripts/5_2_fit_sparse_cca_combined.py` | Blocked: sCCA inputs/model lineage not frozen |
 | Main Figure 6 | `images/fig.6.additional_datasets.png` | IMC/CODEX performance, CPS, tissue plots, marker importance | `make regenerate-dataset-artifacts`; `make run-promoted-other-datasets-smoke`; `make summarize-promoted-other-datasets`; `make run-promoted-explainability` | Partial: fresh promoted metrics and IMC/CODEX explainability artifacts complete; final rendered image and marker-importance panel assembly still absent |
 | Supplementary Fig. 1 | `images/graph_predictions.validation.png` | CosMx held-out batch ROC | `scripts/run_top_model_batch_holdout.py`; `docs/external_top_models_repro/metrics/batch_holdout_run5612_to_run5619.csv` | Data ready; final image absent |
-| Supplementary Fig. 2 | `images/sfig.2.cosmx_tissue.png` | CosMx CPS exponent/tissue plots | `make run-promoted-explainability` | Partial: CosMx IDWS/CPS and 47 per-graph tissue plots regenerated; final assembled image absent |
-| Supplementary Fig. 3 | `images/sfig.3.c1_tissue.png` | IMC CPS exponent/tissue plots | `make run-promoted-explainability` | Partial: IMC IDWS/CPS and 29 per-graph tissue plots regenerated; final assembled image absent |
-| Supplementary Fig. 4 | `images/sfig.4.CODEX_tissue.png` | CODEX CPS exponent/tissue plots | `make run-promoted-explainability` | Partial: CODEX IDWS/CPS and 35 per-graph tissue plots regenerated; final assembled image absent |
+| Supplementary Fig. 2 | `images/sfig.2.cosmx_tissue.png` | CosMx CPS exponent/tissue plots | `make run-model-faithful-explainability` | Partial: model-faithful CosMx IDWS/CPS and 47 per-graph tissue plots regenerated; final assembled image absent |
+| Supplementary Fig. 3 | `images/sfig.3.c1_tissue.png` | IMC CPS exponent/tissue plots | `make run-model-faithful-explainability` | Partial: model-faithful IMC IDWS/CPS and 29 per-graph tissue plots regenerated; final assembled image absent |
+| Supplementary Fig. 4 | `images/sfig.4.CODEX_tissue.png` | CODEX CPS exponent/tissue plots | `make run-model-faithful-explainability` | Partial: model-faithful CODEX IDWS/CPS and 35 per-graph tissue plots regenerated; final assembled image absent |
 | Supplementary Fig. 5 | `images/sfig.5.cell_niche_embeddings.png` | CNE embeddings for CosMx, IMC, CODEX | `make run-promoted-explainability`; `scripts/2_2_plot_cell_subgraph_embeddings.py` | Partial: combined CNE coordinates/plots regenerated for all three datasets; final assembled image absent |
 | Supplementary Fig. 6 | `images/sfig.6.subgraph_embeddings.png` | SE embeddings for CosMx, IMC, CODEX | `make run-promoted-explainability`; `scripts/2_2_plot_cell_subgraph_embeddings.py` | Partial: combined SE coordinates/plots regenerated for all three datasets; final assembled image absent |
 | Supplementary Fig. 7 | `images/sfig.7.marker_programs.png` | Complete sCCA marker programs for all datasets | `scripts/5_2_fit_sparse_cca_combined.py` | Blocked: sCCA artifacts absent |
 | Supplementary Fig. 8 | `images/sfig.8.tcell_analysis.png` | Additional T-cell activation CPS analyses | `scripts/3_3_sub_tcell_analysis.py` | Blocked: T-cell analysis inputs absent |
-| Supplementary Fig. 9 | `images/sfig.9.pca_center.png` | PCA/mislabeling analysis | `scripts/3_3_sub_pca_mislabelling.py` | Input ready for CosMx promoted packet: PCA/mislabeling plots regenerated and copied into the figure packet; final assembled image absent |
+| Supplementary Fig. 9 | `images/sfig.9.pca_center.png` | PCA/mislabeling analysis | `scripts/3_3_sub_pca_mislabelling.py` | Input ready for CosMx promoted packet: PCA/mislabeling plots regenerated with model-faithful p=3 scores and copied into the figure packet; final assembled image absent |
 | Supplementary Fig. 10 | `images/sfig.9.cosmx_qc.png` | CosMx QC and clinical/data characteristics | preprocessing/QC plotting lineage not identified | Blocked: final image absent |
-| Supplementary Fig. 11 | `images/sfig.10.TCN_patterns.png` | Significant TCN pattern heatmaps | `make run-tcn-analysis-model-faithful`; `make summarize-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; `tcn_panels/combination_heatmap_1.svg` through `_7.svg` available; final assembled image still absent |
-| Supplementary Fig. 12 | `images/sfig.11.TCN_ct_significance.png` | TCN CT-distance significance | `make run-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; `tcn_panels/ct_sig_1.svg` through `_7.svg` available; final assembled image still absent |
-| Supplementary Fig. 13a | `images/sfig.12.TCN_marker_heatmap.a.png` | TCN marker heatmap part A | `make run-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; marker heatmaps/signature CSVs for combinations 1-7 available; final assembled image still absent |
-| Supplementary Fig. 13b | `images/sfig.12.TCN_marker_heatmap.b.png` | TCN marker heatmap part B | `make run-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; marker heatmaps/signature CSVs for combinations 1-7 available; final assembled image still absent |
+| Supplementary Fig. 11 | `images/sfig.10.TCN_patterns.png` | Significant TCN pattern heatmaps | `make run-tcn-analysis-model-faithful`; `make summarize-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; current all-dataset-score root has `tcn_panels/combination_heatmap_1.svg` through `_6.svg`; final assembled image still absent |
+| Supplementary Fig. 12 | `images/sfig.11.TCN_ct_significance.png` | TCN CT-distance significance | `make run-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; current all-dataset-score root has `tcn_panels/ct_sig_1.svg` through `_6.svg`; final assembled image still absent |
+| Supplementary Fig. 13a | `images/sfig.12.TCN_marker_heatmap.a.png` | TCN marker heatmap part A | `make run-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; marker heatmaps/signature CSVs for combinations 1-6 available; final assembled image still absent |
+| Supplementary Fig. 13b | `images/sfig.12.TCN_marker_heatmap.b.png` | TCN marker heatmap part B | `make run-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; marker heatmaps/signature CSVs for combinations 1-6 available; final assembled image still absent |
 | Supplementary Fig. 14 | `images/sfig.14.TCN_Marker_Per_CT.png` | Top ten markers per cell type | `make run-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; top-marker effect-size tables/forest plots available for Mal, T.CD8, T.CD4, T.cell, B.cell, Macrophage, and CAF; final assembled image still absent |
 | Commented-out supplementary figure | `images/sfig.13.TCN_classifier_perf.png` | Cell-origin classifier performance | commented out in manuscript | Not required unless uncommented |
 
@@ -83,6 +84,10 @@ This target writes a non-overwriting figure input packet under `/banach1/shay/su
 | Model-faithful CPS artifact manifest | `docs/external_top_models_repro/manifests/model_faithful_cps_artifacts_20260516.csv` |
 | Model-faithful TCN summary | `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_summary_20260516.csv` |
 | Model-faithful TCN artifact manifest | `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_artifacts_20260516.csv` |
+| All-dataset model-faithful CPS/IDWS summary | `docs/external_top_models_repro/metrics/model_faithful_cps_by_dataset_summary_20260516.csv` |
+| All-dataset model-faithful explainability manifest | `docs/external_top_models_repro/manifests/model_faithful_explainability_by_dataset_artifacts_20260516.csv` |
+| Current CosMx model-faithful TCN summary from all-dataset CPS root | `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_by_dataset_summary_20260516.csv` |
+| Current CosMx model-faithful TCN artifact manifest from all-dataset CPS root | `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_by_dataset_artifacts_20260516.csv` |
 
 Current promoted model for figure/table defaults:
 
@@ -122,17 +127,31 @@ Included:
 
 This packet supplies figure inputs with explicit `.png` extensions and checksums. It is not yet the final multi-panel manuscript layout; that assembly step remains separate.
 
+## Figure Packet Refreshed 2026-05-16
+
+The figure input packet was refreshed after the model-faithful IDWS rerun:
+
+- Root: `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001`
+- Repo manifest: `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`
+- Manifest status: `132/132` generated, `0` missing
+- IDWS/tissue sources: `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001`
+- CNE/SE embedding plot sources: `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` because embeddings did not change and rerunning `2_2_plot_cell_subgraph_embeddings.py` would overwrite symlinked coordinate files.
+
+The refreshed packet includes model-faithful p=3 IDWS UMAPs and tissue plots for
+CosMx, IMC, and CODEX, plus CosMx PCA/mislabeling panels rerun with the same
+model-faithful score file.
+
 ## Reviewer-Driven Analyses Status
 
 | Analysis | Status | Notes |
 |---|---|---|
-| Embeddings | Done for promoted combined reasoning runs | regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` |
-| IDWS/CPS plots | Done for promoted combined reasoning runs | regenerated for CosMx, IMC, and CODEX; CODEX required chunked IDWS to avoid materializing a huge all-pairs tensor |
+| Embeddings | Done for promoted combined reasoning runs | regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`; reused unchanged in the model-faithful packet |
+| IDWS/CPS plots | Done with model-faithful set2set correction | regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001` |
 | Cell/subgraph visualization | Partial | CNE/SE embedding plots and per-graph tissue plots regenerated; final manuscript panels absent |
-| Mislabeling/PCA analysis | Done for CosMx promoted packet | `scripts/3_3_sub_pca_mislabelling.py` repaired, run in Docker, and copied into the latest figure packet |
+| Mislabeling/PCA analysis | Done for CosMx promoted packet | `scripts/3_3_sub_pca_mislabelling.py` repaired and rerun in Docker using `model_faithful_idw_scores.npz`, p=3 |
 | T-cell analysis | Blocked | script entry point exists, but cell typing input is not frozen and runtime defects remain |
-| Sparse CCA | Partial | full-data CV completed for CosMx, IMC, and CODEX; combined marker-program fits remain blocked by dense multi-hour runtime |
-| TCN figures | Regenerated; assembly pending | Cell-typing h5ad inputs were validated and TCN completed from promoted CosMx embeddings/current `.h5py` graphs using model-faithful attribution-weighted CNE CPS anchors; 7 promoted-IDWS combinations, 1,800 IDWS signature rows, and 102 figure/table artifacts are available; the CNE-max run is retained as a sensitivity/sanity check; final manuscript panel assembly is still pending |
+| Sparse CCA | Partial | full-data CV completed for CosMx, IMC, and CODEX; the IDWS correction does not change CCA inputs because CCA uses CNE embeddings and marker features; combined marker-program fits remain blocked by dense multi-hour runtime |
+| TCN figures | Regenerated; assembly pending | Cell-typing h5ad inputs were validated and TCN completed from current CosMx embeddings/current `.h5py` graphs using the all-dataset model-faithful CPS score file; 6 promoted-IDWS combinations, 1,620 IDWS signature rows, and 97 figure/table artifacts are available; final manuscript panel assembly is still pending |
 | Final performance summaries | Done for CosMx, IMC, and CODEX | Fresh promoted IMC/CODEX AUROC/PR-AUC/Brier/ECE complete; operating-point metrics and final rendered figure still pending |
 | Robustness/sensitivity analyses | Partial | CosMx batch holdout done; whole-graph/permutation/marker/k/MS/aggregation sweeps not frozen |
 
@@ -142,7 +161,9 @@ This packet supplies figure inputs with explicit `.png` extensions and checksums
 - CosMx batch holdout table values are available separately.
 - IMC/CODEX raw inputs and reference graph/mask artifacts are available and checksummed for comparison.
 - Fresh promoted IMC/CODEX output summaries are available.
-- Promoted combined-model embeddings, IDWS/CPS, and per-graph tissue plots are regenerated for CosMx, IMC, and CODEX.
+- Promoted combined-model embeddings are regenerated for CosMx, IMC, and CODEX.
+- Model-faithful IDWS/CPS and per-graph tissue plots are regenerated for CosMx, IMC, and CODEX.
+- CosMx model-faithful TCN, marker, performance, and PCA/mislabeling inputs are regenerated from the same p=3 CPS score file.
 - Exact manuscript figure IDs and requested image paths are mapped.
 
 ## Not Safe Today
@@ -151,4 +172,5 @@ This packet supplies figure inputs with explicit `.png` extensions and checksums
 - Do not claim reviewer-requested ablation/sensitivity figures are complete.
 - Do not claim final multi-panel manuscript figures were assembled from the regenerated explainability outputs.
 - Do not claim IMC/CODEX are uniformly strong; IMC is supportive but variable under the direct promoted architecture.
+- Do not claim IMC/CODEX TCN biological cell-type analyses are complete; only numeric cluster pickles were found for those datasets.
 - Do not leave manuscript `***` placeholders in any submission artifact.

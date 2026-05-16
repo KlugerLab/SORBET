@@ -14,9 +14,13 @@ Promoted reasoning artifact root:
 
 - `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`
 
+Model-faithful IDWS/tissue artifact root:
+
+- `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001`
+
 Latest promoted figure packet:
 
-- `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_20260511T214916Z`
+- `/banach1/shay/submission_ready_20260428/paper_figures/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001`
 - Manifest: `docs/external_top_models_repro/manifests/promoted_figure_packet_manifest.csv`
 
 ## Commands Run
@@ -35,6 +39,14 @@ Figure packet assembly:
 make generate-paper-figures
 ```
 
+Model-faithful IDWS/tissue rerun:
+
+```bash
+make run-model-faithful-explainability-smoke EXECUTE=1
+make run-model-faithful-explainability EXECUTE=1
+make run-model-faithful-explainability EXECUTE=1 RESUME=1
+```
+
 Mislabeling/PCA run:
 
 ```bash
@@ -47,9 +59,11 @@ docker run --rm --user 6063:6063 \
   -w /workspace \
   sorbet:latest \
   python scripts/3_3_sub_pca_mislabelling.py \
-    /workspace/data/CosMx/graphs \
+    /banach1/shay/CosMx_graphs \
     spanorm_to_range \
-    /banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001/cosmx
+    /banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001/cosmx \
+    -p 3.0 \
+    --idw_scores_filename model_faithful_idw_scores.npz
 ```
 
 Entry-point checks:
@@ -93,11 +107,11 @@ docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
 | Analysis | Status before text edits | Evidence | Remaining action |
 |---|---|---|---|
 | Embeddings | Done | Promoted CosMx/IMC/CODEX CNE and SE embeddings regenerated under the promoted reasoning root | Assemble final multi-panel manuscript figures |
-| IDWS/CPS plots | Done | Promoted CosMx/IMC/CODEX IDWS/CPS plots and per-graph tissue plots regenerated and copied into the latest figure packet | Assemble final multi-panel manuscript figures |
-| Cell/subgraph visualization | Done as figure inputs | Latest figure packet includes CNE UMAP, subgraph UMAP, IDWS UMAP, positive/negative IDWS subset plots, and per-graph tissue plots | Final layout/export only |
-| Mislabeling/PCA | Done for CosMx promoted packet | Four CosMx PCA/mislabeling artifacts generated and copied into the latest figure packet | Final layout/export only |
-| Sparse CCA | Partial | Full-data CV completed for CosMx, IMC, and CODEX on 2026-05-12; combined marker-program fits remain blocked by dense multi-hour runtime | Implement streaming or sampled combined-fit wrapper, then run marker-program models to completion |
-| TCN | Regenerated; text update required | h5ad cell-typing inputs were found under `/banach1/shay/cosmx_cell_typing_notebook`; the old model-SE IDWS run failed because set2set SEs are not same-space CPS anchors; the primary model-faithful Integrated-Gradients CPS/TCN run produced 7 promoted-IDWS combinations and 1,800 IDWS signature rows; CNE-max is retained as a sensitivity/sanity check | Assemble final Figure 4/supplement panels and update methods to describe model-faithful attribution-weighted CNE anchors for set2set classifier variants |
+| IDWS/CPS plots | Done with model-faithful correction | Promoted CosMx/IMC/CODEX IDWS/CPS plots and per-graph tissue plots regenerated from Integrated-Gradients attribution-weighted CNE anchors and copied into the latest figure packet | Assemble final multi-panel manuscript figures |
+| Cell/subgraph visualization | Done as figure inputs | Latest figure packet includes unchanged CNE/SE UMAPs plus regenerated model-faithful IDWS UMAPs, positive/negative IDWS subset plots, and per-graph tissue plots | Final layout/export only |
+| Mislabeling/PCA | Done for CosMx promoted packet | Four CosMx PCA/mislabeling artifacts regenerated with model-faithful p=3 scores and copied into the latest figure packet | Final layout/export only |
+| Sparse CCA | Partial | Full-data CV completed for CosMx, IMC, and CODEX on 2026-05-12; IDWS correction does not change CCA inputs because CCA uses CNE embeddings and marker features; combined marker-program fits remain blocked by dense multi-hour runtime | Implement streaming or sampled combined-fit wrapper, then run marker-program models to completion |
+| TCN | Regenerated for CosMx; text update required | h5ad cell-typing inputs were found under `/banach1/shay/cosmx_cell_typing_notebook`; the current all-dataset-score model-faithful CPS/TCN run produced 6 promoted-IDWS combinations and 1,620 IDWS signature rows; IMC/CODEX only have numeric cluster pickles, not named TCN cell-type annotations | Assemble final Figure 4/supplement panels and update methods to describe model-faithful attribution-weighted CNE anchors for set2set classifier variants |
 | T-cell analysis | Formally blocked | CLI help works, but runtime code still depends on an unfrozen cell typing file and has unresolved runtime defects: `record` is used before assignment, several imports are missing, old graph paths remain, and variable typos remain | Repair script, freeze cell typing CSV, smoke run, then full run |
 | Reviewer ablations/sensitivity | Formally blocked except completed baseline and transfer summaries | Same-split Augur/CITRUS/Space-GM summaries are complete where supported; whole graph, permutation, marker/k/MS/sampling, aggregation, baseline batch holdout, CIs/effect sizes are not frozen | Decide which ablations are required for the response and run them with smoke-first wrappers |
 
@@ -116,6 +130,28 @@ The latest figure packet includes these as:
 - `explainability/cosmx/pca_mislabeling_propensity.svg`
 - `explainability/cosmx/pca_mislabeling_top5_biplot.png`
 - `explainability/cosmx/pca_mislabeling_top5_biplot.svg`
+
+## 2026-05-16 All-Dataset Model-Faithful IDWS/Tissue Rerun
+
+The IDWS-dependent figure inputs were rerun for all three promoted datasets from
+the current `uncertainty_heuristic_final` combined models:
+
+| Dataset | Cell rows | Subgraphs | CPS AUROC vs graph label | CPS PR-AUC vs graph label | Per-graph tissue plots |
+|---|---:|---:|---:|---:|---:|
+| CosMx | 158,777 | 430 | 0.9835202479 | 0.9791095403 | 47/47 |
+| IMC | 52,286 | 378 | 0.8419617858 | 0.7970147354 | 29/29 |
+| CODEX | 512,614 | 1,255 | 0.9813206775 | 0.9729010012 | 35/35 |
+
+Recorded outputs:
+
+- `docs/MODEL_FAITHFUL_EXPLAINABILITY_RERUN_20260516.md`
+- `docs/external_top_models_repro/metrics/model_faithful_cps_by_dataset_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/model_faithful_explainability_by_dataset_artifacts_20260516.csv`
+- `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_by_dataset_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_by_dataset_artifacts_20260516.csv`
+
+The refreshed figure packet manifest has `132/132` generated sources and no
+missing entries.
 
 ## Paper-Safe Statement
 
