@@ -55,6 +55,7 @@ Important source-status caveat:
 | Document figure/table deliverable status by manuscript ID | Done with blockers | `docs/FIGURE_DELIVERABLES_STATUS.md` |
 | Document manuscript protocol corrections | Done | `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md` |
 | Resolve promoted CPS/TCN anchor-space mismatch | Done with manuscript text update required | `docs/CPS_IDWS_ARCHITECTURE_AUDIT_20260514.md`; all-dataset model-faithful Integrated-Gradients CPS/IDWS rerun complete; current CosMx TCN from the all-dataset CPS score file generated 6 promoted-IDWS combinations and 1,620 IDWS signature rows; CNE-max retained as sensitivity/sanity check |
+| Recover T-cell/MHC downstream analysis | Done for CosMx with wording caveat | `docs/TCELL_ACTIVATION_RECOVERY_20260516.md`; `scripts/run_tcell_activation_recovery.py`; 47 graphs, 16,296 T-cell centers, 174,430 event rows, 172 tested comparisons, 15 BY-significant q <= 0.05 associations |
 | Inventory reviewer-requested ablation status | Done with blockers | `docs/REVIEWER_ABLATION_STATUS.md` |
 | Final submission audit | Done with blockers | `docs/SUBMISSION_READY_AUDIT_REPORT.md` |
 | End-to-end regeneration of all manuscript figures | Blocked | Required source assets and figure inputs absent from this repo |
@@ -84,7 +85,7 @@ Important source-status caveat:
 | R2.5 | Systematic ablation of subgraph parameters, edge thresholds, CPS exponent, aggregation, label noise. | Sensitivity/ablation figures and tables. | Partial/blocked. Some older outputs exist; not source-of-truth and not mapped to final figures. |
 | R2.6 | Consolidated reproducibility appendix/table. | Seeds, software versions, exact configs, preprocessing/QC, run scripts. | Partial. CosMx source-of-truth packet has runtime/config/split details; IMC/CODEX raw/reference/regenerated manifests and fresh promoted runs are ready, but figure/downstream artifacts remain incomplete. |
 | R2.7 | Baseline parity and additional baselines. | Baseline configs/results and fair-comparison explanation. | Partial. Only current known-version IMC CITRUS is complete. Old CosMx baselines are split-compatible reference only; CosMx reruns and remaining IMC/CODEX baselines require full scheduled runs. |
-| R2.8 | Effect sizes and CIs with multiple-testing family definitions. | TCN/CPS statistical tables. | Partial. Current model-faithful CPS/TCN run generated marker signatures with BY q-values, Cliff's delta, and CIs; sparse CCA and broader effect-size tables remain incomplete. |
+| R2.8 | Effect sizes and CIs with multiple-testing family definitions. | TCN/CPS statistical tables. | Partial. Current model-faithful CPS/TCN run generated marker signatures with BY q-values, Cliff's delta, and CIs. The CosMx T-cell/MHC recovery pass also reports BY q-values, Cliff's delta, and bootstrap median-difference CIs. Sparse CCA and broader effect-size tables remain incomplete. |
 | R2.9 | Figures/tables: colorbars, CPS exponent p, sCCA annotations/ranked lists, Fig. 1 lettering. | Regenerated figure set and supplemental ranked lists. | Partial. Model-faithful CPS/TCN p=3 artifacts now exist and figure-packet sources are complete; final multi-panel assembly, sCCA ranked lists, and Fig. 1 lettering remain blocked/pending. |
 | R2.10 | Language/terminology/reorder methods/study design diagram/dataset summary table. | Edited manuscript, study design supplement, per-dataset summary table. | Partial. Per-dataset summary table exists in manuscript source and this repo has other-dataset summaries; study design figure not found. |
 | R2.11 | Minor suggestions: abstract, intro, methods defaults, results metrics, limitations, conclusion, references. | Edited manuscript and final limitation text. | Partial. This repo documents safe/unsafe claims; manuscript still needs final replacement of placeholders. |
@@ -115,6 +116,7 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
 - The primary promoted model is `uncertainty_heuristic_final`, chosen because it is near-tied in final 10 x 5 CV and materially stronger in the separate batch holdout.
 - Fresh promoted IMC/CODEX runs are complete from regenerated artifacts with dataset-specific preprocessing: IMC AUROC 0.7175000000 and CODEX AUROC 0.7298611111.
 - Promoted combined-model embeddings, model-faithful IDWS/CPS plots, per-graph plots, CosMx model-faithful CPS/TCN artifacts, and CosMx PCA/mislabeling inputs are regenerated; final multi-panel manuscript figure panels are not assembled.
+- CosMx T-cell/MHC recovery outputs are regenerated from current graphs, h5ad cell typing, and model-faithful CPS scores, but they support association-only language.
 - The `0.8223` value is validation/rescore evidence, not the final held-out benchmark.
 - Batch holdout is separate robustness evidence and does not replace the official 10 x 5 final metric.
 - The current top 10 x 5 model is `subgraph_attention_final`; it should be disclosed as the top-CV comparator, not promoted silently over the robustness choice.
@@ -130,6 +132,7 @@ See `docs/FIGURE_DELIVERABLES_STATUS.md` for the exact manuscript image list fro
 - Do not claim historical IMC/CODEX reference graphs/masks are regenerated submission artifacts.
 - Do not claim masks were generated fold-locally.
 - Do not claim `subgraph_attention_final` is the promoted paper model under the 2026-04-28.v2 decision.
+- Do not claim the recovered T-cell/MHC analysis proves causal activation or preserves the old macrophage-naive CD4+ headline without caveats.
 
 ## Minimum Submission Gate
 

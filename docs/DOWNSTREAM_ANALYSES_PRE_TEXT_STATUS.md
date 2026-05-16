@@ -47,6 +47,20 @@ make run-model-faithful-explainability EXECUTE=1
 make run-model-faithful-explainability EXECUTE=1 RESUME=1
 ```
 
+T-cell/MHC recovery pass:
+
+```bash
+python -m py_compile scripts/run_tcell_activation_recovery.py
+make -n run-tcell-activation-recovery-smoke
+make -n run-tcell-activation-recovery
+make run-tcell-activation-recovery-smoke
+make run-tcell-activation-recovery
+```
+
+The full run was executed before the Make targets were tightened to require
+`ALLOW_EXISTING=1` for an already-populated output root. Use
+`ALLOW_EXISTING=1` for an intentional rerun into the same dated root.
+
 Mislabeling/PCA run:
 
 ```bash
@@ -112,7 +126,7 @@ docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
 | Mislabeling/PCA | Done for CosMx promoted packet | Four CosMx PCA/mislabeling artifacts regenerated with model-faithful p=3 scores and copied into the latest figure packet | Final layout/export only |
 | Sparse CCA | Partial | Full-data CV completed for CosMx, IMC, and CODEX on 2026-05-12; IDWS correction does not change CCA inputs because CCA uses CNE embeddings and marker features; combined marker-program fits remain blocked by dense multi-hour runtime | Implement streaming or sampled combined-fit wrapper, then run marker-program models to completion |
 | TCN | Regenerated for CosMx; text update required | h5ad cell-typing inputs were found under `/banach1/shay/cosmx_cell_typing_notebook`; the current all-dataset-score model-faithful CPS/TCN run produced 6 promoted-IDWS combinations and 1,620 IDWS signature rows; IMC/CODEX only have numeric cluster pickles, not named TCN cell-type annotations | Assemble final Figure 4/supplement panels and update methods to describe model-faithful attribution-weighted CNE anchors for set2set classifier variants |
-| T-cell analysis | Formally blocked | CLI help works, but runtime code still depends on an unfrozen cell typing file and has unresolved runtime defects: `record` is used before assignment, several imports are missing, old graph paths remain, and variable typos remain | Repair script, freeze cell typing CSV, smoke run, then full run |
+| T-cell analysis | Recovered for CosMx; manuscript wording must be softened | New auditable recovery path completed with current CosMx graphs, h5ad cell typing, and model-faithful CPS scores; 47 graphs, 16,296 T-cell centers, 174,430 event rows, 172 tested comparisons, and 15 BY-significant q <= 0.05 associations | Assemble final panel and describe as T-cell/MHC association, not causal activation; IMC/CODEX remain blocked for named cell-type inputs |
 | Reviewer ablations/sensitivity | Formally blocked except completed baseline and transfer summaries | Same-split Augur/CITRUS/Space-GM summaries are complete where supported; whole graph, permutation, marker/k/MS/sampling, aggregation, baseline batch holdout, CIs/effect sizes are not frozen | Decide which ablations are required for the response and run them with smoke-first wrappers |
 
 ## Generated Mislabeling/PCA Artifacts
@@ -153,14 +167,51 @@ Recorded outputs:
 The refreshed figure packet manifest has `132/132` generated sources and no
 missing entries.
 
+## 2026-05-16 T-cell/MHC Recovery Pass
+
+The legacy `scripts/3_3_sub_tcell_analysis.py` path remains unsuitable as a
+runtime path, but a new auditable recovery script completed one CosMx pass using
+the current submission artifacts:
+
+- Script: `scripts/run_tcell_activation_recovery.py`
+- Run root: `/banach1/shay/submission_ready_20260428/downstream_runs/tcell_activation_model_faithful_cps_20260516_001`
+- Summary: `docs/external_top_models_repro/metrics/tcell_activation_recovery_summary_20260516.csv`
+- Tests: `docs/external_top_models_repro/metrics/tcell_activation_recovery_tests_20260516.csv`
+- Manifest: `docs/external_top_models_repro/manifests/tcell_activation_recovery_artifacts_20260516.csv`
+- Detailed audit: `docs/TCELL_ACTIVATION_RECOVERY_20260516.md`
+
+Result:
+
+| Metric | Value |
+|---|---:|
+| Graphs processed | 47 |
+| CPS score rows | 158,777 |
+| Unique scored cells | 88,660 |
+| T-cell centers processed | 16,296 |
+| Event rows | 174,430 |
+| Tested comparisons | 172 |
+| BY-significant q <= 0.05 comparisons | 15 |
+
+Interpretation:
+
+- The strongest positive-label effects were CD8 T cells near
+  HLA-B/HLA-C-expressing endothelial cells.
+- The old macrophage-naive CD4 headline is weak under the recovered analysis:
+  one `CD4_Naive`/`Macrophage`/`HLA-DPB1` label-0 comparison is BY-significant,
+  but the median CPS difference is very small.
+- This supports a cautious T-cell/MHC association panel, not a causal activation
+  claim.
+
 ## Paper-Safe Statement
 
 Before text edits, the repo has regenerated the promoted performance summaries,
 same-split baseline summaries, promoted figure input packet, CosMx
-mislabeling/PCA artifacts, and model-faithful CPS/TCN artifacts. Sparse CCA CV is
-complete, but sparse CCA marker programs, T-cell analysis, and the remaining
-reviewer ablations are not paper-safe unless the blocked steps above are
-completed or the claims are removed/scoped in the manuscript and response.
+mislabeling/PCA artifacts, model-faithful CPS/TCN artifacts, and a CosMx
+T-cell/MHC recovery table/panel input. Sparse CCA CV is complete, but sparse CCA
+marker programs and the remaining reviewer ablations are not paper-safe unless
+the blocked steps above are completed or the claims are removed/scoped in the
+manuscript and response. The T-cell result is paper-safe only with cautious
+association language.
 
 ## 2026-05-12 Reference Search and Sparse CCA Update
 

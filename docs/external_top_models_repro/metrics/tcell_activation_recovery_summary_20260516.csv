@@ -1,0 +1,2 @@
+analysis,dataset,event_rows,graphs,output_root,score_rows,significant_q05,tcell_centers_processed,tested_comparisons,unique_scored_cells
+tcell_activation_model_faithful_cps,cosmx,174430,47,/banach1/shay/submission_ready_20260428/downstream_runs/tcell_activation_model_faithful_cps_20260516_001,158777,15,16296,172,88660

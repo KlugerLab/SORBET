@@ -134,6 +134,27 @@ Avoid:
 
 > The CNE-max surrogate is the primary set2set explainability result.
 
+## Replacement Language: T-cell / MHC Recovery
+
+Use cautious association language:
+
+> A targeted T-cell/MHC recovery analysis used model-faithful CPS scores to test
+> whether T cells near MHC-expressing APCs had shifted CPS distributions. The
+> strongest positive-label effects were observed for CD8+ T cells near
+> HLA-B/HLA-C-expressing endothelial cells. CD4+ T cells showed weaker class-II
+> APC-associated shifts, including a naive-CD4/macrophage HLA-DPB1 comparison.
+> These results support tissue-context prioritization but should be interpreted
+> as proximity associations rather than causal activation mechanisms.
+
+Avoid:
+
+> The model identifies a distinct macrophage-naive CD4+ T-cell interaction
+> indicative of response to immunotherapy.
+
+Avoid:
+
+> The T-cell analysis proves T-cell activation.
+
 ## Replacement Language: Robustness Caveats
 
 Use:
@@ -153,3 +174,4 @@ Use:
 - Frame IMC as more variable and calibration-limited than CODEX unless follow-up dataset-specific modeling improves it.
 - Replace CPS/IDWS same-space language with the model-faithful attribution-weighted CNE anchor correction above for set2set models.
 - Use the model-faithful CPS/TCN run (`docs/CPS_IDWS_ARCHITECTURE_AUDIT_20260514.md`) for Figure 4 and TCN supplementary panels, not the old model-SE p=2 run. Keep the CNE-max TCN run as a sensitivity/sanity-check result rather than the primary submission claim.
+- Use the recovered T-cell/MHC analysis (`docs/TCELL_ACTIVATION_RECOVERY_20260516.md`) only with association-language caveats; do not preserve the older macrophage-naive CD4+ activation wording as a headline.
