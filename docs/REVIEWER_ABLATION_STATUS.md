@@ -30,7 +30,7 @@ Source-of-truth benchmark:
 | Subgraph overlap / sampling frequency | Mask manifest gives 47 graphs and 430 subgraphs; no reviewer-ready overlap/frequency figure found | Partial | Use counts only; do not claim overlap/frequency analysis is complete |
 | IMC/CODEX promoted-model robustness | Regenerated artifacts and fresh promoted runs complete under `/banach1/shay/submission_ready_20260428/` | Complete with mixed result | Both support transfer under dataset-specific normalization; IMC is more variable and calibration-limited |
 | Promoted explainability artifacts | CosMx/IMC/CODEX combined embeddings, IDWS/CPS, per-graph plots, and CosMx PCA/mislabeling outputs regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` | Complete for scoped downstream inputs; final manuscript panels not assembled | Use as regenerated figure inputs, not as held-out performance evidence |
-| Sparse CCA, TCN, and T-cell downstream analyses | Entry points compile or show CLI help after minor repair, but required frozen inputs/wrappers are absent | Formally blocked | Do not claim these panels are regenerated until the input packet and non-overwriting run wrappers are frozen |
+| Sparse CCA, TCN, and T-cell downstream analyses | TCN is now regenerated with model-faithful CPS and non-overwriting wrappers; sparse CCA CV is complete but combined marker-program fits remain incomplete; T-cell analysis remains blocked | TCN complete, sparse CCA partial, T-cell blocked | TCN panels can be used after manuscript methods are updated; do not claim sparse CCA marker programs or T-cell panels are regenerated |
 
 ## Local Candidate Roots
 
@@ -80,7 +80,7 @@ Regenerated promoted IMC/CODEX graph, mask, and run artifacts were produced by t
 
 ## Commands To Prepare Before Launching Large Jobs
 
-No additional full reviewer ablation jobs were launched in this pass beyond the promoted IMC/CODEX transfer run and same-split classical baselines. The CosMx PCA/mislabeling downstream figure input was regenerated from the promoted reasoning packet. Before launching any remaining full ablation job, create a smoke command for one repeat and one fold.
+No additional full reviewer ablation jobs were launched in this pass beyond the promoted IMC/CODEX transfer run, same-split classical baselines, CosMx PCA/mislabeling, and model-faithful CPS/TCN. Before launching any remaining full ablation job, create a smoke command for one repeat and one fold.
 
 Candidate command surfaces/scripts to audit:
 
@@ -112,6 +112,7 @@ Only the following robustness items are currently ready:
 - fresh promoted IMC/CODEX transfer results, with both supportive under dataset-specific preprocessing and IMC more variable
 - promoted CosMx/IMC/CODEX explainability artifacts for embeddings, IDWS/CPS, and per-graph visualization
 - CosMx PCA/mislabeling figure inputs generated from the promoted reasoning packet
+- model-faithful CPS/TCN artifacts generated from the promoted set2set model, with targeted occlusion validation
 - current same-split Augur/CITRUS/Space-GM baseline summaries where supported
 
 The following remain blockers for response-ready claims:
@@ -120,5 +121,5 @@ The following remain blockers for response-ready claims:
 - label permutation control
 - marker/k/MS/sampling sensitivity with non-leaky inputs
 - baseline batch holdout
-- confidence intervals/effect sizes
+- confidence intervals/effect sizes outside the regenerated TCN marker-signature tables
 - operating-point metrics beyond PR-AUC/Brier/ECE

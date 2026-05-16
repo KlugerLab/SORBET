@@ -86,6 +86,7 @@ def _idws_cache_metadata(
     cell_embedding_npz: Path,
     subgraph_embedding_npz: Path,
     idws_anchor_mode: str,
+    precomputed_scores_npz: Optional[Path],
     chosen_p: float,
     p_list: List[float],
     n_pcs: int,
@@ -96,6 +97,7 @@ def _idws_cache_metadata(
         "cell_embedding_npz": str(cell_embedding_npz.resolve()),
         "subgraph_embedding_npz": str(subgraph_embedding_npz.resolve()),
         "idws_anchor_mode": str(idws_anchor_mode),
+        "precomputed_scores_npz": str(precomputed_scores_npz.resolve()) if precomputed_scores_npz else "",
         "chosen_p": float(chosen_p),
         "p_list": [float(p) for p in p_list],
         "n_pcs": int(n_pcs),
@@ -107,7 +109,7 @@ def _idws_cache_metadata(
 def _same_idws_cache_metadata(a: dict, b: dict) -> bool:
     if set(a) != set(b):
         return False
-    for key in ("cell_embedding_npz", "subgraph_embedding_npz", "distance", "idws_anchor_mode"):
+    for key in ("cell_embedding_npz", "subgraph_embedding_npz", "distance", "idws_anchor_mode", "precomputed_scores_npz"):
         if str(a.get(key)) != str(b.get(key)):
             return False
     for key in ("chosen_p",):
@@ -130,6 +132,22 @@ def to_plain_nested_dict(d):
 def load_npz_embeddings(npz_path: Path) -> dict:
     d = np.load(npz_path, allow_pickle=True)
     return {k: d[k] for k in d.files}
+
+def load_precomputed_cell_scores(scores_npz: Path, cell_npz: dict) -> np.ndarray:
+    d = load_npz_embeddings(scores_npz)
+    if "significance" not in d:
+        raise ValueError(f"{scores_npz} missing required 'significance' array")
+    scores = np.asarray(d["significance"], dtype=float).reshape(-1)
+    expected_n = len(cell_npz["subgraphs"])
+    if len(scores) != expected_n:
+        raise ValueError(f"{scores_npz} score length {len(scores)} != cell rows {expected_n}")
+    for key in ("subgraphs", "vertices"):
+        if key in d:
+            observed = np.asarray(d[key]).astype(str if key == "subgraphs" else int)
+            expected = np.asarray(cell_npz[key]).astype(str if key == "subgraphs" else int)
+            if len(observed) != len(expected) or not np.all(observed == expected):
+                raise ValueError(f"{scores_npz} key {key!r} is not aligned to cell embedding rows")
+    return scores
 
 def build_idws_anchor_embeddings(cell_npz: dict, sub_npz: dict, anchor_mode: str) -> Tuple[np.ndarray, np.ndarray]:
     """
@@ -285,6 +303,7 @@ def compute_from_raw_inputs(
     h5ad_5612: Path,
     h5ad_5619: Path,
     idws_anchor_mode: str = "model_se",
+    precomputed_scores_npz: Optional[Path] = None,
     chosen_p: float = 2.0,
     p_list: Optional[List[float]] = None,
     n_pcs: int = 10,
@@ -326,6 +345,7 @@ def compute_from_raw_inputs(
         cell_embedding_npz=cell_embedding_npz,
         subgraph_embedding_npz=subgraph_embedding_npz,
         idws_anchor_mode=idws_anchor_mode,
+        precomputed_scores_npz=precomputed_scores_npz,
         chosen_p=chosen_p,
         p_list=p_list,
         n_pcs=n_pcs,
@@ -350,38 +370,41 @@ def compute_from_raw_inputs(
         cell_npz = load_pickle(cell_npz_path)
     else:
         cell_npz = load_npz_embeddings(cell_embedding_npz)
-        sub_npz = load_npz_embeddings(subgraph_embedding_npz)
-        cell_embedding = cell_npz["embeddings"].astype(float)
-        subgraph_embedding, subgraph_labels = build_idws_anchor_embeddings(
-            cell_npz,
-            sub_npz,
-            anchor_mode=idws_anchor_mode,
-        )
+        if precomputed_scores_npz is not None:
+            chosen_scores = load_precomputed_cell_scores(precomputed_scores_npz, cell_npz)
+        else:
+            sub_npz = load_npz_embeddings(subgraph_embedding_npz)
+            cell_embedding = cell_npz["embeddings"].astype(float)
+            subgraph_embedding, subgraph_labels = build_idws_anchor_embeddings(
+                cell_npz,
+                sub_npz,
+                anchor_mode=idws_anchor_mode,
+            )
 
-        from sklearn.decomposition import PCA
+            from sklearn.decomposition import PCA
 
-        pca = PCA()
-        cell_pcs = pca.fit_transform(cell_embedding)[:, : int(n_pcs)]
-        sub_pcs = pca.transform(subgraph_embedding)[:, : int(n_pcs)]
+            pca = PCA()
+            cell_pcs = pca.fit_transform(cell_embedding)[:, : int(n_pcs)]
+            sub_pcs = pca.transform(subgraph_embedding)[:, : int(n_pcs)]
 
-        idw_scores = cell_niche_significance_idw(
-            cell_pcs,
-            sub_pcs,
-            subgraph_labels,
-            p=p_list,
-            distance=distance,
-            k=int(k),
-        )
-        if chosen_p not in idw_scores:
-            found = None
-            for kk in idw_scores.keys():
-                if float(kk) == float(chosen_p):
-                    found = kk
-                    break
-            if found is None:
-                raise KeyError(f"chosen_p={chosen_p} not found in idw scores keys {list(idw_scores.keys())[:10]}")
-            chosen_p = found
-        chosen_scores = np.array(idw_scores[chosen_p], dtype=float)
+            idw_scores = cell_niche_significance_idw(
+                cell_pcs,
+                sub_pcs,
+                subgraph_labels,
+                p=p_list,
+                distance=distance,
+                k=int(k),
+            )
+            if chosen_p not in idw_scores:
+                found = None
+                for kk in idw_scores.keys():
+                    if float(kk) == float(chosen_p):
+                        found = kk
+                        break
+                if found is None:
+                    raise KeyError(f"chosen_p={chosen_p} not found in idw scores keys {list(idw_scores.keys())[:10]}")
+                chosen_p = found
+            chosen_scores = np.array(idw_scores[chosen_p], dtype=float)
         if chosen_scores_path is not None:
             np.save(chosen_scores_path, chosen_scores)
         if chosen_scores_meta_path is not None:
@@ -2008,6 +2031,15 @@ def main() -> None:
     parser.add_argument("--h5ad-5619", default="adata_combined_fovs_scvi_2.h5ad")
     parser.add_argument("--cell-embedding-npz", default="cell_embedding.npz")
     parser.add_argument("--subgraph-embedding-npz", default="subgraph_embedding.npz")
+    parser.add_argument(
+        "--precomputed-scores-npz",
+        default="",
+        help=(
+            "Optional NPZ containing per-cell significance scores aligned to "
+            "--cell-embedding-npz. When provided, the TCN pipeline uses these "
+            "scores directly instead of recomputing CPS/IDWS anchors."
+        ),
+    )
     parser.add_argument("--graphs-dir", default="data/CosMx/graphs", help="CosMx OmicsGraph directory used for TCN neighborhoods.")
     parser.add_argument("--marker-data-key", default="non_normalized", help="Graph node-data key used for marker-effect analyses.")
     parser.add_argument(
@@ -2058,6 +2090,7 @@ def main() -> None:
         pipeline = compute_from_raw_inputs(
             cell_embedding_npz=root / args.cell_embedding_npz,
             subgraph_embedding_npz=root / args.subgraph_embedding_npz,
+            precomputed_scores_npz=(root / args.precomputed_scores_npz if args.precomputed_scores_npz else None),
             h5ad_5612=root / args.h5ad_5612,
             h5ad_5619=root / args.h5ad_5619,
             graphs_dir=root / args.graphs_dir,

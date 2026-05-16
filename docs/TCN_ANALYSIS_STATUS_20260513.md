@@ -171,3 +171,68 @@ Updated paper-safe interpretation:
   subgraph for set2set classifier variants.
 - It is not safe to claim saved set2set SE embeddings share CNE space by
   construction.
+
+## 2026-05-16 Model-Faithful CPS Update
+
+The primary submission route now uses model-faithful CNE attributions rather
+than the CNE-max surrogate. The implementation computes Integrated Gradients
+through the trained set2set readout and classifier head, then forms
+label-supporting attribution-weighted CNE anchors for IDWS/CPS.
+
+Completed commands:
+
+```bash
+make run-model-faithful-cps \
+  FAITHFUL_CPS_OUTPUT_ROOT=/banach1/shay/submission_ready_20260428/downstream_runs/model_faithful_cps_20260516_001
+
+make run-tcn-analysis-model-faithful \
+  TCN_MODEL_FAITHFUL_OUTPUT_ROOT=/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_20260516_001
+
+make summarize-tcn-analysis-model-faithful \
+  TCN_MODEL_FAITHFUL_OUTPUT_ROOT=/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_20260516_001
+```
+
+Attribution/IDWS summary:
+
+- subgraphs/cells: `430` / `158,777`
+- IG steps/baseline: `24` / zero baseline
+- CPS AUROC/PR-AUC versus original graph label: `0.9835202479` /
+  `0.9791095403`
+- score range: `[-0.9999821918, 0.9994567359]`
+- all-cell threshold split at `|CPS| >= 0.5`: `60,937` CPS-positive,
+  `91,009` CPS-negative, `6,831` ambiguous
+
+Occlusion validation:
+
+- 5% top-attribution CNE occlusion class-logit drop: `0.8075460922`, versus
+  random `0.5266514250` and low-attribution `0.2384153876`.
+- 10% top-attribution CNE occlusion class-logit drop: `1.6532154505`, versus
+  random `1.0532479102` and low-attribution `0.5119006201`.
+- Top-attribution occlusion exceeded random occlusion in `98.84%` and `99.77%`
+  of subgraphs at 5% and 10%, respectively.
+
+TCN summary:
+
+- run root:
+  `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_20260516_001`
+- IDWS-significant TCN combinations at BY `q < 0.05`: `7`
+- original-label significant TCN combinations at BY `q < 0.05`: `8`
+- IDWS signature rows: `1,800`
+- original-label signature rows: `2,000`
+- generated figure/table artifacts: `102`
+
+Recorded outputs:
+
+- `docs/external_top_models_repro/metrics/model_faithful_cps_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/model_faithful_cps_artifacts_20260516.csv`
+- `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_artifacts_20260516.csv`
+
+Updated paper-safe interpretation:
+
+- Use the model-faithful CPS/TCN run as the primary set2set explainability
+  result.
+- Keep the CNE-max run as a sensitivity/sanity-check result showing that a
+  same-space CNE surrogate also recovers non-empty TCN signal.
+- Do not present the old model-SE IDWS run or the CNE-max surrogate as the
+  primary explanation of the promoted set2set classifier.

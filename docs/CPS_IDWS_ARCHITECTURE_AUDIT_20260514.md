@@ -121,21 +121,85 @@ Recorded summaries:
 - `docs/external_top_models_repro/metrics/tcn_cne_max_cps_summary_20260514.csv`
 - `docs/external_top_models_repro/manifests/tcn_cne_max_cps_artifacts_20260514.csv`
 
+## 2026-05-16 Model-Faithful CPS Result
+
+The safer reviewer-facing path is now implemented and validated: explain the
+actual `set2set` classifier rather than replacing it with a max-pooling
+surrogate for CPS. The new script computes Integrated Gradients at the CNE level
+through the trained set2set readout/head, then builds one attribution-weighted
+CNE-space anchor per labeled subgraph. This keeps the final classifier unchanged
+and makes the cell scores faithful to the model used for prediction.
+
+Primary command:
+
+```bash
+make run-model-faithful-cps \
+  FAITHFUL_CPS_OUTPUT_ROOT=/banach1/shay/submission_ready_20260428/downstream_runs/model_faithful_cps_20260516_001
+
+make run-tcn-analysis-model-faithful \
+  TCN_MODEL_FAITHFUL_OUTPUT_ROOT=/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_20260516_001
+```
+
+Attribution run:
+
+- run root:
+  `/banach1/shay/submission_ready_20260428/downstream_runs/model_faithful_cps_20260516_001`
+- method: Integrated Gradients over CNEs, then label-support-weighted CNE anchor
+  pooling
+- model: promoted `uncertainty_heuristic_final` combined CosMx model
+- subgraphs/cells: `430` subgraphs, `158,777` cell rows
+- IG steps/baseline: `24`, zero baseline
+- IDWS p: `3`
+- CPS AUROC/PR-AUC versus original graph label: `0.9835202479` /
+  `0.9791095403`
+- score range: `[-0.9999821918, 0.9994567359]`
+- all-cell sign split: `64,478` positive, `94,299` negative
+- all-cell threshold split at `|CPS| >= 0.5`: `60,937` CPS-positive,
+  `91,009` CPS-negative, `6,831` ambiguous
+
+Faithfulness validation by targeted occlusion:
+
+| Occluded CNE fraction | Top-attribution class-logit drop | Random drop | Low-attribution drop | Top > random | Top > low |
+|---:|---:|---:|---:|---:|---:|
+| 0.05 | 0.8075460922 | 0.5266514250 | 0.2384153876 | 0.9883720930 | 1.0000000000 |
+| 0.10 | 1.6532154505 | 1.0532479102 | 0.5119006201 | 0.9976744186 | 1.0000000000 |
+
+TCN rerun from the model-faithful CPS scores:
+
+- run root:
+  `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_20260516_001`
+- IDWS-significant TCN combinations: `7`
+- original-label significant TCN combinations: `8`
+- IDWS signature rows: `1,800`
+- original-label signature rows: `2,000`
+- generated TCN figure/table artifacts: `102`
+
+Recorded summaries:
+
+- `docs/external_top_models_repro/metrics/model_faithful_cps_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/model_faithful_cps_artifacts_20260516.csv`
+- `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_artifacts_20260516.csv`
+
 ## Recommendation
 
 Keep `uncertainty_heuristic_final` as the promoted classifier, but revise CPS/IDWS
 for the set2set architecture:
 
 1. Do not use saved set2set SE embeddings as CPS anchors for the paper.
-2. Use `cne_max` anchors as the primary CPS definition because it restores the
-   manuscript's same-space max-pooling premise while leaving the promoted
-   classifier unchanged.
-3. Use `p=3` and `|CPS| >= 0.5` for the primary TCN analysis because that matches
+2. Use the Integrated-Gradients, attribution-weighted CNE anchors as the primary
+   CPS definition because this explains the actual set2set classifier used for
+   prediction and is supported by targeted occlusion validation.
+3. Treat `cne_max` as a useful sensitivity/sanity-check run, not the primary
+   submission claim, because it restores the old max-pooling premise but does
+   not directly explain the set2set readout.
+4. Use `p=3` and `|CPS| >= 0.5` for the primary TCN analysis because that matches
    the manuscript's stated CPS/TCN convention and was not chosen by optimizing
    downstream marker significance.
-4. Report `cne_mean`/`cne_median` only as sensitivity analyses if included.
-5. Update manuscript methods to say that for set2set classifier variants, CPS
-   anchors are recomputed in CNE space by pooling CNEs over each labeled
+5. Report `cne_max`, `cne_mean`, and `cne_median` only as sensitivity analyses
+   if included.
+6. Update manuscript methods to say that for set2set classifier variants, CPS
+   anchors are attribution-weighted CNE-space summaries of each labeled
    subgraph; the learned set2set graph embedding is used for classification,
    not as the CPS anchor.
 
@@ -150,7 +214,10 @@ for the set2set architecture:
 ## Claims Safe After Text Update
 
 - The promoted classifier remains `uncertainty_heuristic_final`.
-- CPS/IDWS can be made geometrically consistent with the manuscript premise by
-  using CNE-space max-pooled anchors.
-- Under that corrected CPS definition, the regenerated TCN pipeline produces
-  non-empty BY-significant IDWS TCN combinations and marker signatures.
+- CPS/IDWS can be made model-faithful for the set2set classifier by using
+  CNE-level Integrated Gradients through the trained readout and
+  attribution-weighted CNE anchors.
+- Under that corrected CPS definition, targeted occlusion confirms that highly
+  attributed CNEs affect the class logit more than random or low-attribution
+  CNEs, and the regenerated TCN pipeline produces non-empty BY-significant IDWS
+  TCN combinations and marker signatures.

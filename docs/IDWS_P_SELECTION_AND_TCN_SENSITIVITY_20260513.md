@@ -118,9 +118,9 @@ promoted model family, because the selected `uncertainty_heuristic_final` model
 uses `set2set` pooling rather than max-pooling. Set2set SEs are learned graph
 readout vectors, not guaranteed same-space CNE anchors.
 
-The corrected paper path is therefore not to tune `p` upward for downstream TCN
-success. Instead, CPS/IDWS uses CNE-space max-pooled anchors with the manuscript
-`p=3` convention:
+The intermediate correction was therefore not to tune `p` upward for downstream
+TCN success. Instead, CPS/IDWS used CNE-space max-pooled anchors with the
+manuscript `p=3` convention:
 
 - anchor mode: `cne_max`
 - p: `3`
@@ -148,3 +148,48 @@ Paper-safe interpretation after this correction:
   downstream-optimized parameter.
 - The key methodological change is the anchor space, not the IDWS equation.
 - Saved set2set SEs should not be described as same-space CPS anchors.
+- The CNE-max run is now a sensitivity/sanity-check result rather than the
+  primary set2set explainability claim.
+
+## 2026-05-16 Model-Faithful Primary CPS
+
+The primary submission path now keeps the same `p=3` convention but replaces the
+CNE-max surrogate with model-faithful attribution-weighted anchors. The
+attribution script computes Integrated Gradients at the CNE level through the
+trained set2set readout/head and uses label-supporting attribution weights to
+build one CNE-space anchor per labeled subgraph.
+
+Primary run roots:
+
+- CPS attribution:
+  `/banach1/shay/submission_ready_20260428/downstream_runs/model_faithful_cps_20260516_001`
+- TCN:
+  `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_20260516_001`
+
+Result:
+
+- IDWS p: `3`
+- IDWS-significant TCN combinations at BY `q < 0.05`: `7`
+- original-label significant TCN combinations at BY `q < 0.05`: `8`
+- IDWS signature rows: `1,800`
+- generated figure/table artifacts: `102`
+- CPS score AUROC versus original graph label: `0.9835202479`
+- CPS score PR-AUC versus original graph label: `0.9791095403`
+- targeted occlusion validates faithfulness: top-attribution CNE removal
+  produced larger class-logit drops than random or low-attribution removal at
+  both 5% and 10% occlusion.
+
+Recorded outputs:
+
+- `docs/external_top_models_repro/metrics/model_faithful_cps_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/model_faithful_cps_artifacts_20260516.csv`
+- `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_summary_20260516.csv`
+- `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_artifacts_20260516.csv`
+
+Updated paper-safe interpretation:
+
+- `p=3` remains the manuscript/default CPS exponent and was not selected by
+  downstream marker discovery.
+- The model-faithful attribution route should be the primary explainability
+  result for the promoted set2set model.
+- CNE-max should be reported only as a sensitivity/sanity check if included.

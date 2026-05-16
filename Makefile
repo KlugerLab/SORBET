@@ -18,8 +18,20 @@ TCN_Q_THRESHOLD ?= 0.05
 TCN_DOCKER_IMAGE ?= sorbet:latest
 TCN_CHOSEN_P ?= 3.0
 TCN_IDWS_ANCHOR_MODE ?= cne_max
+TCN_PRECOMPUTED_SCORES_NPZ ?=
 TCN_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/tcn_cne_max_cps_summary_20260514.csv
 TCN_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/tcn_cne_max_cps_artifacts_20260514.csv
+TCN_MODEL_FAITHFUL_CPS_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/model_faithful_cps_20260516_001
+TCN_MODEL_FAITHFUL_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/tcn_model_faithful_cps_$(shell date -u +%Y%m%dT%H%M%SZ)
+TCN_MODEL_FAITHFUL_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/tcn_model_faithful_cps_summary_20260516.csv
+TCN_MODEL_FAITHFUL_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/tcn_model_faithful_cps_artifacts_20260516.csv
+FAITHFUL_CPS_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/model_faithful_cps_$(shell date -u +%Y%m%dT%H%M%SZ)
+FAITHFUL_CPS_DOCKER_IMAGE ?= sorbet:latest
+FAITHFUL_CPS_IG_STEPS ?= 24
+FAITHFUL_CPS_BASELINE ?= zero
+FAITHFUL_CPS_RANDOM_TRIALS ?= 5
+FAITHFUL_CPS_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/model_faithful_cps_summary_20260516.csv
+FAITHFUL_CPS_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/model_faithful_cps_artifacts_20260516.csv
 IDWS_P_SELECTION_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/idws_p_selection_$(shell date -u +%Y%m%dT%H%M%SZ)
 IDWS_P_VALUES ?= 0.5 1 2 3 4 5 10
 IDWS_P_TIE_TOLERANCE ?= 0.005
@@ -66,8 +78,9 @@ EXECUTE ?=
 RESUME ?=
 EXECUTE_FLAG := $(if $(EXECUTE),--execute,)
 RESUME_FLAG := $(if $(RESUME),--resume,)
+TCN_PRECOMPUTED_SCORES_ARG := $(if $(TCN_PRECOMPUTED_SCORES_NPZ),--precomputed-scores-npz $(TCN_PRECOMPUTED_SCORES_NPZ),)
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-tcn-analysis-model-faithful summarize-tcn-analysis-model-faithful run-model-faithful-cps-smoke run-model-faithful-cps run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -131,10 +144,22 @@ select-idws-p:
 	$(PYTHON) scripts/select_idws_p.py --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --output-dir $(IDWS_P_SELECTION_ROOT) --p-values $(IDWS_P_VALUES) --default-p 2.0 --tie-tolerance $(IDWS_P_TIE_TOLERANCE) --n-pcs 10 --distance euclidean --idws-threshold $(TCN_IDWS_THRESH) --write-metrics $(IDWS_P_SELECTION_METRICS) --write-distribution $(IDWS_P_SELECTION_DISTRIBUTION) --write-summary $(IDWS_P_SELECTION_SUMMARY)
 
 run-tcn-analysis:
-	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(TCN_DOCKER_IMAGE) python scripts/4_tcn_analysis_combined_script.py --from-raw --mode all --outdir $(TCN_OUTPUT_ROOT)/figures --cache-dir $(TCN_OUTPUT_ROOT)/cache --h5ad-5612 $(CELL_TYPING_H5AD_5612) --h5ad-5619 $(CELL_TYPING_H5AD_5619) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --graphs-dir $(COSMX_GRAPH_ROOT) --marker-data-key non_normalized --chosen-p $(TCN_CHOSEN_P) --idws-anchor-mode $(TCN_IDWS_ANCHOR_MODE) --cell-types Mal,T.CD8,T.CD4,T.cell,B.cell,Macrophage,CAF --q-threshold $(TCN_Q_THRESHOLD) --idws-thresh $(TCN_IDWS_THRESH) --min-cells 100 --min-patients 10
+	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(TCN_DOCKER_IMAGE) python scripts/4_tcn_analysis_combined_script.py --from-raw --mode all --outdir $(TCN_OUTPUT_ROOT)/figures --cache-dir $(TCN_OUTPUT_ROOT)/cache --h5ad-5612 $(CELL_TYPING_H5AD_5612) --h5ad-5619 $(CELL_TYPING_H5AD_5619) --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz $(TCN_PRECOMPUTED_SCORES_ARG) --graphs-dir $(COSMX_GRAPH_ROOT) --marker-data-key non_normalized --chosen-p $(TCN_CHOSEN_P) --idws-anchor-mode $(TCN_IDWS_ANCHOR_MODE) --cell-types Mal,T.CD8,T.CD4,T.cell,B.cell,Macrophage,CAF --q-threshold $(TCN_Q_THRESHOLD) --idws-thresh $(TCN_IDWS_THRESH) --min-cells 100 --min-patients 10
 
 summarize-tcn-analysis:
 	$(PYTHON) scripts/summarize_tcn_run.py --run-root $(TCN_OUTPUT_ROOT) --chosen-p $(TCN_CHOSEN_P) --idws-threshold $(TCN_IDWS_THRESH) --write-summary $(TCN_SUMMARY_CSV) --write-manifest $(TCN_ARTIFACT_MANIFEST)
+
+run-tcn-analysis-model-faithful:
+	$(MAKE) run-tcn-analysis TCN_OUTPUT_ROOT=$(TCN_MODEL_FAITHFUL_OUTPUT_ROOT) TCN_PRECOMPUTED_SCORES_NPZ=$(TCN_MODEL_FAITHFUL_CPS_ROOT)/attribution_weighted_idws_scores.npz TCN_IDWS_ANCHOR_MODE=model_se
+
+summarize-tcn-analysis-model-faithful:
+	$(MAKE) summarize-tcn-analysis TCN_OUTPUT_ROOT=$(TCN_MODEL_FAITHFUL_OUTPUT_ROOT) TCN_SUMMARY_CSV=$(TCN_MODEL_FAITHFUL_SUMMARY_CSV) TCN_ARTIFACT_MANIFEST=$(TCN_MODEL_FAITHFUL_ARTIFACT_MANIFEST)
+
+run-model-faithful-cps-smoke:
+	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(FAITHFUL_CPS_DOCKER_IMAGE) python scripts/run_model_faithful_cps_attribution.py --model-root $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/models/combined --subgraphs-dir $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/_subgraphs_tmp --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --output-root $(FAITHFUL_CPS_OUTPUT_ROOT)_smoke --ig-steps 8 --baseline $(FAITHFUL_CPS_BASELINE) --max-subgraphs 5 --random-trials 2
+
+run-model-faithful-cps:
+	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(FAITHFUL_CPS_DOCKER_IMAGE) python scripts/run_model_faithful_cps_attribution.py --model-root $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/models/combined --subgraphs-dir $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/_subgraphs_tmp --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --output-root $(FAITHFUL_CPS_OUTPUT_ROOT) --ig-steps $(FAITHFUL_CPS_IG_STEPS) --baseline $(FAITHFUL_CPS_BASELINE) --random-trials $(FAITHFUL_CPS_RANDOM_TRIALS) --write-summary $(FAITHFUL_CPS_SUMMARY_CSV) --write-manifest $(FAITHFUL_CPS_ARTIFACT_MANIFEST)
 
 run-submission-baselines-smoke:
 	$(BASELINE_PYTHON) scripts/run_submission_baselines_same_splits.py --smoke --output-root $(BASELINE_OUTPUT_ROOT)_smoke --datasets $(BASELINE_DATASETS) --methods $(BASELINE_METHODS) --augur-workers $(BASELINE_AUGUR_WORKERS) --augur-subsample-size $(BASELINE_SMOKE_AUGUR_SUBSAMPLE_SIZE) --augur-n-subsamples $(BASELINE_SMOKE_AUGUR_N_SUBSAMPLES) --augur-n-trees $(BASELINE_SMOKE_AUGUR_N_TREES) --spacegm-num-iterations $(BASELINE_SMOKE_SPACEGM_NUM_ITERATIONS) --spacegm-num-eval-iterations $(BASELINE_SMOKE_SPACEGM_NUM_EVAL_ITERATIONS) --cytocommunity-epochs $(BASELINE_SMOKE_CYTOCOMMUNITY_EPOCHS) $(EXECUTE_FLAG) $(RESUME_FLAG)

@@ -102,10 +102,18 @@ from the CPS anchor space:
 
 > For set2set classifier variants, the learned set2set subgraph readout was used
 > for graph/subgraph classification, but not as the CPS anchor representation.
-> To preserve the CPS same-space assumption, each labeled subgraph anchor was
-> represented in CNE space by max-pooling the CNE embeddings of cells contained
-> in that subgraph. CPS was then computed by inverse-distance weighting from
-> each CNE to these labeled CNE-space anchors with `p = 3`.
+> Cell-level attribution was computed in CNE space by Integrated Gradients
+> through the trained set2set readout and classification head. Each labeled
+> subgraph anchor was then represented as an attribution-weighted CNE-space
+> summary of the cells in that subgraph, using label-supporting attribution
+> weights. CPS was computed by inverse-distance weighting from each CNE to these
+> labeled attribution-weighted anchors with `p = 3`.
+
+Faithfulness validation sentence:
+
+> We validated the CNE attributions by targeted occlusion: removing the most
+> attributed CNEs produced larger class-logit drops than random or
+> low-attribution CNE removal across subgraphs.
 
 Use for TCN thresholding:
 
@@ -121,6 +129,10 @@ Avoid:
 Avoid:
 
 > The old model-SE IDWS result is the promoted CPS/TCN result.
+
+Avoid:
+
+> The CNE-max surrogate is the primary set2set explainability result.
 
 ## Replacement Language: Robustness Caveats
 
@@ -139,5 +151,5 @@ Use:
   - CODEX CRC (`to-range`): AUROC 0.7298611111, PR-AUC 0.7824682540 across 50 splits.
 - Do not say IMC/CODEX inputs are unavailable; raw inputs and historical reference artifacts were found under `/banach1/joe/projects/SORBET/data`, and regenerated promoted runs have now completed under `/banach1/shay/submission_ready_20260428/`.
 - Frame IMC as more variable and calibration-limited than CODEX unless follow-up dataset-specific modeling improves it.
-- Replace CPS/IDWS same-space language with the CNE-space anchor correction above for set2set models.
-- Use the corrected CNE-max TCN run (`docs/CPS_IDWS_ARCHITECTURE_AUDIT_20260514.md`) for Figure 4 and TCN supplementary panels, not the old model-SE p=2 run.
+- Replace CPS/IDWS same-space language with the model-faithful attribution-weighted CNE anchor correction above for set2set models.
+- Use the model-faithful CPS/TCN run (`docs/CPS_IDWS_ARCHITECTURE_AUDIT_20260514.md`) for Figure 4 and TCN supplementary panels, not the old model-SE p=2 run. Keep the CNE-max TCN run as a sensitivity/sanity-check result rather than the primary submission claim.
