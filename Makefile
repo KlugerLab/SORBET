@@ -35,6 +35,14 @@ TCELL_ACTIVATION_SCORES_NPZ ?= $(FAITHFUL_CPS_BY_DATASET_ROOT)/cosmx/attribution
 TCELL_ACTIVATION_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/tcell_activation_recovery_summary_20260516.csv
 TCELL_ACTIVATION_TESTS_CSV ?= docs/external_top_models_repro/metrics/tcell_activation_recovery_tests_20260516.csv
 TCELL_ACTIVATION_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/tcell_activation_recovery_artifacts_20260516.csv
+TCELL_STYLE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/tcell_style_biology_imc_codex_20260517_002
+TCELL_STYLE_PANEL_ROOT ?= $(SUBMISSION_STAGE_ROOT)/paper_figures/tcell_style_biology_20260517_002
+TCELL_STYLE_IMC_METADATA ?= data/IMC/373Cohort1_IMCPanel1_all_data-AllCutpoints.txt
+TCELL_STYLE_CODEX_METADATA ?= /banach1/joe/projects/SORBET/data/CODEX/raw_data/CRC_clusters_neighborhoods_markers.csv
+TCELL_STYLE_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/tcell_style_biology_imc_codex_summary_20260517.csv
+TCELL_STYLE_TESTS_CSV ?= docs/external_top_models_repro/metrics/tcell_style_biology_imc_codex_tests_20260517.csv
+TCELL_STYLE_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/tcell_style_biology_imc_codex_artifacts_20260517.csv
+TCELL_STYLE_PANEL_MANIFEST ?= docs/external_top_models_repro/manifests/tcell_style_biology_panel_artifacts_20260517.csv
 FAITHFUL_CPS_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/model_faithful_cps_$(shell date -u +%Y%m%dT%H%M%SZ)
 FAITHFUL_CPS_DOCKER_IMAGE ?= sorbet:latest
 FAITHFUL_CPS_IG_STEPS ?= 24
@@ -94,7 +102,7 @@ DRY_RUN_FLAG := $(if $(DRY_RUN),--dry-run,)
 ALLOW_EXISTING_FLAG := $(if $(ALLOW_EXISTING),--allow-existing,)
 TCN_PRECOMPUTED_SCORES_ARG := $(if $(TCN_PRECOMPUTED_SCORES_NPZ),--precomputed-scores-npz $(TCN_PRECOMPUTED_SCORES_NPZ),)
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-model-faithful-explainability-smoke run-model-faithful-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-tcn-analysis-model-faithful summarize-tcn-analysis-model-faithful run-tcell-activation-recovery-smoke run-tcell-activation-recovery run-model-faithful-cps-smoke run-model-faithful-cps run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-model-faithful-explainability-smoke run-model-faithful-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-tcn-analysis-model-faithful summarize-tcn-analysis-model-faithful run-tcell-activation-recovery-smoke run-tcell-activation-recovery run-tcell-style-biology-smoke run-tcell-style-biology assemble-tcell-panel run-model-faithful-cps-smoke run-model-faithful-cps run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -180,6 +188,15 @@ run-tcell-activation-recovery-smoke:
 
 run-tcell-activation-recovery:
 	MPLCONFIGDIR=/tmp/matplotlib $(PYTHON) scripts/run_tcell_activation_recovery.py --graphs-dir $(COSMX_GRAPH_ROOT) --scores-npz $(TCELL_ACTIVATION_SCORES_NPZ) --h5ad 5612=$(CELL_TYPING_H5AD_5612) --h5ad 5619=$(CELL_TYPING_H5AD_5619) --output-root $(TCELL_ACTIVATION_OUTPUT_ROOT) --marker-data-key non_normalized --write-summary-csv $(TCELL_ACTIVATION_SUMMARY_CSV) --write-tests-csv $(TCELL_ACTIVATION_TESTS_CSV) --write-manifest $(TCELL_ACTIVATION_ARTIFACT_MANIFEST) $(DRY_RUN_FLAG) $(ALLOW_EXISTING_FLAG)
+
+run-tcell-style-biology-smoke:
+	MPLCONFIGDIR=/tmp/matplotlib $(PYTHON) scripts/run_tcell_style_biology.py --output-root $(TCELL_STYLE_OUTPUT_ROOT)_smoke --regenerated-root $(REGENERATED_ARTIFACT_ROOT) --cps-root $(FAITHFUL_CPS_BY_DATASET_ROOT) --imc-metadata $(TCELL_STYLE_IMC_METADATA) --codex-metadata $(TCELL_STYLE_CODEX_METADATA) --imc-exposure-quantile 0.75 --max-centers-per-graph 25 --n-bootstrap 100 $(DRY_RUN_FLAG) $(ALLOW_EXISTING_FLAG)
+
+run-tcell-style-biology:
+	MPLCONFIGDIR=/tmp/matplotlib $(PYTHON) scripts/run_tcell_style_biology.py --output-root $(TCELL_STYLE_OUTPUT_ROOT) --regenerated-root $(REGENERATED_ARTIFACT_ROOT) --cps-root $(FAITHFUL_CPS_BY_DATASET_ROOT) --imc-metadata $(TCELL_STYLE_IMC_METADATA) --codex-metadata $(TCELL_STYLE_CODEX_METADATA) --imc-exposure-quantile 0.75 --write-summary-csv $(TCELL_STYLE_SUMMARY_CSV) --write-tests-csv $(TCELL_STYLE_TESTS_CSV) --write-manifest $(TCELL_STYLE_ARTIFACT_MANIFEST) $(DRY_RUN_FLAG) $(ALLOW_EXISTING_FLAG)
+
+assemble-tcell-panel:
+	MPLCONFIGDIR=/tmp/matplotlib $(PYTHON) scripts/assemble_tcell_biology_panel.py --cosmx-root $(TCELL_ACTIVATION_OUTPUT_ROOT) --other-root $(TCELL_STYLE_OUTPUT_ROOT) --output-root $(TCELL_STYLE_PANEL_ROOT) --write-manifest $(TCELL_STYLE_PANEL_MANIFEST) $(DRY_RUN_FLAG)
 
 run-model-faithful-cps-smoke:
 	docker run --rm --gpus all --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 -w /workspace $(FAITHFUL_CPS_DOCKER_IMAGE) python scripts/run_model_faithful_cps_attribution.py --model-root $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/models/combined --subgraphs-dir $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/_subgraphs_tmp --cell-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/cell_embeddings.npz --subgraph-embedding-npz $(EXPLAINABILITY_OUTPUT_ROOT)/cosmx/sg_embeddings.npz --output-root $(FAITHFUL_CPS_OUTPUT_ROOT)_smoke --ig-steps 8 --baseline $(FAITHFUL_CPS_BASELINE) --max-subgraphs 5 --random-trials 2

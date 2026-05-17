@@ -8,7 +8,7 @@ Not fully submission-ready yet.
 
 The core CosMx top-model reproducibility packet is frozen and validated. The promoted model is now `uncertainty_heuristic_final`. The writeup/review commit is inspected, exact reviewer/figure requirements are mapped, shared storage has been inventoried, and protocol corrections are documented.
 
-The repo is still not fully submission-ready because manuscript-response placeholders remain, final multi-panel manuscript figures are not assembled, and several reviewer-requested ablations are not frozen. Core top-model validation, dataset-specific IMC/CODEX transfer runs, same-split classical baselines, IMC/CODEX regression checks, promoted explainability artifacts, the CosMx PCA/mislabeling figure inputs, and a CosMx T-cell/MHC recovery pass are now regenerated or validated.
+The repo is still not fully submission-ready because manuscript-response placeholders remain, most final multi-panel manuscript figures are not assembled, and several reviewer-requested ablations are not frozen. Core top-model validation, dataset-specific IMC/CODEX transfer runs, same-split classical baselines, IMC/CODEX regression checks, promoted explainability artifacts, the CosMx PCA/mislabeling figure inputs, CosMx/IMC/CODEX T-cell-style association panels, and a CosMx model-faithful TCN pass are now regenerated or validated.
 
 2026-05-11 update:
 
@@ -230,7 +230,6 @@ Validated:
 Blocked / pending:
 
 - final manuscript image regeneration
-- final T-cell/MHC panel assembly and cautious manuscript wording
 - sparse CCA figures/tables
 - final rendered IMC/CODEX Figure 6 image update
 
@@ -246,7 +245,9 @@ Figure restoration result:
 - The current CosMx model-faithful CPS/TCN run tied to the all-dataset CPS score file is staged at `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_by_dataset_20260516_001` and produced 6 promoted-IDWS TCN combinations, 1,620 IDWS signature rows, and 97 figure/table artifacts. The earlier single-dataset model-faithful TCN run produced 7 combinations and remains a cross-check.
 - The earlier CNE-max CPS/TCN run remains staged at `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_cne_max_cps_20260514_001` as a sensitivity/sanity-check result, not the primary set2set explainability claim.
 - A CosMx T-cell/MHC recovery pass is staged at `/banach1/shay/submission_ready_20260428/downstream_runs/tcell_activation_model_faithful_cps_20260516_001` and summarized in `docs/TCELL_ACTIVATION_RECOVERY_20260516.md`. It processed 47 graphs, 16,296 T-cell centers, 174,430 event rows, and 172 tested comparisons, with 15 BY-significant q <= 0.05 associations.
-- No final multi-panel manuscript figure images were assembled in this pass. Figure 6 still needs to be rendered from the updated results and should report IMC as supportive but variable.
+- IMC/CODEX T-cell-style association outputs are staged at `/banach1/shay/submission_ready_20260428/downstream_runs/tcell_style_biology_imc_codex_20260517_002` and summarized in `docs/TCELL_STYLE_BIOLOGY_IMC_CODEX_20260517.md`. IMC produced 53 tested comparisons with 1 BY-significant association; CODEX produced 127 tested comparisons with 19 BY-significant associations.
+- A combined CosMx/IMC/CODEX T-cell-style panel was assembled at `/banach1/shay/submission_ready_20260428/paper_figures/tcell_style_biology_20260517_002/tcell_style_biology_panel.png` and `.svg`.
+- Most final multi-panel manuscript figure images remain to be assembled. Figure 6 still needs to be rendered from the updated results and should report IMC as supportive but variable.
 
 ## T-cell / MHC Recovery
 
@@ -260,12 +261,17 @@ Small tracked outputs:
 - `docs/external_top_models_repro/metrics/tcell_activation_recovery_summary_20260516.csv`
 - `docs/external_top_models_repro/metrics/tcell_activation_recovery_tests_20260516.csv`
 - `docs/external_top_models_repro/manifests/tcell_activation_recovery_artifacts_20260516.csv`
+- `docs/external_top_models_repro/metrics/tcell_style_biology_imc_codex_summary_20260517.csv`
+- `docs/external_top_models_repro/metrics/tcell_style_biology_imc_codex_tests_20260517.csv`
+- `docs/external_top_models_repro/manifests/tcell_style_biology_imc_codex_artifacts_20260517.csv`
+- `docs/external_top_models_repro/manifests/tcell_style_biology_panel_artifacts_20260517.csv`
 
 Interpretation:
 
 - The strongest positive-label effects were CD8 T cells near HLA-B/HLA-C-expressing endothelial cells.
 - The previously claimed macrophage-naive CD4+ signal is weaker under the current model-faithful recovery pass: only `CD4_Naive`/`Macrophage`/`HLA-DPB1` in graph-label 0 is BY-significant, and its median CPS shift is very small.
-- The manuscript should describe this as a T-cell/MHC proximity association analysis, not as proof of T-cell activation or response mechanism.
+- The IMC/CODEX extension uses dataset-specific annotations and marker proxies. CODEX uses `ClusterName` as the per-cell type and retains `neighborhood name` / `neighborhood number final` as context metadata; IMC uses the typed CK/CD68/CD4/CD8 cutpoint file supplied under `data/IMC`.
+- The manuscript draft in `/tmp/SORBET_writeup_rev/Wrteup/sn-article.tex` has been edited to describe this as a T-cell/MHC marker-proximity association analysis, not as proof of T-cell activation or response mechanism.
 
 ## Reviewer Ablations
 
@@ -383,10 +389,10 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - GPU determinism is not bitwise guaranteed because PyTorch Geometric emits `scatter_reduce_cuda` deterministic warnings.
 - Batch holdout performance is lower than the official mixed-batch 10 x 5 CV scores and should not be used as the final primary metric.
 - IMC/CODEX regenerated promoted-model runs are complete with dataset-specific preprocessing; they should be reported as non-dominant same-split transfer results.
-- Promoted explainability outputs are regenerated and copied into an extensioned figure input packet, but final manuscript panel assembly/export remains outstanding.
+- Promoted explainability outputs are regenerated and copied into an extensioned figure input packet, but final manuscript panel assembly/export remains outstanding except for the assembled T-cell-style panel.
 - Sparse CCA CV is complete for CosMx, IMC, and CODEX, but sparse CCA marker-program model fitting remains blocked because the current dense combined-fit implementation projects to multi-hour runtime and was interrupted before complete paper-safe outputs. The IDWS correction does not change CCA inputs because CCA uses CNE embeddings and marker features.
 - TCN now runs from the supplied h5ad cell-typing files, but the h5ad packet covers only 64,405 of 88,660 unique promoted CosMx embedding centers with non-unknown cell types. The old model-SE IDWS run produced zero BY-significant IDWS TCN combinations because saved set2set SEs are not safe same-space CPS anchors. The current all-dataset-score model-faithful Integrated-Gradients CPS/TCN run produced 6 promoted-IDWS combinations and 1,620 IDWS signature rows; the manuscript methods must be updated before using those panels. IMC/CODEX biological TCN analyses remain blocked because only numeric cluster pickles were found for those datasets.
-- The CosMx T-cell/MHC recovery pass is complete but should be presented as association-only. CD4 subtype calls are based on sparse marker detection in `non_normalized` counts, so the old macrophage-naive CD4+ activation language is not safe without caveats.
+- The CosMx/IMC/CODEX T-cell-style association passes are complete but should be presented as association-only. CosMx CD4 subtype calls are based on sparse marker detection in `non_normalized` counts, so the old macrophage-naive CD4+ activation language is not safe without caveats.
 - Classical same-split baseline comparisons are complete for Augur/CITRUS/Space-GM where supported; CytoCommunity and baseline batch holdout remain unresolved if needed by response claims.
 - `/banach1/joe/submission_ready_20260428/` is not writable by this session; active large staging is under `/banach1/shay/submission_ready_20260428/`.
 
@@ -399,6 +405,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 - Promoted combined explainability artifacts are available for CosMx, IMC, and CODEX, but combined-model training metrics are reasoning-only and not held-out benchmark metrics.
 - The primary CosMx TCN/explainability route for the promoted set2set model now uses model-faithful CNE attributions and attribution-weighted CNE anchors, validated by targeted occlusion and rerun through the all-dataset IDWS/tissue packet.
 - The CosMx T-cell/MHC recovery pass is regenerated from current graphs, h5ad cell typing, and model-faithful CPS scores; it supports cautious proximity-association language.
+- The IMC/CODEX T-cell-style biology pass is regenerated from current graphs, dataset-specific annotations, and model-faithful CPS scores; it supports cautious cross-dataset marker-proximity association language.
 - Final source-of-truth runs used fixed selected configs, `--no_validation`, copied split JSONs, the fixed S100B mask, and no stochastic anchors.
 - Batch holdout was run separately and should be interpreted cautiously.
 - Reference storage was searched broadly under `/banach1/joe`; raw IMC/CODEX inputs and historical graph/mask references were found.
@@ -424,7 +431,7 @@ All run command surfaces are designed not to overwrite existing outputs. Full re
 
 1. Edit manuscript/response to replace all `***`, `TODO: Insert`, figure ID, table ID, and URL placeholders.
 2. Apply the protocol corrections in `docs/MANUSCRIPT_PROTOCOL_CORRECTIONS.md` to the manuscript/response.
-3. Assemble final multi-panel manuscript figures from the promoted figure packet and CosMx PCA/mislabeling outputs.
+3. Assemble remaining final multi-panel manuscript figures from the promoted figure packet, CosMx PCA/mislabeling outputs, and regenerated T-cell-style panel.
 4. Regenerate Figure 6 layout from the fresh promoted outputs, explicitly showing dataset-specific preprocessing and IMC variability.
 5. Freeze reviewer-requested ablations not yet source-of-truth: whole graph, permutation, marker choice, k/MS/sampling density, aggregation, baseline batch holdout, effect sizes/CIs.
 6. Add CytoCommunity and baseline batch-holdout runs only if the response requires those claims; otherwise explicitly scope baseline claims to the completed same-split classical baselines.

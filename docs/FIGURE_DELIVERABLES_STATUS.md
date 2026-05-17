@@ -20,7 +20,9 @@ Critical status:
 - Several manuscript/response figure references still use `***` placeholders.
 - Fresh promoted explainability artifacts were first regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001`.
 - The IDWS-dependent explainability artifacts were then superseded by the model-faithful all-dataset rerun under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001`; see `docs/MODEL_FAITHFUL_EXPLAINABILITY_RERUN_20260516.md`.
-- Therefore figure inputs are substantially improved, but final multi-panel manuscript image files have still not been assembled or validated against the writeup figure layout.
+- Therefore figure inputs are substantially improved. A combined T-cell/MHC
+  association panel has been assembled, but the remaining final multi-panel
+  manuscript image files still need writeup-specific layout/export validation.
 
 ## Command Surface
 
@@ -38,7 +40,7 @@ This target writes a non-overwriting figure input packet under `/banach1/shay/su
 | Manuscript artifact | Required image path in writeup | Content | Local source script / command | Local status |
 |---|---|---|---|---|
 | Main Figure 1 | `images/fig.1.overview_perf.png` | SORBET overview, CosMx performance, subgraph predictions | `make summarize-top-models`; plotting lineage not frozen | Blocked: final image absent locally; performance table validated |
-| Main Figure 3 | `images/fig.3.tissue_prioritization.png` | CPS, CNE UMAP, tissue maps, PCA/mislabeling, T-cell activation | `make run-model-faithful-explainability`; `scripts/3_3_sub_pca_mislabelling.py`; `make run-tcell-activation-recovery` | Partial: model-faithful IDWS/CPS and per-graph tissue plots regenerated for CosMx/IMC/CODEX; CosMx PCA/mislabeling rerun with p=3 model-faithful scores; CosMx T-cell/MHC recovery pass completed with cautious association-only interpretation; final assembled image absent |
+| Main Figure 3 | `images/fig.3.tissue_prioritization.png` | CPS, CNE UMAP, tissue maps, PCA/mislabeling, T-cell activation | `make run-model-faithful-explainability`; `scripts/3_3_sub_pca_mislabelling.py`; `make run-tcell-activation-recovery`; `make run-tcell-style-biology`; `make assemble-tcell-panel` | Partial: model-faithful IDWS/CPS and per-graph tissue plots regenerated for CosMx/IMC/CODEX; CosMx PCA/mislabeling rerun with p=3 model-faithful scores; CosMx/IMC/CODEX T-cell/MHC association panels generated with cautious association-only interpretation; final full Figure 3 assembled image absent |
 | Main Figure 4 | `images/fig.4.tcn_analysis.png` | TCN patterns, CT-distance significance, marker heatmaps/violins | `make validate-cell-typing-inputs`; `make run-model-faithful-explainability`; `make run-tcn-analysis-model-faithful`; `scripts/4_tcn_analysis_combined_script.py` | Regenerated with model-faithful, attribution-weighted CNE CPS anchors: Integrated Gradients through the set2set readout/head, p=3, `|CPS|>=0.5`; current all-dataset-score TCN root produced 6 promoted-IDWS TCN combinations, 1,620 IDWS signature rows, 97 figure/table artifacts under `/banach1/shay/submission_ready_20260428/downstream_runs/tcn_model_faithful_cps_by_dataset_20260516_001`; final assembled image still absent |
 | Main Figure 5 | `images/fig.5.marker_prioritization.png` | sCCA marker programs and Local Moran's I | `scripts/5_1_fit_sparse_cca_cv.py`, `scripts/5_2_fit_sparse_cca_combined.py` | Blocked: sCCA inputs/model lineage not frozen |
 | Main Figure 6 | `images/fig.6.additional_datasets.png` | IMC/CODEX performance, CPS, tissue plots, marker importance | `make regenerate-dataset-artifacts`; `make run-promoted-other-datasets-smoke`; `make summarize-promoted-other-datasets`; `make run-promoted-explainability` | Partial: fresh promoted metrics and IMC/CODEX explainability artifacts complete; final rendered image and marker-importance panel assembly still absent |
@@ -49,7 +51,7 @@ This target writes a non-overwriting figure input packet under `/banach1/shay/su
 | Supplementary Fig. 5 | `images/sfig.5.cell_niche_embeddings.png` | CNE embeddings for CosMx, IMC, CODEX | `make run-promoted-explainability`; `scripts/2_2_plot_cell_subgraph_embeddings.py` | Partial: combined CNE coordinates/plots regenerated for all three datasets; final assembled image absent |
 | Supplementary Fig. 6 | `images/sfig.6.subgraph_embeddings.png` | SE embeddings for CosMx, IMC, CODEX | `make run-promoted-explainability`; `scripts/2_2_plot_cell_subgraph_embeddings.py` | Partial: combined SE coordinates/plots regenerated for all three datasets; final assembled image absent |
 | Supplementary Fig. 7 | `images/sfig.7.marker_programs.png` | Complete sCCA marker programs for all datasets | `scripts/5_2_fit_sparse_cca_combined.py` | Blocked: sCCA artifacts absent |
-| Supplementary Fig. 8 | `images/sfig.8.tcell_analysis.png` | Additional T-cell activation CPS analyses | `make run-tcell-activation-recovery`; `scripts/run_tcell_activation_recovery.py` | Recovered for CosMx: model-faithful CPS T-cell/MHC association tables and heatmaps generated; manuscript text must avoid causal activation wording; IMC/CODEX named cell-type inputs remain absent |
+| Supplementary Fig. 8 | `images/sfig.8.tcell_analysis.png` | Additional T-cell/MHC CPS association analyses | `make run-tcell-activation-recovery`; `make run-tcell-style-biology`; `make assemble-tcell-panel`; `scripts/run_tcell_activation_recovery.py`; `scripts/run_tcell_style_biology.py`; `scripts/assemble_tcell_biology_panel.py` | Recovered for CosMx, IMC, and CODEX: model-faithful CPS T-cell/MHC or immune-marker association tables and heatmaps generated; combined panel assembled at `/banach1/shay/submission_ready_20260428/paper_figures/tcell_style_biology_20260517_002/tcell_style_biology_panel.png`; manuscript text must avoid causal activation wording |
 | Supplementary Fig. 9 | `images/sfig.9.pca_center.png` | PCA/mislabeling analysis | `scripts/3_3_sub_pca_mislabelling.py` | Input ready for CosMx promoted packet: PCA/mislabeling plots regenerated with model-faithful p=3 scores and copied into the figure packet; final assembled image absent |
 | Supplementary Fig. 10 | `images/sfig.9.cosmx_qc.png` | CosMx QC and clinical/data characteristics | preprocessing/QC plotting lineage not identified | Blocked: final image absent |
 | Supplementary Fig. 11 | `images/sfig.10.TCN_patterns.png` | Significant TCN pattern heatmaps | `make run-tcn-analysis-model-faithful`; `make summarize-tcn-analysis-model-faithful` | Regenerated with model-faithful attribution-weighted CNE CPS anchors; current all-dataset-score root has `tcn_panels/combination_heatmap_1.svg` through `_6.svg`; final assembled image still absent |
@@ -88,6 +90,10 @@ This target writes a non-overwriting figure input packet under `/banach1/shay/su
 | All-dataset model-faithful explainability manifest | `docs/external_top_models_repro/manifests/model_faithful_explainability_by_dataset_artifacts_20260516.csv` |
 | Current CosMx model-faithful TCN summary from all-dataset CPS root | `docs/external_top_models_repro/metrics/tcn_model_faithful_cps_by_dataset_summary_20260516.csv` |
 | Current CosMx model-faithful TCN artifact manifest from all-dataset CPS root | `docs/external_top_models_repro/manifests/tcn_model_faithful_cps_by_dataset_artifacts_20260516.csv` |
+| IMC/CODEX T-cell-style association summary | `docs/external_top_models_repro/metrics/tcell_style_biology_imc_codex_summary_20260517.csv` |
+| IMC/CODEX T-cell-style association tests | `docs/external_top_models_repro/metrics/tcell_style_biology_imc_codex_tests_20260517.csv` |
+| IMC/CODEX T-cell-style artifact manifest | `docs/external_top_models_repro/manifests/tcell_style_biology_imc_codex_artifacts_20260517.csv` |
+| Combined CosMx/IMC/CODEX T-cell-style panel manifest | `docs/external_top_models_repro/manifests/tcell_style_biology_panel_artifacts_20260517.csv` |
 | CosMx T-cell/MHC recovery summary | `docs/external_top_models_repro/metrics/tcell_activation_recovery_summary_20260516.csv` |
 | CosMx T-cell/MHC recovery tests | `docs/external_top_models_repro/metrics/tcell_activation_recovery_tests_20260516.csv` |
 | CosMx T-cell/MHC recovery artifact manifest | `docs/external_top_models_repro/manifests/tcell_activation_recovery_artifacts_20260516.csv` |
@@ -152,7 +158,7 @@ model-faithful score file.
 | IDWS/CPS plots | Done with model-faithful set2set correction | regenerated for CosMx, IMC, and CODEX under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_model_faithful_idws_20260516_001` |
 | Cell/subgraph visualization | Partial | CNE/SE embedding plots and per-graph tissue plots regenerated; final manuscript panels absent |
 | Mislabeling/PCA analysis | Done for CosMx promoted packet | `scripts/3_3_sub_pca_mislabelling.py` repaired and rerun in Docker using `model_faithful_idw_scores.npz`, p=3 |
-| T-cell analysis | Recovered for CosMx; wording/assembly pending | New recovery path completed from current CosMx graphs, h5ad cell typing, and model-faithful CPS scores; 15 BY-significant q <= 0.05 T-cell/MHC associations; should be presented as association-only and not as causal activation |
+| T-cell analysis | Recovered for CosMx, IMC, and CODEX; combined panel assembled | CosMx recovery completed from current graphs, h5ad cell typing, and model-faithful CPS scores with 15 BY-significant q <= 0.05 associations. IMC/CODEX extension completed from regenerated graphs and dataset-specific annotation files with 1 IMC and 19 CODEX BY-significant associations. Combined panel assembled under `/banach1/shay/submission_ready_20260428/paper_figures/tcell_style_biology_20260517_002`; present as association-only and not as causal activation |
 | Sparse CCA | Partial | full-data CV completed for CosMx, IMC, and CODEX; the IDWS correction does not change CCA inputs because CCA uses CNE embeddings and marker features; combined marker-program fits remain blocked by dense multi-hour runtime |
 | TCN figures | Regenerated; assembly pending | Cell-typing h5ad inputs were validated and TCN completed from current CosMx embeddings/current `.h5py` graphs using the all-dataset model-faithful CPS score file; 6 promoted-IDWS combinations, 1,620 IDWS signature rows, and 97 figure/table artifacts are available; final manuscript panel assembly is still pending |
 | Final performance summaries | Done for CosMx, IMC, and CODEX | Fresh promoted IMC/CODEX AUROC/PR-AUC/Brier/ECE complete; operating-point metrics and final rendered figure still pending |
@@ -169,13 +175,16 @@ model-faithful score file.
 - CosMx model-faithful TCN, marker, performance, and PCA/mislabeling inputs are regenerated from the same p=3 CPS score file.
 - CosMx T-cell/MHC recovery tables and heatmaps are regenerated from current
   graphs, current h5ad cell typing, and the same model-faithful CPS score root.
+- IMC/CODEX T-cell-style association tables and heatmaps are regenerated from
+  current graphs, model-faithful CPS scores, and dataset-specific annotation
+  files; the combined CosMx/IMC/CODEX panel is assembled.
 - Exact manuscript figure IDs and requested image paths are mapped.
 
 ## Not Safe Today
 
 - Do not claim all figures were regenerated.
 - Do not claim reviewer-requested ablation/sensitivity figures are complete.
-- Do not claim final multi-panel manuscript figures were assembled from the regenerated explainability outputs.
+- Do not claim all final multi-panel manuscript figures were assembled from the regenerated explainability outputs; only the T-cell-style panel is assembled.
 - Do not claim IMC/CODEX are uniformly strong; IMC is supportive but variable under the direct promoted architecture.
 - Do not claim IMC/CODEX TCN biological cell-type analyses are complete; only numeric cluster pickles were found for those datasets.
 - Do not claim the T-cell/MHC recovery proves T-cell activation; it is an

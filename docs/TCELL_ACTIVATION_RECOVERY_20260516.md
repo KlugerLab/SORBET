@@ -163,11 +163,13 @@ Safer replacement:
 
 ## Limitations
 
-- This recovery pass is CosMx-only. IMC/CODEX do not currently have comparable
-  named cell-type h5ad inputs in the submission packet.
+- This recovery pass is CosMx-only. A separate IMC/CODEX T-cell-style
+  association pass now exists in `docs/TCELL_STYLE_BIOLOGY_IMC_CODEX_20260517.md`,
+  using dataset-specific annotation files rather than CosMx h5ad cell typing.
 - CD4 subtype labels are sparse marker-derived calls, not a validated cell-state
   classifier.
-- The output supplies figure inputs and statistical tables; final manuscript
-  panel assembly is still pending.
+- The output supplies CosMx figure inputs and statistical tables; the combined
+  CosMx/IMC/CODEX panel has been assembled under
+  `/banach1/shay/submission_ready_20260428/paper_figures/tcell_style_biology_20260517_002`.
 - The result supports a cautious T-cell/MHC association panel, but the original
   macrophage-naive CD4+ activation wording should be softened or removed.

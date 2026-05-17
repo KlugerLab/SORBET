@@ -30,7 +30,7 @@ Source-of-truth benchmark:
 | Subgraph overlap / sampling frequency | Mask manifest gives 47 graphs and 430 subgraphs; no reviewer-ready overlap/frequency figure found | Partial | Use counts only; do not claim overlap/frequency analysis is complete |
 | IMC/CODEX promoted-model robustness | Regenerated artifacts and fresh promoted runs complete under `/banach1/shay/submission_ready_20260428/` | Complete with mixed result | Both support transfer under dataset-specific normalization; IMC is more variable and calibration-limited |
 | Promoted explainability artifacts | CosMx/IMC/CODEX combined embeddings, IDWS/CPS, per-graph plots, and CosMx PCA/mislabeling outputs regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` | Complete for scoped downstream inputs; final manuscript panels not assembled | Use as regenerated figure inputs, not as held-out performance evidence |
-| Sparse CCA, TCN, and T-cell downstream analyses | TCN is now regenerated with model-faithful CPS and non-overwriting wrappers; sparse CCA CV is complete but combined marker-program fits remain incomplete; T-cell analysis remains blocked | TCN complete, sparse CCA partial, T-cell blocked | TCN panels can be used after manuscript methods are updated; do not claim sparse CCA marker programs or T-cell panels are regenerated |
+| Sparse CCA, TCN, and T-cell downstream analyses | TCN is now regenerated with model-faithful CPS and non-overwriting wrappers; sparse CCA CV is complete but combined marker-program fits remain incomplete; CosMx/IMC/CODEX T-cell-style association panels are regenerated | TCN complete, sparse CCA partial, T-cell complete as association-only | TCN and T-cell panels can be used after manuscript methods/text are updated; do not claim sparse CCA marker programs are complete or that T-cell panels prove causal activation |
 
 ## Local Candidate Roots
 
@@ -113,6 +113,7 @@ Only the following robustness items are currently ready:
 - promoted CosMx/IMC/CODEX explainability artifacts for embeddings, IDWS/CPS, and per-graph visualization
 - CosMx PCA/mislabeling figure inputs generated from the promoted reasoning packet
 - model-faithful CPS/TCN artifacts generated from the promoted set2set model, with targeted occlusion validation
+- CosMx/IMC/CODEX T-cell-style CPS association tables, heatmaps, and combined panel, with association-only interpretation
 - current same-split Augur/CITRUS/Space-GM baseline summaries where supported
 
 The following remain blockers for response-ready claims:

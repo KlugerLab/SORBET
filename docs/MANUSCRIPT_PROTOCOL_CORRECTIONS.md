@@ -88,6 +88,34 @@ Avoid:
 
 > `subgraph_attention_final` is the promoted model.
 
+## Replacement Language: T-cell/MHC Biology
+
+Use:
+
+> We analyzed whether model-faithful CPS scores in T cells were associated with
+> nearby compartments expressing antigen-presentation or immune-regulatory
+> markers. These tests identify marker-proximity associations in
+> model-prioritized tissue regions; they do not directly measure TCR engagement,
+> T-cell activation, or causal treatment mechanisms.
+
+For cross-dataset language:
+
+> IMC and CODEX T-cell-style analyses used dataset-specific cell annotations and
+> marker proxies. CODEX used `ClusterName` as the per-cell type while retaining
+> `neighborhood name` and `neighborhood number final` as tissue-context metadata.
+> IMC used the typed CK/CD68/CD4/CD8 cutpoint file supplied with the current
+> submission packet. The resulting panels should be interpreted as exploratory
+> association checks, not as a single shared activation assay across platforms.
+
+Avoid:
+
+> T-cell/MHC panels prove T-cell activation or establish a causal response
+> mechanism.
+
+Avoid:
+
+> CODEX `neighborhood name` is a cell-type annotation.
+
 Avoid:
 
 > `uncertainty_heuristic_final` is best under every evaluation protocol.

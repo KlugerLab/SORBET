@@ -57,6 +57,18 @@ make run-tcell-activation-recovery-smoke
 make run-tcell-activation-recovery
 ```
 
+IMC/CODEX T-cell-style association pass and combined panel:
+
+```bash
+python -m py_compile scripts/run_tcell_style_biology.py scripts/assemble_tcell_biology_panel.py
+make -n run-tcell-style-biology-smoke
+make -n run-tcell-style-biology
+make -n assemble-tcell-panel
+make run-tcell-style-biology-smoke
+make run-tcell-style-biology
+make assemble-tcell-panel
+```
+
 The full run was executed before the Make targets were tightened to require
 `ALLOW_EXISTING=1` for an already-populated output root. Use
 `ALLOW_EXISTING=1` for an intentional rerun into the same dated root.
@@ -126,7 +138,7 @@ docker run --rm --user 6063:6063 -e PYTHONPATH=/workspace \
 | Mislabeling/PCA | Done for CosMx promoted packet | Four CosMx PCA/mislabeling artifacts regenerated with model-faithful p=3 scores and copied into the latest figure packet | Final layout/export only |
 | Sparse CCA | Partial | Full-data CV completed for CosMx, IMC, and CODEX on 2026-05-12; IDWS correction does not change CCA inputs because CCA uses CNE embeddings and marker features; combined marker-program fits remain blocked by dense multi-hour runtime | Implement streaming or sampled combined-fit wrapper, then run marker-program models to completion |
 | TCN | Regenerated for CosMx; text update required | h5ad cell-typing inputs were found under `/banach1/shay/cosmx_cell_typing_notebook`; the current all-dataset-score model-faithful CPS/TCN run produced 6 promoted-IDWS combinations and 1,620 IDWS signature rows; IMC/CODEX only have numeric cluster pickles, not named TCN cell-type annotations | Assemble final Figure 4/supplement panels and update methods to describe model-faithful attribution-weighted CNE anchors for set2set classifier variants |
-| T-cell analysis | Recovered for CosMx; manuscript wording must be softened | New auditable recovery path completed with current CosMx graphs, h5ad cell typing, and model-faithful CPS scores; 47 graphs, 16,296 T-cell centers, 174,430 event rows, 172 tested comparisons, and 15 BY-significant q <= 0.05 associations | Assemble final panel and describe as T-cell/MHC association, not causal activation; IMC/CODEX remain blocked for named cell-type inputs |
+| T-cell analysis | Recovered for CosMx, IMC, and CODEX; manuscript wording drafted | CosMx recovery completed with current graphs, h5ad cell typing, and model-faithful CPS scores: 47 graphs, 16,296 T-cell centers, 174,430 event rows, 172 tested comparisons, and 15 BY-significant q <= 0.05 associations. IMC/CODEX association pass completed from regenerated graphs and dataset-specific annotation files: IMC 53 tested comparisons with 1 BY-significant association; CODEX 127 tested comparisons with 19 BY-significant associations. Combined panel assembled at `/banach1/shay/submission_ready_20260428/paper_figures/tcell_style_biology_20260517_002/tcell_style_biology_panel.png` | Final manuscript image placement/export only; describe as T-cell/MHC marker-proximity association, not causal activation |
 | Reviewer ablations/sensitivity | Formally blocked except completed baseline and transfer summaries | Same-split Augur/CITRUS/Space-GM summaries are complete where supported; whole graph, permutation, marker/k/MS/sampling, aggregation, baseline batch holdout, CIs/effect sizes are not frozen | Decide which ablations are required for the response and run them with smoke-first wrappers |
 
 ## Generated Mislabeling/PCA Artifacts
@@ -167,7 +179,7 @@ Recorded outputs:
 The refreshed figure packet manifest has `132/132` generated sources and no
 missing entries.
 
-## 2026-05-16 T-cell/MHC Recovery Pass
+## 2026-05-16/17 T-cell/MHC Recovery Pass
 
 The legacy `scripts/3_3_sub_tcell_analysis.py` path remains unsuitable as a
 runtime path, but a new auditable recovery script completed one CosMx pass using
@@ -202,12 +214,29 @@ Interpretation:
 - This supports a cautious T-cell/MHC association panel, not a causal activation
   claim.
 
+The IMC/CODEX extension was then run with dataset-specific annotation files:
+
+- Script: `scripts/run_tcell_style_biology.py`
+- Panel assembler: `scripts/assemble_tcell_biology_panel.py`
+- Run root: `/banach1/shay/submission_ready_20260428/downstream_runs/tcell_style_biology_imc_codex_20260517_002`
+- Panel root: `/banach1/shay/submission_ready_20260428/paper_figures/tcell_style_biology_20260517_002`
+- Detailed audit: `docs/TCELL_STYLE_BIOLOGY_IMC_CODEX_20260517.md`
+
+| Dataset | Tested comparisons | BY-significant q <= 0.05 |
+|---|---:|---:|
+| IMC | 53 | 1 |
+| CODEX | 127 | 19 |
+
+The combined CosMx/IMC/CODEX T-cell-style panel is assembled as both PNG and
+SVG. The manuscript language should still describe these results as
+marker-proximity associations, not direct activation measurements.
+
 ## Paper-Safe Statement
 
 Before text edits, the repo has regenerated the promoted performance summaries,
 same-split baseline summaries, promoted figure input packet, CosMx
-mislabeling/PCA artifacts, model-faithful CPS/TCN artifacts, and a CosMx
-T-cell/MHC recovery table/panel input. Sparse CCA CV is complete, but sparse CCA
+mislabeling/PCA artifacts, model-faithful CPS/TCN artifacts, and CosMx/IMC/CODEX
+T-cell/MHC-style recovery tables plus a combined panel. Sparse CCA CV is complete, but sparse CCA
 marker programs and the remaining reviewer ablations are not paper-safe unless
 the blocked steps above are completed or the claims are removed/scoped in the
 manuscript and response. The T-cell result is paper-safe only with cautious
