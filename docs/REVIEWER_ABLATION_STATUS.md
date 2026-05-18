@@ -1,6 +1,6 @@
 # Reviewer Ablation Status
 
-Generated: 2026-04-28 UTC
+Generated: 2026-05-18 UTC
 
 ## Scope
 
@@ -23,14 +23,50 @@ Source-of-truth benchmark:
 | Marker sensitivity | Candidate local roots: `outputs/compare_marker_sets`, `outputs/pdcd1_variants_experiment`; some logs mention leaky marker sets | Historical/candidate only | Do not use without re-audit and leakage screen |
 | k / minimum-size / sampling density sensitivity | Candidate generation support in `scripts/0_1_preprocess_subgraph_extraction.py`; response text promises sweeps; no frozen final table found | Not frozen | Do not report final claims |
 | Aggregation / pooling sensitivity | Candidate roots: `outputs/learned_aggregators_full`, `outputs/hpo_vs_fixed`, `outputs/diff_hpo_vs_fixed`; source-of-truth top families include uncertainty, attention, dispersion | Partial candidate evidence | Report only source-of-truth top-family results unless ablation packet is validated |
-| Baseline 10 x 5 comparison | Current known-version Augur/CITRUS/Space-GM same-split summaries are complete where supported in `docs/external_top_models_repro/metrics/baseline_same_splits_summary.csv` | Complete for scoped methods | Paper-safe for Augur/CITRUS/Space-GM where rows exist; CytoCommunity and baseline batch holdout remain outside the frozen claim |
+| Baseline 10 x 5 comparison | Current known-version Augur/CITRUS/Space-GM same-split summaries are complete where supported in `docs/external_top_models_repro/metrics/baseline_same_splits_summary.csv`; CODEX CITRUS smoke was attempted and blocked in global Ward clustering; CytoCommunity smoke passes in Docker for IMC/CODEX but full 10 x 5 is not frozen | Complete for scoped methods; missing baselines formally blocked | Paper-safe for Augur/CITRUS/Space-GM where rows exist. Do not claim CODEX CITRUS or CytoCommunity full results unless a long batch run is completed |
 | Baseline batch holdout | SORBET batch holdout exists; no baseline batch-holdout packet found | Absent for baselines | Do not claim SORBET retains baseline advantage in batch holdout |
-| Effect sizes and confidence intervals | No frozen CI/effect-size tables found for final analyses | Absent | Do not report unless generated |
-| Calibration / PR-AUC / operating-point metrics | PR-AUC, Brier, ECE exist for selected summaries; F1/sensitivity/specificity/PPV/NPV not frozen | Partial | PR-AUC/Brier/ECE can be used where raw-score summaries are validated; operating-point metrics remain missing |
-| Subgraph overlap / sampling frequency | Mask manifest gives 47 graphs and 430 subgraphs; no reviewer-ready overlap/frequency figure found | Partial | Use counts only; do not claim overlap/frequency analysis is complete |
+| Effect sizes and confidence intervals | `make collect-effect-size-artifacts` collects regenerated TCN marker effect sizes and T-cell/MHC association effect-size/CI tables into `docs/external_top_models_repro/metrics/effect_size_summary_20260518.csv` and `docs/external_top_models_repro/manifests/effect_size_artifacts_20260518.csv` | Complete for regenerated TCN and T-cell/MHC analyses; not global for every historical panel | Safe for TCN marker signatures and T-cell/MHC association tables. Do not imply every figure/table has effect sizes unless listed in the manifest |
+| Calibration / PR-AUC / operating-point metrics | `make summarize-operating-point-metrics` generated AUROC, PR-AUC, Brier, ECE, F1, sensitivity, specificity, PPV, and NPV from frozen SORBET/baseline predictions | Complete for frozen prediction rows | Safe as descriptive split-level operating metrics. The `youden_test_descriptive` threshold is chosen on the held-out split and must not be described as deployment-tuned |
+| Subgraph overlap / sampling frequency | `make summarize-subgraph-overlap` generated mask coverage and overlap summaries for CosMx, IMC, and CODEX | Complete for final fixed masks | Safe for mask coverage/overlap description; not a performance ablation by itself |
 | IMC/CODEX promoted-model robustness | Regenerated artifacts and fresh promoted runs complete under `/banach1/shay/submission_ready_20260428/` | Complete with mixed result | Both support transfer under dataset-specific normalization; IMC is more variable and calibration-limited |
 | Promoted explainability artifacts | CosMx/IMC/CODEX combined embeddings, IDWS/CPS, per-graph plots, and CosMx PCA/mislabeling outputs regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` | Complete for scoped downstream inputs; final manuscript panels not assembled | Use as regenerated figure inputs, not as held-out performance evidence |
-| Sparse CCA, TCN, and T-cell downstream analyses | TCN is now regenerated with model-faithful CPS and non-overwriting wrappers; sparse CCA CV is complete but combined marker-program fits remain incomplete; CosMx/IMC/CODEX T-cell-style association panels are regenerated | TCN complete, sparse CCA partial, T-cell complete as association-only | TCN and T-cell panels can be used after manuscript methods/text are updated; do not claim sparse CCA marker programs are complete or that T-cell panels prove causal activation |
+| Sparse CCA, TCN, and T-cell downstream analyses | TCN is now regenerated with model-faithful CPS and non-overwriting wrappers; sparse CCA CV is complete but combined marker-program fits remain incomplete; CosMx/IMC/CODEX T-cell-style association panels are regenerated; effect-size manifests are now collected | TCN complete, sparse CCA partial, T-cell complete as association-only | TCN and T-cell panels can be used with updated methods/text; do not claim sparse CCA marker programs are complete or that T-cell panels prove causal activation |
+
+## Reviewer Metrics Added 2026-05-18
+
+New small, committed summaries:
+
+- Operating-point metrics: `docs/external_top_models_repro/metrics/operating_point_metrics_summary_20260518.csv`
+- Split-level operating metrics: `docs/external_top_models_repro/metrics/operating_point_metrics_per_split_20260518.csv`
+- Subgraph-mask overlap summary: `docs/external_top_models_repro/metrics/subgraph_mask_overlap_summary_20260518.csv`
+- Subgraph-mask overlap per graph: `docs/external_top_models_repro/metrics/subgraph_mask_overlap_per_graph_20260518.csv`
+- Effect-size/CI summary: `docs/external_top_models_repro/metrics/effect_size_summary_20260518.csv`
+- Effect-size artifact manifest: `docs/external_top_models_repro/manifests/effect_size_artifacts_20260518.csv`
+- Writeup figure-path manifest: `docs/external_top_models_repro/manifests/writeup_figure_paths_20260518.csv`
+
+Important interpretation:
+
+- The fixed `0.5` operating threshold is reported as a transparent descriptive cutoff. Some baselines have undefined NPV under this cutoff because they predicted no negatives on those splits.
+- The `youden_test_descriptive` rows optimize the threshold on the same held-out split; these rows are useful for reviewer sensitivity tables but are not a prospective clinical operating point.
+- The mask-overlap table summarizes final masks and supports the subgraph-overlap/sampling-frequency response. It is not evidence that a different overlap policy improves performance.
+
+## Missing Baseline Attempts 2026-05-18
+
+CODEX CITRUS:
+
+- Dry-run command: `make run-submission-baselines-smoke BASELINE_DATASETS="codex" BASELINE_METHODS="citrus cytocommunity"`
+- Executed smoke command: `make run-submission-baselines-smoke BASELINE_DATASETS="codex" BASELINE_METHODS="citrus cytocommunity" EXECUTE=1 RESUME=1`
+- Outcome: terminated manually after the CITRUS runner remained in global Ward hierarchical clustering and produced no split-level `citrus` result.
+- Reason: current CITRUS implementation computes a dense global hierarchical clustering before split-level training; this is not a practical smoke path for CODEX-scale cell counts.
+- Paper-safe decision: do not claim CODEX CITRUS unless a deliberate sampled-CITRUS variant is defined, documented, and run on the same splits.
+
+CytoCommunity:
+
+- Local Python smoke failed because the non-Docker environment lacks `torch`.
+- Docker smoke command passed: `make run-submission-baselines-smoke BASELINE_DOCKER_IMAGE=sorbet:latest BASELINE_DATASETS="imc codex" BASELINE_METHODS="cytocommunity" EXECUTE=1 RESUME=1`
+- Output root: `/banach1/shay/submission_ready_20260428/baseline_runs/submission_baselines_same_splits_20260429_001_smoke`
+- Status: one smoke split exists for IMC and CODEX.
+- Full-run decision: not frozen. CODEX smoke timing was about 27 seconds for two epochs on one split, implying a 100-epoch 50-split run is a long batch job, not a quick submission-finalization command.
 
 ## Local Candidate Roots
 
@@ -122,5 +158,5 @@ The following remain blockers for response-ready claims:
 - label permutation control
 - marker/k/MS/sampling sensitivity with non-leaky inputs
 - baseline batch holdout
-- confidence intervals/effect sizes outside the regenerated TCN marker-signature tables
-- operating-point metrics beyond PR-AUC/Brier/ECE
+- CODEX CITRUS and full CytoCommunity same-split baseline claims
+- effect sizes/CIs outside the regenerated TCN and T-cell/MHC manifests

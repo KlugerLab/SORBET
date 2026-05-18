@@ -1,6 +1,6 @@
 # Manuscript And Response Gap Report
 
-Date: 2026-05-17
+Date: 2026-05-18
 
 Writeup working copy requested at: `/home/shay/SORBET_writeup_rev`
 
@@ -38,33 +38,38 @@ Writeup working copy requested at: `/home/shay/SORBET_writeup_rev`
 - Batch holdout proves clinical external validation.
 - IMC/CODEX prove superiority over dataset-specific baselines.
 - T-cell proximity to MHC-expressing compartments proves T-cell activation.
-- Any final response claim that references F1, operating-point sensitivity/specificity, PPV/NPV, or bootstrap CIs before those tables are generated.
+- Any final response claim that treats split-optimized operating thresholds as prospective clinical cutoffs.
 
 ## Remaining Blockers
 
 1. Replace figure assets in the writeup with the final generated figure packet.
 2. Add a study-design figure distinguishing 10 repeats, 5 folds, fixed masks, train/test graph separation, and sequencing-run holdout.
-3. Finalize per-dataset performance tables with AUROC, PR-AUC, Brier, ECE, and operating-point metrics where required.
+3. Insert per-dataset performance tables with AUROC, PR-AUC, Brier, ECE, and operating-point metrics where required.
+   - Generated: `docs/external_top_models_repro/metrics/operating_point_metrics_summary_20260518.csv`
+   - Generated: `docs/external_top_models_repro/metrics/operating_point_metrics_per_split_20260518.csv`
+   - Caveat: `youden_test_descriptive` thresholds are selected on the held-out split and are descriptive only.
 4. Run or formally drop same-split reviewer ablations:
    - whole graph or no-subgraph extraction
    - label permutation at graph and/or subgraph level
    - marker choice sensitivity
    - `k`, minimum-size, and mask-overlap sensitivity
    - aggregation/readout sensitivity
-   - CPS exponent `p` sensitivity
+   - CPS exponent `p` sensitivity: generated under `docs/external_top_models_repro/metrics/idws_p_selection_metrics_20260513.csv`; all candidate p values tied on anchor AUROC in the latest rerun, with p=2 selected by the current closest-to-default rule. TCN/model-faithful downstream artifacts remain tied to the already-generated model-faithful CPS score root and should not be silently relabeled without rerunning.
    - edge-threshold sensitivity where edges are inferred
-5. Finish fair baseline coverage:
-   - CODEX CITRUS if still required
-   - CytoCommunity if still required
+5. Finish or formally scope fair baseline coverage:
+   - CODEX CITRUS: smoke attempted on 2026-05-18 and blocked in global Ward clustering before split-level results.
+   - CytoCommunity: Docker smoke passed for IMC/CODEX, but full 10 x 5 is not frozen and is a long batch job at CODEX scale.
    - baseline sequencing-run holdout if we want to answer the reviewer claim directly
 6. Finalize sparse CCA paper outputs:
    - CV summaries exist, but complete marker-program figures/tables need paper-safe artifact validation.
 7. Finalize TCN manuscript panels after the model-faithful CPS change.
+   - Generated: `docs/external_top_models_repro/metrics/effect_size_summary_20260518.csv`
+   - Generated: `docs/external_top_models_repro/manifests/effect_size_artifacts_20260518.csv`
 8. Confirm all T-cell-style panels are generated from the final model-faithful CPS scores and use dataset-specific annotations.
 9. Add effect sizes and confidence intervals consistently:
-   - Cliff's delta or rank-biserial for Mann-Whitney tests
-   - odds ratios and CIs for Fisher tests where used
-   - explicit multiple-testing family definitions
+   - TCN marker signatures and T-cell/MHC association tables now have collected effect-size/CI manifests.
+   - Odds ratios/CIs for Fisher-style analyses still need confirmation if those analyses remain in the response.
+   - Multiple-testing family definitions still need to be made explicit in manuscript/response text.
 10. Add a permanent data/code artifact link:
     - raw data or controlled-access instructions
     - regenerated graph/mask manifests
@@ -86,10 +91,11 @@ Writeup working copy requested at: `/home/shay/SORBET_writeup_rev`
 
 1. Assemble final figure assets from the promoted generated packet and update all `images/...` references.
 2. Run the minimal reviewer ablation packet on the exact same splits and seeds.
-3. Generate final operating-point metric tables from frozen predictions.
-4. Build the manuscript and response PDFs locally.
-5. Insert the permanent data artifact URL/DOI.
-6. Do a final claim audit with grep for forbidden language:
+3. Build the manuscript and response PDFs locally.
+4. Insert the permanent data artifact URL/DOI.
+5. Decide whether to drop whole-graph/permutation/marker/k/MS/readout ablation claims or schedule a long, exact-split ablation run.
+6. Decide whether to drop CODEX CITRUS/CytoCommunity claims or schedule long baseline jobs.
+7. Do a final claim audit with grep for forbidden language:
    - `stochastic anchor`
    - `max-pool`
    - `outperform`
