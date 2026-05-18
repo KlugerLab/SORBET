@@ -8,7 +8,7 @@ Not fully submission-ready yet.
 
 The core CosMx top-model reproducibility packet is frozen and validated. The promoted model is now `uncertainty_heuristic_final`. The writeup/review commit is inspected, exact reviewer/figure requirements are mapped, shared storage has been inventoried, and protocol corrections are documented.
 
-The repo is still not fully submission-ready because manuscript-response placeholders remain, most final multi-panel manuscript figures are not assembled, and several reviewer-requested ablations are not frozen. Core top-model validation, dataset-specific IMC/CODEX transfer runs, same-split classical baselines, IMC/CODEX regression checks, promoted explainability artifacts, the CosMx PCA/mislabeling figure inputs, CosMx/IMC/CODEX T-cell-style association panels, and a CosMx model-faithful TCN pass are now regenerated or validated.
+The repo is still not fully submission-ready because manuscript-response placeholders remain, most final multi-panel manuscript figures are not assembled, and several reviewer-requested ablations are not frozen at full 10 x 5 scale. Core top-model validation, dataset-specific IMC/CODEX transfer runs, same-split classical baselines, IMC/CODEX regression checks, promoted explainability artifacts, the CosMx PCA/mislabeling figure inputs, CosMx/IMC/CODEX T-cell-style association panels, a CosMx model-faithful TCN pass, and reviewer-ablation smoke checks are now regenerated or validated.
 
 2026-05-11 update:
 
@@ -293,16 +293,28 @@ Ready:
 - final-mask coverage/overlap summaries
 - effect-size/CI manifests for regenerated TCN and T-cell/MHC analyses
 - CPS p-selection sensitivity table for the legacy IDWS exponent choice
+- whole-graph/no-subgraph, graph-label permutation, and readout-sensitivity smoke checks for IMC/CODEX repeat 0 split 0
 
 Not frozen:
 
-- whole-graph/no-subgraph ablation
-- label permutation control
 - marker/k/MS/sampling sensitivity with non-leaky inputs
-- aggregation/pooling sensitivity as a response-ready ablation
+- full 10 x 5 whole-graph/no-subgraph ablation if claimed
+- full 10 x 5 graph-label permutation control if claimed
+- full 10 x 5 aggregation/pooling sensitivity if claimed
 - baseline batch holdout
 - CODEX CITRUS full same-split baseline
 - full CytoCommunity same-split baseline
+
+Reviewer-ablation smoke summary:
+
+- `docs/external_top_models_repro/metrics/reviewer_ablation_summary_20260518.csv`
+- Whole graph/no-subgraph smoke AUROC: IMC `0.6666666667`, CODEX `0.5625`
+- Graph-label permutation smoke AUROC: IMC `0.3000`, CODEX `0.3333333333`
+- Readout smoke AUROC:
+  - `global_mean`: IMC `0.3333333333`, CODEX `0.8125`
+  - `global_max`: IMC `0.4166666667`, CODEX `0.7500`
+
+These are feasibility checks only and should not be described as final reviewer-response effect estimates.
 
 ## Artifact Hashes
 

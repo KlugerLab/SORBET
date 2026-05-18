@@ -18,11 +18,11 @@ Source-of-truth benchmark:
 
 | Reviewer-requested analysis | Evidence found | Current status | Paper-safe use |
 |---|---|---|---|
-| Whole graph / no-subgraph ablation | No frozen whole-graph source-of-truth packet found | Absent | Do not claim until run or located |
-| Label permutation control | `scripts/1_2_fit_permuted_model.py` exists; no frozen final output root found | Command exists, result not frozen | Do not report |
+| Whole graph / no-subgraph ablation | Whole-graph mask generator added and IMC/CODEX repeat-0 split-0 smoke completed under `/banach1/shay/submission_ready_20260428/reviewer_ablation_runs/promoted_uncertainty_heuristic_ablation_20260518_001_whole_graph_smoke`; summary: `docs/external_top_models_repro/metrics/reviewer_ablation_summary_20260518.csv` | Smoke complete; full 10 x 5 not frozen | Safe only as a smoke feasibility/control result. Do not use as a final reviewer-response ablation until full protocol is run |
+| Label permutation control | `run_baseline_export_perf.py --permute_labels graph` added; IMC/CODEX repeat-0 split-0 smoke completed under `/banach1/shay/submission_ready_20260428/reviewer_ablation_runs/promoted_uncertainty_heuristic_ablation_20260518_001_permuted_labels_smoke` | Smoke complete; full 10 x 5 not frozen | Safe only to state the null-control command path works. Do not report as final permutation ablation until full protocol is run |
 | Marker sensitivity | Candidate local roots: `outputs/compare_marker_sets`, `outputs/pdcd1_variants_experiment`; some logs mention leaky marker sets | Historical/candidate only | Do not use without re-audit and leakage screen |
 | k / minimum-size / sampling density sensitivity | Candidate generation support in `scripts/0_1_preprocess_subgraph_extraction.py`; response text promises sweeps; no frozen final table found | Not frozen | Do not report final claims |
-| Aggregation / pooling sensitivity | Candidate roots: `outputs/learned_aggregators_full`, `outputs/hpo_vs_fixed`, `outputs/diff_hpo_vs_fixed`; source-of-truth top families include uncertainty, attention, dispersion | Partial candidate evidence | Report only source-of-truth top-family results unless ablation packet is validated |
+| Aggregation / pooling sensitivity | Fixed-config pooling override now works for `global_mean` and `global_max`; IMC/CODEX repeat-0 split-0 smokes completed under the reviewer-ablation root and summarized in `reviewer_ablation_summary_20260518.csv` | Smoke complete; full 10 x 5 not frozen | Safe only as smoke sensitivity. Do not use split-0 results as response-ready effect estimates |
 | Baseline 10 x 5 comparison | Current known-version Augur/CITRUS/Space-GM same-split summaries are complete where supported in `docs/external_top_models_repro/metrics/baseline_same_splits_summary.csv`; CODEX CITRUS smoke was attempted and blocked in global Ward clustering; CytoCommunity smoke passes in Docker for IMC/CODEX but full 10 x 5 is not frozen | Complete for scoped methods; missing baselines formally blocked | Paper-safe for Augur/CITRUS/Space-GM where rows exist. Do not claim CODEX CITRUS or CytoCommunity full results unless a long batch run is completed |
 | Baseline batch holdout | SORBET batch holdout exists; no baseline batch-holdout packet found | Absent for baselines | Do not claim SORBET retains baseline advantage in batch holdout |
 | Effect sizes and confidence intervals | `make collect-effect-size-artifacts` collects regenerated TCN marker effect sizes and T-cell/MHC association effect-size/CI tables into `docs/external_top_models_repro/metrics/effect_size_summary_20260518.csv` and `docs/external_top_models_repro/manifests/effect_size_artifacts_20260518.csv` | Complete for regenerated TCN and T-cell/MHC analyses; not global for every historical panel | Safe for TCN marker signatures and T-cell/MHC association tables. Do not imply every figure/table has effect sizes unless listed in the manifest |
@@ -43,12 +43,41 @@ New small, committed summaries:
 - Effect-size/CI summary: `docs/external_top_models_repro/metrics/effect_size_summary_20260518.csv`
 - Effect-size artifact manifest: `docs/external_top_models_repro/manifests/effect_size_artifacts_20260518.csv`
 - Writeup figure-path manifest: `docs/external_top_models_repro/manifests/writeup_figure_paths_20260518.csv`
+- Reviewer-ablation smoke summary: `docs/external_top_models_repro/metrics/reviewer_ablation_summary_20260518.csv`
+- Whole-graph mask manifests:
+  - `docs/external_top_models_repro/manifests/reviewer_ablation_whole_graph_imc_20260518.csv`
+  - `docs/external_top_models_repro/manifests/reviewer_ablation_whole_graph_codex_20260518.csv`
 
 Important interpretation:
 
 - The fixed `0.5` operating threshold is reported as a transparent descriptive cutoff. Some baselines have undefined NPV under this cutoff because they predicted no negatives on those splits.
 - The `youden_test_descriptive` rows optimize the threshold on the same held-out split; these rows are useful for reviewer sensitivity tables but are not a prospective clinical operating point.
 - The mask-overlap table summarizes final masks and supports the subgraph-overlap/sampling-frequency response. It is not evidence that a different overlap policy improves performance.
+
+## Reviewer Ablation Smoke Runs Added 2026-05-18
+
+These are repeat-0 split-0 smoke checks on the regenerated IMC/CODEX artifacts and promoted `uncertainty_heuristic_final` config. They validate the command paths and expose obvious failures before full 10 x 5 jobs; they are not final reviewer-response effect estimates.
+
+| Ablation | IMC AUROC | CODEX AUROC | Status |
+|---|---:|---:|---|
+| Whole graph / no subgraph | 0.6666666667 | 0.5625 | Smoke passed |
+| Graph-label permutation | 0.3000 | 0.3333333333 | Smoke passed; null-like |
+| Readout override: `global_mean` | 0.3333333333 | 0.8125 | Smoke passed; split-level only |
+| Readout override: `global_max` | 0.4166666667 | 0.7500 | Smoke passed; split-level only |
+
+Command surface:
+
+- `make create-reviewer-ablation-masks`
+- `make run-reviewer-ablation-whole-graph-smoke`
+- `make run-reviewer-ablation-permutation-smoke`
+- `make run-reviewer-ablation-readout-mean-smoke`
+- `make run-reviewer-ablation-readout-max-smoke`
+- `make summarize-reviewer-ablations`
+
+Full-run decision:
+
+- If these ablations remain in the response, run the full same-split 10 x 5 protocol for at least whole graph/no-subgraph, graph-label permutation, and readout sensitivity.
+- The split-0 CODEX readout results are not stable evidence by themselves and should not drive model choice.
 
 ## Missing Baseline Attempts 2026-05-18
 
@@ -116,7 +145,7 @@ Regenerated promoted IMC/CODEX graph, mask, and run artifacts were produced by t
 
 ## Commands To Prepare Before Launching Large Jobs
 
-No additional full reviewer ablation jobs were launched in this pass beyond the promoted IMC/CODEX transfer run, same-split classical baselines, CosMx PCA/mislabeling, and model-faithful CPS/TCN. Before launching any remaining full ablation job, create a smoke command for one repeat and one fold.
+No additional full reviewer ablation jobs were launched in this pass beyond the promoted IMC/CODEX transfer run, same-split classical baselines, CosMx PCA/mislabeling, model-faithful CPS/TCN, and the reviewer-ablation smoke checks listed above. Before launching any remaining full ablation job, confirm the smoke path and output root.
 
 Candidate command surfaces/scripts to audit:
 
@@ -151,12 +180,14 @@ Only the following robustness items are currently ready:
 - model-faithful CPS/TCN artifacts generated from the promoted set2set model, with targeted occlusion validation
 - CosMx/IMC/CODEX T-cell-style CPS association tables, heatmaps, and combined panel, with association-only interpretation
 - current same-split Augur/CITRUS/Space-GM baseline summaries where supported
+- reviewer-ablation smoke command paths for whole-graph, graph-label permutation, and readout sensitivity
 
 The following remain blockers for response-ready claims:
 
-- whole-graph ablation
-- label permutation control
-- marker/k/MS/sampling sensitivity with non-leaky inputs
+- full 10 x 5 whole-graph ablation if claimed
+- full 10 x 5 label permutation control if claimed
+- marker/k/MS/sampling sensitivity with non-leaky inputs if claimed
+- full 10 x 5 aggregation/readout sensitivity if claimed
 - baseline batch holdout
 - CODEX CITRUS and full CytoCommunity same-split baseline claims
 - effect sizes/CIs outside the regenerated TCN and T-cell/MHC manifests

@@ -34,7 +34,7 @@ Writeup working copy requested at: `/home/shay/SORBET_writeup_rev`
 - SORBET uniformly outperforms all baselines on all datasets.
 - Stochastic anchors are the final benchmark pipeline.
 - SEs and CNEs share a coordinate space under the promoted set2set model.
-- Whole-graph and label-permutation controls are complete, unless frozen same-split outputs are added.
+- Whole-graph, label-permutation, and readout sensitivity controls are complete at response scale. Smoke checks now exist, but full same-split outputs are still required if these are claimed quantitatively.
 - Batch holdout proves clinical external validation.
 - IMC/CODEX prove superiority over dataset-specific baselines.
 - T-cell proximity to MHC-expressing compartments proves T-cell activation.
@@ -49,11 +49,11 @@ Writeup working copy requested at: `/home/shay/SORBET_writeup_rev`
    - Generated: `docs/external_top_models_repro/metrics/operating_point_metrics_per_split_20260518.csv`
    - Caveat: `youden_test_descriptive` thresholds are selected on the held-out split and are descriptive only.
 4. Run or formally drop same-split reviewer ablations:
-   - whole graph or no-subgraph extraction
-   - label permutation at graph and/or subgraph level
+   - whole graph or no-subgraph extraction: IMC/CODEX repeat-0 split-0 smoke passed and is summarized in `docs/external_top_models_repro/metrics/reviewer_ablation_summary_20260518.csv`; full 10 x 5 is not frozen.
+   - label permutation at graph and/or subgraph level: graph-label permutation smoke passed; full 10 x 5 is not frozen.
    - marker choice sensitivity
    - `k`, minimum-size, and mask-overlap sensitivity
-   - aggregation/readout sensitivity
+   - aggregation/readout sensitivity: `global_mean` and `global_max` smokes passed; full 10 x 5 is not frozen.
    - CPS exponent `p` sensitivity: generated under `docs/external_top_models_repro/metrics/idws_p_selection_metrics_20260513.csv`; all candidate p values tied on anchor AUROC in the latest rerun, with p=2 selected by the current closest-to-default rule. TCN/model-faithful downstream artifacts remain tied to the already-generated model-faithful CPS score root and should not be silently relabeled without rerunning.
    - edge-threshold sensitivity where edges are inferred
 5. Finish or formally scope fair baseline coverage:
@@ -90,7 +90,7 @@ Writeup working copy requested at: `/home/shay/SORBET_writeup_rev`
 ## Recommended Next Work
 
 1. Assemble final figure assets from the promoted generated packet and update all `images/...` references.
-2. Run the minimal reviewer ablation packet on the exact same splits and seeds.
+2. Decide whether to scale the reviewer-ablation smoke packet to full 10 x 5 or drop those quantitative claims from the response.
 3. Build the manuscript and response PDFs locally.
 4. Insert the permanent data artifact URL/DOI.
 5. Decide whether to drop whole-graph/permutation/marker/k/MS/readout ablation claims or schedule a long, exact-split ablation run.

@@ -100,7 +100,8 @@ def docker_command(
     output_root = Path(args.output_root).resolve()
     cfg = DATASETS[dataset]
     graphs_dir = artifact_root / cfg["graphs_rel"]
-    mask_path = artifact_root / cfg["masks_rel"] / cfg["mask_name"]
+    mask_overrides = parse_dataset_paths(args.mask_override)
+    mask_path = mask_overrides.get(dataset, artifact_root / cfg["masks_rel"] / cfg["mask_name"])
     output_dirname = args.output_dirname
     if output_dirname is None:
         suffix = "stochastic" if args.stochastic_anchors else "final"
@@ -170,6 +171,10 @@ def docker_command(
             cmd.append("--stochastic_unrestricted")
     else:
         cmd.extend(["--subgraph_masks", stage_path(mask_path, stage_root)])
+    if args.pooling_fn:
+        cmd.extend(["--pooling_fn", args.pooling_fn])
+    if args.permute_labels != "none":
+        cmd.extend(["--permute_labels", args.permute_labels])
     cmd[cmd.index("--output_dirname") + 1] = output_dirname
     return cmd
 
@@ -267,6 +272,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--splits", default=None, help="Comma-separated splits; default: 0 for smoke, 0-4 otherwise")
     parser.add_argument("--output-dirname", default=None, help="Model directory under repeat_*/perf/.")
+    parser.add_argument("--mask-override", action="append", default=[], metavar="DATASET=PATH", help="Use a dataset-specific mask pickle instead of the final fixed mask.")
+    parser.add_argument("--pooling-fn", default=None, help="Override fixed-config pooling_fn for readout ablations.")
+    parser.add_argument("--permute-labels", default="none", choices=("none", "graph"), help="Reviewer null-control label permutation passed through to run_baseline_export_perf.py.")
     parser.add_argument("--stochastic-anchors", action="store_true", help="Sample marker-weighted subgraph anchors per split.")
     parser.add_argument("--stochastic-unrestricted", action="store_true", help="Allow unrestricted/with-replacement stochastic sampling.")
     parser.add_argument("--n-subgraphs", type=int, default=20)
@@ -294,6 +302,18 @@ def parse_dataset_repeats(items: list[str]) -> dict[str, list[int]]:
     return parsed
 
 
+def parse_dataset_paths(items: list[str]) -> dict[str, Path]:
+    parsed: dict[str, Path] = {}
+    for item in items:
+        if "=" not in item:
+            raise SystemExit(f"Path overrides must be DATASET=PATH, got {item!r}")
+        dataset, value = item.split("=", 1)
+        if dataset not in DATASETS:
+            raise SystemExit(f"Unsupported dataset in path override: {dataset!r}")
+        parsed[dataset] = Path(value).resolve()
+    return parsed
+
+
 def main() -> int:
     args = parse_args()
     output_root = Path(args.output_root)
@@ -315,6 +335,12 @@ def main() -> int:
         print(f"# Split source root: {Path(args.split_source_root).resolve()}")
     print(f"# Family: {args.family}")
     print(f"# Output dirname: {args.output_dirname or (args.family + ('_stochastic' if args.stochastic_anchors else '_final'))}")
+    if args.mask_override:
+        print(f"# Mask overrides: {'; '.join(args.mask_override)}")
+    if args.pooling_fn:
+        print(f"# Pooling override: {args.pooling_fn}")
+    if args.permute_labels != "none":
+        print(f"# Label permutation: {args.permute_labels}")
     print(f"# Repeats: {','.join(str(idx) for idx in repeats)}")
     for dataset, repeat_list in sorted(dataset_repeats.items()):
         print(f"# Dataset repeats override: {dataset}={','.join(str(idx) for idx in repeat_list)}")

@@ -75,6 +75,12 @@ BASELINE_SMOKE_CYTOCOMMUNITY_EPOCHS ?= 2
 BASELINE_SUMMARY_EXTRA ?=
 BASELINE_DOCKER_IMAGE ?=
 BASELINE_PYTHON := $(if $(BASELINE_DOCKER_IMAGE),docker run --rm --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp/matplotlib -e NUMBA_CACHE_DIR=/tmp/numba -v $(CURDIR):/workspace -v /banach1:/banach1 --workdir /workspace $(BASELINE_DOCKER_IMAGE) python,$(PYTHON))
+REVIEWER_ABLATION_MASK_ROOT ?= $(SUBMISSION_STAGE_ROOT)/reviewer_ablation_masks
+REVIEWER_ABLATION_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/reviewer_ablation_runs/promoted_uncertainty_heuristic_ablation_$(shell date -u +%Y%m%dT%H%M%SZ)
+REVIEWER_ABLATION_SUMMARY_ROOT ?= $(SUBMISSION_STAGE_ROOT)/reviewer_ablation_runs
+REVIEWER_ABLATION_DATASETS ?= imc codex
+REVIEWER_ABLATION_ARGS ?=
+REVIEWER_ABLATION_SUMMARY ?= docs/external_top_models_repro/metrics/reviewer_ablation_summary_20260518.csv
 OPERATING_POINT_PER_SPLIT ?= docs/external_top_models_repro/metrics/operating_point_metrics_per_split_20260518.csv
 OPERATING_POINT_SUMMARY ?= docs/external_top_models_repro/metrics/operating_point_metrics_summary_20260518.csv
 SUBGRAPH_OVERLAP_PER_GRAPH ?= docs/external_top_models_repro/metrics/subgraph_mask_overlap_per_graph_20260518.csv
@@ -110,7 +116,7 @@ DRY_RUN_FLAG := $(if $(DRY_RUN),--dry-run,)
 ALLOW_EXISTING_FLAG := $(if $(ALLOW_EXISTING),--allow-existing,)
 TCN_PRECOMPUTED_SCORES_ARG := $(if $(TCN_PRECOMPUTED_SCORES_NPZ),--precomputed-scores-npz $(TCN_PRECOMPUTED_SCORES_NPZ),)
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-model-faithful-explainability-smoke run-model-faithful-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-tcn-analysis-model-faithful summarize-tcn-analysis-model-faithful run-tcell-activation-recovery-smoke run-tcell-activation-recovery run-tcell-style-biology-smoke run-tcell-style-biology assemble-tcell-panel run-model-faithful-cps-smoke run-model-faithful-cps run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines summarize-operating-point-metrics summarize-subgraph-overlap collect-effect-size-artifacts validate-writeup-figure-paths generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-model-faithful-explainability-smoke run-model-faithful-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-tcn-analysis-model-faithful summarize-tcn-analysis-model-faithful run-tcell-activation-recovery-smoke run-tcell-activation-recovery run-tcell-style-biology-smoke run-tcell-style-biology assemble-tcell-panel run-model-faithful-cps-smoke run-model-faithful-cps run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines create-reviewer-ablation-masks run-reviewer-ablation-smoke run-reviewer-ablation-full run-reviewer-ablation-whole-graph-smoke run-reviewer-ablation-permutation-smoke run-reviewer-ablation-readout-mean-smoke run-reviewer-ablation-readout-max-smoke summarize-reviewer-ablations summarize-operating-point-metrics summarize-subgraph-overlap collect-effect-size-artifacts validate-writeup-figure-paths generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -221,6 +227,31 @@ run-submission-baselines-full:
 summarize-submission-baselines:
 	$(PYTHON) scripts/summarize_submission_baselines.py --root $(BASELINE_OUTPUT_ROOT) $(BASELINE_SUMMARY_EXTRA)
 
+create-reviewer-ablation-masks:
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/IMC/graphs --kind whole_graph --output $(REVIEWER_ABLATION_MASK_ROOT)/IMC/whole_graph.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_whole_graph_imc_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/CODEX/graphs --kind whole_graph --output $(REVIEWER_ABLATION_MASK_ROOT)/CODEX/whole_graph.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_whole_graph_codex_20260518.csv --allow-existing
+
+run-reviewer-ablation-smoke:
+	$(PYTHON) scripts/run_promoted_other_datasets.py --smoke --output-root $(REVIEWER_ABLATION_OUTPUT_ROOT)_smoke --artifact-root $(REGENERATED_ARTIFACT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --split-source-root $(PROMOTED_OTHER_DATASETS_RESULT_ROOT) --family $(PROMOTED_FAMILY) --datasets $(REVIEWER_ABLATION_DATASETS) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(REVIEWER_ABLATION_ARGS) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+run-reviewer-ablation-full:
+	$(PYTHON) scripts/run_promoted_other_datasets.py --output-root $(REVIEWER_ABLATION_OUTPUT_ROOT) --artifact-root $(REGENERATED_ARTIFACT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --split-source-root $(PROMOTED_OTHER_DATASETS_RESULT_ROOT) --family $(PROMOTED_FAMILY) --datasets $(REVIEWER_ABLATION_DATASETS) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(REVIEWER_ABLATION_ARGS) $(EXECUTE_FLAG) $(RESUME_FLAG)
+
+run-reviewer-ablation-whole-graph-smoke: create-reviewer-ablation-masks
+	$(MAKE) run-reviewer-ablation-smoke REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_whole_graph REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_whole_graph --mask-override imc=$(REVIEWER_ABLATION_MASK_ROOT)/IMC/whole_graph.p --mask-override codex=$(REVIEWER_ABLATION_MASK_ROOT)/CODEX/whole_graph.p"
+
+run-reviewer-ablation-permutation-smoke:
+	$(MAKE) run-reviewer-ablation-smoke REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_permuted_labels REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_permuted_labels --permute-labels graph"
+
+run-reviewer-ablation-readout-mean-smoke:
+	$(MAKE) run-reviewer-ablation-smoke REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_readout_mean REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_readout_global_mean --pooling-fn global_mean"
+
+run-reviewer-ablation-readout-max-smoke:
+	$(MAKE) run-reviewer-ablation-smoke REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_readout_max REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_readout_global_max --pooling-fn global_max"
+
+summarize-reviewer-ablations:
+	$(PYTHON) scripts/summarize_reviewer_ablation_runs.py --root $(REVIEWER_ABLATION_SUMMARY_ROOT) --output $(REVIEWER_ABLATION_SUMMARY)
+
 summarize-operating-point-metrics:
 	$(PYTHON) scripts/compute_operating_point_metrics.py --per-split-output $(OPERATING_POINT_PER_SPLIT) --summary-output $(OPERATING_POINT_SUMMARY)
 
@@ -252,6 +283,7 @@ reviewer-ablation-status:
 	$(PYTHON) scripts/summarize_subgraph_mask_overlap.py --per-graph-output $(SUBGRAPH_OVERLAP_PER_GRAPH) --summary-output $(SUBGRAPH_OVERLAP_SUMMARY)
 	$(PYTHON) scripts/collect_effect_size_artifacts.py --summary-output $(EFFECT_SIZE_SUMMARY) --manifest-output $(EFFECT_SIZE_MANIFEST)
 	$(PYTHON) scripts/validate_writeup_figure_paths.py --tex $(WRITEUP_TEX) --output $(WRITEUP_FIGURE_MANIFEST)
+	$(PYTHON) scripts/summarize_reviewer_ablation_runs.py --root $(REVIEWER_ABLATION_SUMMARY_ROOT) --output $(REVIEWER_ABLATION_SUMMARY)
 	@printf '%s\n' 'See docs/REVIEWER_ABLATION_STATUS.md'
 
 generate-paper-figures:
@@ -267,6 +299,7 @@ submission-audit:
 	$(PYTHON) scripts/summarize_subgraph_mask_overlap.py --per-graph-output $(SUBGRAPH_OVERLAP_PER_GRAPH) --summary-output $(SUBGRAPH_OVERLAP_SUMMARY)
 	$(PYTHON) scripts/collect_effect_size_artifacts.py --summary-output $(EFFECT_SIZE_SUMMARY) --manifest-output $(EFFECT_SIZE_MANIFEST)
 	$(PYTHON) scripts/validate_writeup_figure_paths.py --tex $(WRITEUP_TEX) --output $(WRITEUP_FIGURE_MANIFEST)
+	$(PYTHON) scripts/summarize_reviewer_ablation_runs.py --root $(REVIEWER_ABLATION_SUMMARY_ROOT) --output $(REVIEWER_ABLATION_SUMMARY)
 	$(PYTHON) scripts/validate_other_dataset_inputs.py --scope raw --write-manifest docs/external_top_models_repro/manifests/raw_other_dataset_inputs.csv
 	$(PYTHON) scripts/validate_other_dataset_inputs.py --scope regenerated --artifact-root $(REGENERATED_ARTIFACT_ROOT) --write-manifest docs/external_top_models_repro/manifests/regenerated_other_dataset_artifacts.csv
 	$(PYTHON) scripts/submission_command_surface.py submission-audit

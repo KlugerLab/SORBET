@@ -24,6 +24,7 @@ import json
 import argparse
 import tempfile
 import pickle
+from pathlib import Path
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if ROOT not in sys.path:
@@ -33,6 +34,7 @@ import importlib.util
 import warnings
 
 import numpy as np
+import torch
 import SORBET.learning as learning
 import SORBET.learning.soft_labels as soft_labels
 from SORBET.data_handling.graph_model import load_omicsgraph
@@ -162,6 +164,78 @@ def infer_input_dims(graphs_dirpath: str, normalization_key: str = "mnn") -> int
     raise FileNotFoundError(f"No .h5py graph found in {graphs_dirpath}")
 
 
+def _graph_id_for_subgraph(subgraph_id: str, graph_ids: set[str]) -> str | None:
+    """Resolve a subgraph id back to its graph id using the mask mapping ids."""
+    if "_sg_" in subgraph_id:
+        candidate = subgraph_id.split("_sg_", 1)[0]
+        if candidate in graph_ids:
+            return candidate
+    for suffix in ("_whole_graph_0",):
+        if subgraph_id.endswith(suffix):
+            candidate = subgraph_id[: -len(suffix)]
+            if candidate in graph_ids:
+                return candidate
+    matches = [gid for gid in graph_ids if subgraph_id.startswith(f"{gid}_")]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _apply_graph_label_permutation(
+    subgraphs_dirpath: str,
+    subgraphs_masks_fpath: str,
+    split_graph_ids: list[str],
+    random_state: int,
+) -> dict[str, int]:
+    """Permute graph labels within one split's processed torch subgraphs.
+
+    This is a reviewer null-control hook. It mutates only the temporary
+    per-split `.pt` files created by this runner, never the source graphs.
+    """
+    subgraph_masking = load_subgraph_masking_record(subgraphs_masks_fpath)
+    graph_ids = [gid for gid in sorted(set(split_graph_ids)) if gid in subgraph_masking.subgraph_mapping]
+    if len(graph_ids) < 2:
+        raise ValueError("Need at least two graph ids to apply graph-label permutation.")
+
+    label_by_graph: dict[str, int] = {}
+    for graph_id in graph_ids:
+        subgraph_ids = subgraph_masking.subgraph_mapping.get(graph_id, [])
+        first_path = next(
+            (Path(subgraphs_dirpath) / f"{sid}.pt" for sid in subgraph_ids if (Path(subgraphs_dirpath) / f"{sid}.pt").is_file()),
+            None,
+        )
+        if first_path is None:
+            continue
+        data = torch.load(first_path, weights_only=False)
+        label_by_graph[graph_id] = int(np.asarray(data.y.detach().cpu()).flat[0])
+    if len(label_by_graph) < 2:
+        raise ValueError("Could not resolve enough graph labels for permutation.")
+
+    rng = np.random.default_rng(random_state)
+    ordered_graphs = sorted(label_by_graph)
+    labels = np.array([label_by_graph[gid] for gid in ordered_graphs], dtype=int)
+    for _ in range(10):
+        permuted = rng.permutation(labels)
+        if not np.array_equal(permuted, labels):
+            break
+    permutation = {gid: int(label) for gid, label in zip(ordered_graphs, permuted)}
+
+    graph_id_set = set(subgraph_masking.subgraph_mapping)
+    changed = 0
+    for pt_path in Path(subgraphs_dirpath).glob("*.pt"):
+        subgraph_id = pt_path.stem
+        graph_id = _graph_id_for_subgraph(subgraph_id, graph_id_set)
+        if graph_id not in permutation:
+            continue
+        data = torch.load(pt_path, weights_only=False)
+        data.y = torch.tensor(permutation[graph_id], dtype=torch.long)
+        torch.save(data, pt_path)
+        changed += 1
+    if changed == 0:
+        raise ValueError("Graph-label permutation did not update any processed subgraphs.")
+    return permutation
+
+
 def _compute_stochastic_masks(
     graphs_dirpath: str,
     marker: str,
@@ -233,6 +307,7 @@ def main():
     parser.add_argument("--stochastic_unrestricted", action="store_true", help="Use unrestricted sampling (with replacement, overlap)")
     parser.add_argument("--require_1hop_median", action="store_true", help="Unrestricted only: require 1-hop median marker >= T (default False)")
     parser.add_argument("--multi_scale", action="store_true", help="Use two-scale masks (scale0 k=5 n=10, scale1 k=10 n=10) for multi_scale model")
+    parser.add_argument("--permute_labels", default="none", choices=("none", "graph"), help="Reviewer null control: permute graph labels within each split's temporary torch subgraphs.")
     parser.add_argument("--num_workers", type=int, default=0, help="DataLoader num_workers (0 to avoid shm issues)")
     parser.add_argument("--sample_mapping", default=None, help="CSV for FOV->CPID (optional, for soft labels)")
     parser.add_argument("--clinical_metadata", default=None, help="CSV with CPID, BEST_RESPONSE_BY_SCAN (optional, for soft labels)")
@@ -315,6 +390,8 @@ def main():
             )
         if opts.pos_weight is not None:
             cfg["pos_weight"] = opts.pos_weight
+        if opts.pooling_fn is not None:
+            cfg["pooling_fn"] = opts.pooling_fn
         fixed_configs = [cfg]
 
     graph_soft_labels = None
@@ -387,6 +464,18 @@ def main():
             )
             subgraphs_dirpath = os.path.abspath(subgraphs_dirpath)
             overlap_path_to_remove = None
+
+        label_permutation = None
+        if opts.permute_labels == "graph":
+            split_graph_ids = list(train_ids) + list(test_ids)
+            if val_ids is not None:
+                split_graph_ids += list(val_ids)
+            label_permutation = _apply_graph_label_permutation(
+                subgraphs_dirpath,
+                subgraphs_masks_fpath,
+                split_graph_ids=split_graph_ids,
+                random_state=opts.repeat * 1000 + idx,
+            )
 
         if use_fixed:
             if use_no_val:
@@ -501,6 +590,13 @@ def main():
                 "max": [summary["graph_preds_max"], summary["graph_auroc_max"]],
             }
         })
+        if label_permutation is not None:
+            payload.append({
+                "ablation": {
+                    "permute_labels": opts.permute_labels,
+                    "label_permutation": label_permutation,
+                }
+            })
         with open(os.path.join(output_perf_dir, f"split_{idx}.json"), "w") as ofile:
             json.dump(payload, ofile)
         print(
