@@ -137,7 +137,10 @@ if __name__=='__main__':
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("graphs_directory", type=str)
-    parser.add_argument("processing_key", type=str)
+    parser.add_argument("processing_key", type=str,
+        help="OmicsGraph node-data key. Use non_normalized (raw counts); the\n"
+             "script applies log10(x+1) downstream, so bounded keys such as\n"
+             "spanorm_to_range collapse the PCA to the origin and must be avoided.")
     parser.add_argument("reasoning_dir", type=str)
     parser.add_argument("-k", "--nearest_neighbors", type=int, default=50)
     parser.add_argument("--num_components", type=int, default=5)
@@ -167,6 +170,10 @@ if __name__=='__main__':
         vertex_mask = np.array([vertex_to_position[int(vertex)] for vertex in vertices[graph_mask]], dtype=int)
         expression_vals[graph_mask] = node_data[vertex_mask]
 
+    if opts.processing_key != "non_normalized":
+        print(f"[warn] processing_key={opts.processing_key!r}: log10(x+1) on a\n"
+              f"       normalized/bounded key collapses the PCA. The manuscript\n"
+              f"       Fig. 3 / sfig.9 use non_normalized raw counts.")
     expression_vals = np.log10(np.array(expression_vals) + 1)
 
     pca = PCA(n_components=opts.num_components)

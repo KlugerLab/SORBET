@@ -71,8 +71,8 @@ def candidate_roots(root: Path) -> Iterable[Path]:
 
 def summarize_root(root: Path) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
-    protocol = "smoke" if root.name.endswith("_smoke") else "full_or_partial"
-    expected_splits = 1 if protocol == "smoke" else 50
+    root_protocol = "smoke" if root.name.endswith("_smoke") else "full_or_partial"
+    expected_splits = 1 if root_protocol == "smoke" else 50
     for dataset in DATASETS:
         dataset_root = root / dataset
         if not dataset_root.is_dir():
@@ -88,6 +88,10 @@ def summarize_root(root: Path) -> list[dict[str, object]]:
             prs = [m["graph_pr_auc"] for m in metrics if not math.isnan(m["graph_pr_auc"])]
             briers = [m["brier"] for m in metrics if not math.isnan(m["brier"])]
             eces = [m["ece_10bin"] for m in metrics if not math.isnan(m["ece_10bin"])]
+            missing_splits = max(0, expected_splits - len(metrics))
+            protocol = root_protocol
+            if root_protocol != "smoke" and missing_splits == 0:
+                protocol = "full_10x5"
             rows.append(
                 {
                     "ablation_root": str(root),
@@ -96,7 +100,7 @@ def summarize_root(root: Path) -> list[dict[str, object]]:
                     "model": model_name,
                     "n_splits": len(metrics),
                     "expected_splits": expected_splits,
-                    "missing_splits": max(0, expected_splits - len(metrics)),
+                    "missing_splits": missing_splits,
                     "mean_graph_auroc": mean(aurocs) if aurocs else float("nan"),
                     "std_graph_auroc": stdev(aurocs) if len(aurocs) > 1 else 0.0,
                     "mean_graph_pr_auc": mean(prs) if prs else float("nan"),

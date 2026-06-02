@@ -25,10 +25,22 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def strip_latex_comment(line: str) -> str:
+    escaped = False
+    for idx, char in enumerate(line):
+        if char == "\\":
+            escaped = not escaped
+            continue
+        if char == "%" and not escaped:
+            return line[:idx]
+        escaped = False
+    return line
+
+
 def iter_includegraphics(tex_path: Path) -> list[tuple[int, str]]:
     rows: list[tuple[int, str]] = []
     for lineno, line in enumerate(tex_path.read_text(encoding="utf-8").splitlines(), start=1):
-        for match in INCLUDE_RE.finditer(line):
+        for match in INCLUDE_RE.finditer(strip_latex_comment(line)):
             rows.append((lineno, match.group(1)))
     return rows
 

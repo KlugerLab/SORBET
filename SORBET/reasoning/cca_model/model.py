@@ -7,7 +7,7 @@ Reimplements (and modifies for multiple components):
     Lindenbaum, Salhov, Averbauch, Kluger. "L0-Sparse Canonical Correlation Analysis" ICLR (2023).
 """
 import pickle
-from typing import Optional, Tuple, List, Dict
+from typing import Callable, Optional, Tuple, List, Dict
 from collections import defaultdict
 from itertools import product, chain
 from tqdm import tqdm as tqdm
@@ -151,26 +151,65 @@ class L0SparseCCA:
             
             self.canonical_weight_vectors = (a, b)
     
-    def fit(self, X, Y):
+    def fit(
+            self,
+            X,
+            Y,
+            init_max_rows: int = 0,
+            init_seed: int = 0,
+            init_method: str = "cca",
+            component_callback: Optional[Callable[["L0SparseCCA", int], None]] = None,
+            ):
         """Fits the model over the chosen number of components C (set at initialization)
 
         Args:
             X: an (d1 x n) dataset
             Y: an (d2 x n) dataset
+            init_max_rows: if positive, use a deterministic row sample only for
+                the dense CCA/PCA initializer and prior covariance. Sparse CCA
+                training still uses the full X/Y arrays passed to this method.
+            init_seed: random seed for initialization-only row sampling.
+            init_method: dense initializer for canonical directions. ``cca``
+                preserves the historical sklearn CCA initializer. ``cov_svd``
+                uses the SVD of the initialization-sample cross-covariance,
+                which is deterministic and much cheaper for large row counts.
+            component_callback: optional callback invoked after each completed
+                canonical vector. The second argument is the zero-based
+                component index.
         """
-        try:
-            standard_cca = CCA(n_components=self.C)
-            standard_cca.fit(X,Y)
-            standard_weights = [standard_cca.x_weights_, standard_cca.y_weights_]
-        except ValueError:
-            pca_in, pca_out = PCA(n_components=self.C), PCA(n_components=self.C)
-            standard_weights = [pca_in.fit_transform(X.T), pca_out.fit_transform(Y.T)]
+        if init_method not in {"cca", "cov_svd"}:
+            raise ValueError(f"Unknown sparse CCA initializer: {init_method}")
+        X_init, Y_init = X, Y
+        self.init_max_rows = int(init_max_rows or 0)
+        self.init_seed = int(init_seed)
+        self.init_method = init_method
+        self.init_row_count = int(X.shape[0])
+        if init_max_rows and X.shape[0] > init_max_rows:
+            rng = np.random.default_rng(init_seed)
+            selected = np.sort(rng.choice(X.shape[0], size=int(init_max_rows), replace=False))
+            X_init, Y_init = X[selected], Y[selected]
+            self.init_row_count = int(X_init.shape[0])
+
+        if init_method == "cov_svd":
+            X_centered = X_init - np.mean(X_init, axis=0, keepdims=True)
+            Y_centered = Y_init - np.mean(Y_init, axis=0, keepdims=True)
+            cross_cov = (X_centered.T @ Y_centered) / max(X_centered.shape[0] - 1, 1)
+            U, _, Vh = np.linalg.svd(cross_cov, full_matrices=False)
+            standard_weights = [U[:, : self.C], Vh.T[:, : self.C]]
+        else:
+            try:
+                standard_cca = CCA(n_components=self.C)
+                standard_cca.fit(X_init, Y_init)
+                standard_weights = [standard_cca.x_weights_, standard_cca.y_weights_]
+            except ValueError:
+                pca_in, pca_out = PCA(n_components=self.C), PCA(n_components=self.C)
+                standard_weights = [pca_in.fit_transform(X_init.T), pca_out.fit_transform(Y_init.T)]
         
         if self.priors_in:
             priors = self.priors_in
         else:
             try:
-                priors_cov = (X.T @ Y) / (X.shape[0] - 1)
+                priors_cov = (X_init.T @ Y_init) / (X_init.shape[0] - 1)
                 thr = np.percentile(priors_cov, self.r)
                 priors_cov[priors_cov < thr] = 0
 
@@ -182,10 +221,16 @@ class L0SparseCCA:
                 priors = u + 0.5, v + 0.5
             except ValueError:
                 pca_in, pca_out = PCA(n_components=self.C), PCA(n_components=self.C)
-                standard_weights = [pca_in.fit_transform(X)[:,0], pca_out.fit_transform(Y)[:,0]]
+                standard_weights = [pca_in.fit_transform(X_init)[:,0], pca_out.fit_transform(Y_init)[:,0]]
         
         
-        for Ci in range(self.C):
+        start_component = 0
+        if self.canonical_weight_vectors is not None:
+            start_component = int(self.canonical_weight_vectors[0].shape[0])
+        if start_component >= self.C:
+            return
+
+        for Ci in range(start_component, self.C):
             thetas = [standard_weights[0][:,Ci], standard_weights[1][:,Ci]]
             model, losses, corrs = self._fit_canonical_vector(X, Y, thetas, priors)
             
@@ -202,6 +247,8 @@ class L0SparseCCA:
             
             self.losses[Ci] = losses
             self.correlations[Ci] = corrs
+            if component_callback is not None:
+                component_callback(self, Ci)
 
     def transform(self, X, Y) -> Tuple[np.ndarray, np.ndarray]:
         """A transform method similar to sklearn's transform methods.

@@ -86,35 +86,35 @@ def copy_png_like(rows: list[dict[str, str]], artifact_id: str, role: str, sourc
     record_artifact(rows, artifact_id, role, source, output)
 
 
-def plot_cosmx_top_models(rows: list[dict[str, str]], output_root: Path) -> None:
-    source = ROOT / "docs/external_top_models_repro/metrics/final_summary.csv"
-    data = read_csv(source)
-    labels = [row["output_dirname"].replace("_final", "") for row in data]
-    values = [float(row["test_graph_auc_mean"]) for row in data]
-    colors = ["#2f6f9f" if "uncertainty" in label else "#9b7ede" if "subgraph" in label else "#d08c60" for label in labels]
+def plot_cosmx_promoted_vs_baselines(rows: list[dict[str, str]], output_root: Path) -> None:
+    sorbet_source = ROOT / "docs/external_top_models_repro/metrics/final_summary.csv"
+    baseline_source = ROOT / "docs/external_top_models_repro/metrics/baseline_same_splits_summary.csv"
+    labels = ["SORBET"]
+    values: list[float] = []
+    for row in read_csv(sorbet_source):
+        if row["family"] == "uncertainty_heuristic":
+            values.append(float(row["test_graph_auc_mean"]))
+            break
+    for row in read_csv(baseline_source):
+        if row["dataset"] == "cosmx":
+            labels.append(row["method"])
+            values.append(float(row["mean_graph_auroc"]))
+    colors = ["#0072B2", "#009E73", "#E69F00", "#CC79A7"][: len(labels)]
     fig, ax = plt.subplots(figsize=(7.5, 4.5))
     ax.bar(labels, values, color=colors, edgecolor="#222222", linewidth=0.6)
-    ax.set_ylim(0.70, 0.84)
+    ax.set_ylim(0.55, 0.86)
     ax.set_ylabel("Mean held-out graph AUROC")
-    ax.set_title("CosMx final 10 x 5 held-out performance")
+    ax.set_title("CosMx promoted SORBET and same-split baselines")
     ax.tick_params(axis="x", rotation=20)
     for idx, value in enumerate(values):
         ax.text(idx, value + 0.003, f"{value:.3f}", ha="center", va="bottom", fontsize=9)
-    ax.text(
-        labels.index("uncertainty_heuristic"),
-        values[labels.index("uncertainty_heuristic")] - 0.015,
-        "promoted",
-        ha="center",
-        va="top",
-        fontsize=9,
-        color="#1f4d70",
-    )
+    ax.text(0, values[0] - 0.018, "promoted", ha="center", va="top", fontsize=9, color="white")
     fig.tight_layout()
-    output = output_root / "performance" / "cosmx_top_models_10x5_auroc.png"
+    output = output_root / "performance" / "cosmx_promoted_sorbet_vs_baselines.png"
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=300, bbox_inches="tight")
     plt.close(fig)
-    record_artifact(rows, "cosmx_top_models_10x5_auroc", "performance", source, output)
+    record_artifact(rows, "cosmx_promoted_sorbet_vs_baselines", "performance", baseline_source, output)
 
 
 def plot_dataset_baseline_summary(rows: list[dict[str, str]], output_root: Path) -> None:
@@ -125,15 +125,15 @@ def plot_dataset_baseline_summary(rows: list[dict[str, str]], output_root: Path)
     values: dict[str, dict[str, float]] = {"cosmx": {}, "imc": {}, "codex": {}}
     for row in read_csv(final_source):
         if row["family"] == "uncertainty_heuristic":
-            values["cosmx"]["SORBET uncertainty"] = float(row["test_graph_auc_mean"])
+            values["cosmx"]["SORBET"] = float(row["test_graph_auc_mean"])
     for row in read_csv(sorbet_source):
-        values[row["dataset"]]["SORBET uncertainty"] = float(row["mean_graph_auroc"])
+        values[row["dataset"]]["SORBET"] = float(row["mean_graph_auroc"])
     for row in read_csv(baseline_source):
         values[row["dataset"]][row["method"]] = float(row["mean_graph_auroc"])
 
-    methods = ["SORBET uncertainty", "Augur", "CITRUS", "Space-GM"]
+    methods = ["SORBET", "Augur", "CITRUS", "Space-GM"]
     colors = {
-        "SORBET uncertainty": "#2f6f9f",
+        "SORBET": "#0072B2",
         "Augur": "#4c956c",
         "CITRUS": "#d08c60",
         "Space-GM": "#7a6f9b",
@@ -250,7 +250,7 @@ def main() -> int:
     output_root.mkdir(parents=True, exist_ok=True)
 
     rows: list[dict[str, str]] = []
-    plot_cosmx_top_models(rows, output_root)
+    plot_cosmx_promoted_vs_baselines(rows, output_root)
     plot_dataset_baseline_summary(rows, output_root)
     copy_explainability_outputs(rows, Path(args.explainability_root), output_root, Path(args.embedding_plot_root))
 
