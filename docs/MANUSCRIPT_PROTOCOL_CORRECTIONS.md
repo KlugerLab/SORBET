@@ -88,6 +88,26 @@ Avoid:
 
 > `subgraph_attention_final` is the promoted model.
 
+## Replacement Language: sCCA Marker Selection
+
+Use:
+
+> Sparse CCA marker weights were treated as ranked continuous coefficients
+> because the adapted $\ell_0$ sparse CCA optimizer uses a relaxed continuous
+> approximation. For each marker, we computed the aggregate $\ell_2$ norm of its
+> weights across four hop distances and five components per distance. The
+> primary CosMx marker-subset experiment thresholded this ranked list by rank:
+> the sCCA-prioritized set contained the top 30 markers by aggregate norm, and
+> the comparison set contained all remaining profiled CosMx markers.
+
+Avoid:
+
+> All nonzero sCCA markers were selected.
+
+Avoid:
+
+> Exact zeros define the biological marker set.
+
 ## Replacement Language: T-cell/MHC Biology
 
 Use:

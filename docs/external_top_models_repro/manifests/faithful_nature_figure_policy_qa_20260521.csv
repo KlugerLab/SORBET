@@ -1,0 +1,10 @@
+status,issue
+fail,graph_predictions.validation:status_not_ready:partial
+fail,graph_predictions.validation:layout_not_faithful:faithful_partial
+fail,sfig.9.cosmx_qc:status_not_ready:blocked
+fail,sfig.9.cosmx_qc:layout_not_faithful:blocked
+fail,sfig.10.TCN_patterns:layout_not_faithful:faithful_partial
+fail,sfig.11.TCN_ct_significance:layout_not_faithful:faithful_partial
+fail,sfig.12.TCN_marker_heatmap.a:layout_not_faithful:faithful_partial
+fail,sfig.12.TCN_marker_heatmap.b:layout_not_faithful:faithful_partial
+fail,sfig.14.TCN_Marker_Per_CT:layout_not_faithful:faithful_partial

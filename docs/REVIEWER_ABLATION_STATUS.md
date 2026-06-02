@@ -30,7 +30,7 @@ Source-of-truth benchmark:
 | Subgraph overlap / sampling frequency | `make summarize-subgraph-overlap` generated mask coverage and overlap summaries for CosMx, IMC, and CODEX | Complete for final fixed masks | Safe for mask coverage/overlap description; not a performance ablation by itself |
 | IMC/CODEX promoted-model robustness | Regenerated artifacts and fresh promoted runs complete under `/banach1/shay/submission_ready_20260428/` | Complete with mixed result | Both support transfer under dataset-specific normalization; IMC is more variable and calibration-limited |
 | Promoted explainability artifacts | CosMx/IMC/CODEX combined embeddings, IDWS/CPS, per-graph plots, and CosMx PCA/mislabeling outputs regenerated under `/banach1/shay/submission_ready_20260428/explainability_runs/promoted_uncertainty_heuristic_dataset_norm_001` | Complete for scoped downstream inputs; final manuscript panels not assembled | Use as regenerated figure inputs, not as held-out performance evidence |
-| Sparse CCA, TCN, and T-cell downstream analyses | TCN is now regenerated with model-faithful CPS and non-overwriting wrappers; sparse CCA CV is complete but combined marker-program fits remain incomplete; CosMx/IMC/CODEX T-cell-style association panels are regenerated; effect-size manifests are now collected | TCN complete, sparse CCA partial, T-cell complete as association-only | TCN and T-cell panels can be used with updated methods/text; do not claim sparse CCA marker programs are complete or that T-cell panels prove causal activation |
+| Sparse CCA, TCN, and T-cell downstream analyses | TCN is now regenerated with model-faithful CPS and non-overwriting wrappers; sparse CCA CV/combined fits, rank-thresholded marker programs, Local Moran source tables, and same-split marker-subset ROC are complete; CosMx/IMC/CODEX T-cell-style association panels are regenerated; effect-size manifests are now collected | TCN complete, sparse CCA complete but claim constrained, T-cell complete as association-only | TCN and T-cell panels can be used with updated methods/text; sparse CCA can be used as marker ranking/interpretability, but the selected top-30 marker panel must not be claimed to outperform the remaining-marker panel; do not claim T-cell panels prove causal activation |
 
 ## Reviewer Metrics Added 2026-05-18
 
@@ -191,3 +191,51 @@ The following remain blockers for response-ready claims:
 - baseline batch holdout
 - CODEX CITRUS and full CytoCommunity same-split baseline claims
 - effect sizes/CIs outside the regenerated TCN and T-cell/MHC manifests
+
+## 2026-05-20 Full Sensitivity Relaunch
+
+The full sensitivity block was relaunched in a durable tmux session:
+
+- Session: `sorbet_sensitivity_20260520`
+- Log: `/banach1/shay/submission_ready_20260428/logs/reviewer_ablation_sensitivity_full_20260520.log`
+- Root: `/banach1/shay/submission_ready_20260428/reviewer_ablation_runs/promoted_uncertainty_heuristic_ablation_20260518_002`
+- Mode: `EXECUTE=1 RESUME=1`
+
+The main runtime risk is CODEX `k=5`: the regenerated mask contains 3,422
+subgraphs, much larger than the other CODEX sensitivity masks. This condition is
+best interpreted as a dense low-k stress test. It is required only if the final
+response keeps a complete marker/k/MS/sampling sensitivity claim.
+
+At relaunch, existing split counts were `k5` IMC `50/50` and CODEX `1/50`;
+all other sensitivity conditions were still `0/50` per dataset. Summarize after
+completion with:
+
+```bash
+make summarize-reviewer-ablations
+```
+
+## 2026-05-21 Full Sensitivity Completion
+
+The full sensitivity block completed and `make summarize-reviewer-ablations`
+refreshed `docs/external_top_models_repro/metrics/reviewer_ablation_summary_20260518.csv`.
+
+Completed 10 x 5 sensitivity results:
+
+| Condition | IMC AUROC | CODEX AUROC |
+|---|---:|---:|
+| Default promoted model | 0.7175 | 0.7299 |
+| `k=5` | 0.6799 | 0.6561 |
+| `k=15` | 0.6661 | 0.7180 |
+| `MS=25` | 0.6751 | 0.6797 |
+| `MS=100` | 0.6931 | 0.6794 |
+| `SO=2` | 0.6907 | 0.6865 |
+| Alternate marker | 0.6622 | 0.7058 |
+| Whole graph | 0.6617 | 0.7968 |
+| Mean readout | 0.6983 | 0.7183 |
+| Max readout | 0.7275 | 0.7203 |
+| Permuted labels | 0.5134 | 0.4606 |
+
+Interpretation: the promoted subgraph setting remains the best balanced default.
+CODEX whole-graph performance is higher than the promoted subgraph model, while
+IMC whole-graph performance is lower. This should be reported as a dataset-level
+nuance rather than hidden or converted into a model switch.

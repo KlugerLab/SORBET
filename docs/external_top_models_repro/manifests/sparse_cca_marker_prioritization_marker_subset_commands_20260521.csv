@@ -1,0 +1,2 @@
+step,required_input,output,status,command
+marker_subset_performance,/banach1/shay/submission_ready_20260428/downstream_runs/sparse_cca_marker_prioritization_current/ranked_markers_cosmx.csv,/banach1/shay/submission_ready_20260428/downstream_runs/sparse_cca_marker_prioritization_current/marker_subset_performance.csv,ready_to_plan,python scripts/run_scca_marker_subset_performance.py --output-root /banach1/shay/submission_ready_20260428/downstream_runs/sparse_cca_marker_prioritization_current --n-gpus 1 --repeats all --summarize --fail-on-missing

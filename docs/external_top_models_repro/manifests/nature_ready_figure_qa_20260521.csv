@@ -1,0 +1,9 @@
+figure_id,png_exists,pdf_exists,source_data_exists,width_px,height_px,status,issues
+fig.1.overview_perf,1,1,1,2161,1800,pass,
+fig.3.tissue_prioritization,1,1,1,2161,1830,pass,
+fig.4.tcn_analysis,1,1,1,2161,1860,pass,
+fig.5.marker_prioritization,1,1,1,2161,1440,fail,science_status_blocked
+fig.6.additional_datasets,1,1,1,2161,1890,pass,
+sfig.1.model_calibration,1,1,1,2161,1440,pass,
+sfig.8.tcell_analysis,1,1,1,2161,1740,pass,
+sfig.9.pca_center,1,1,1,2161,1740,pass,

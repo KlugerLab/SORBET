@@ -13,6 +13,35 @@ FAITHFUL_CPS_BY_DATASET_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/model_f
 FAITHFUL_EXPLAINABILITY_SUMMARY_CSV ?= docs/external_top_models_repro/metrics/model_faithful_cps_by_dataset_summary_20260516.csv
 FAITHFUL_EXPLAINABILITY_ARTIFACT_MANIFEST ?= docs/external_top_models_repro/manifests/model_faithful_explainability_by_dataset_artifacts_20260516.csv
 FIGURE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/paper_figures/promoted_uncertainty_heuristic_$(shell date -u +%Y%m%dT%H%M%SZ)
+PROMOTED_FIGURE_PACKET_ROOT ?= $(SUBMISSION_STAGE_ROOT)/paper_figures/promoted_uncertainty_heuristic_20260525T_policyclean_001
+NATURE_FIGURE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/nature_ready_figures/promoted_uncertainty_heuristic_$(shell date -u +%Y%m%dT%H%M%SZ)
+NATURE_FIGURE_MANIFEST ?= docs/external_top_models_repro/manifests/nature_ready_figure_manifest_20260521.csv
+NATURE_FIGURE_QA ?= docs/external_top_models_repro/manifests/nature_ready_figure_qa_20260521.csv
+FAITHFUL_FIGURE_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/nature_ready_figures/promoted_uncertainty_heuristic_faithful_$(shell date -u +%Y%m%dT%H%M%SZ)
+FAITHFUL_FIGURE_LAYOUT_SPEC ?= docs/external_top_models_repro/manifests/faithful_figure_layout_spec_20260521.csv
+FAITHFUL_FIGURE_MANIFEST ?= docs/external_top_models_repro/manifests/faithful_nature_figure_manifest_20260521.csv
+FAITHFUL_FIGURE_QA ?= docs/external_top_models_repro/manifests/faithful_nature_figure_qa_20260521.csv
+FIGURE_POLICY_QA ?= docs/external_top_models_repro/manifests/faithful_nature_figure_policy_qa_20260521.csv
+FAITHFUL_SCHEMATIC_DIR ?= assets/faithful_schematics
+MANUSCRIPT_SOURCE_FIGURE_DIR ?= assets/manuscript_source_figures
+PCA_PROPENSITY_CACHE_NPZ ?= assets/explainability_cache/cosmx_pca_propensity.npz
+SCHEMATIC_FORCE_FLAG := $(if $(filter 1 true yes,$(FORCE)),--force,)
+WRITEUP_IMAGE_ROOT ?= /home/shay/SORBET_writeup_rev/Wrteup/images
+SYNC_WRITEUP_EXECUTE_FLAG := $(if $(filter 1 true yes,$(EXECUTE)),--execute,)
+SPARSE_CCA_MARKER_OUTPUT_ROOT ?= $(SUBMISSION_STAGE_ROOT)/downstream_runs/sparse_cca_marker_prioritization_current
+SPARSE_CCA_MARKER_COMMAND_LOG ?= docs/external_top_models_repro/manifests/sparse_cca_marker_prioritization_commands_20260521.csv
+SPARSE_CCA_MARKER_COMBINED_COMMAND_LOG ?= docs/external_top_models_repro/manifests/sparse_cca_marker_prioritization_combined_commands_20260521.csv
+SPARSE_CCA_MARKER_PARALLEL_COMMAND_LOG ?= docs/external_top_models_repro/manifests/sparse_cca_marker_prioritization_parallel_commands_20260525.csv
+SPARSE_CCA_MARKER_LOCAL_MORAN_COMMAND_LOG ?= docs/external_top_models_repro/manifests/sparse_cca_marker_prioritization_local_moran_commands_20260521.csv
+SPARSE_CCA_MARKER_SUBSET_COMMAND_LOG ?= docs/external_top_models_repro/manifests/sparse_cca_marker_prioritization_marker_subset_commands_20260521.csv
+SPARSE_CCA_MARKER_STATUS ?= docs/external_top_models_repro/manifests/sparse_cca_marker_prioritization_status_20260521.csv
+SPARSE_CCA_MARKER_QA ?= docs/external_top_models_repro/manifests/sparse_cca_marker_prioritization_qa_20260521.csv
+SPARSE_CCA_DOCKER_IMAGE ?= sorbet:latest
+SPARSE_CCA_PYTHON := $(if $(SPARSE_CCA_DOCKER_IMAGE),docker run --rm --gpus all --shm-size=16g --user $(shell id -u):$(shell id -g) -e PYTHONPATH=/workspace -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp/matplotlib -e XDG_CACHE_HOME=/tmp/.cache -e NUMBA_CACHE_DIR=/tmp/numba-cache -v $(CURDIR):/workspace -v $(CURDIR):$(CURDIR) -v /banach1:/banach1 -w /workspace $(SPARSE_CCA_DOCKER_IMAGE) python,PYTHONPATH=$(CURDIR) $(PYTHON))
+SPARSE_CCA_COMBINED_ARGS ?=
+SPARSE_CCA_PARALLEL_ARGS ?=
+SPARSE_CCA_LOCAL_MORAN_ARGS ?=
+SPARSE_CCA_MARKER_SUBSET_ARGS ?=
 COSMX_GRAPH_ROOT ?= /banach1/shay/CosMx_graphs
 CELL_TYPING_H5AD_5612 ?= /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_1.h5ad
 CELL_TYPING_H5AD_5619 ?= /banach1/shay/cosmx_cell_typing_notebook/adata_combined_fovs_scvi_2.h5ad
@@ -81,6 +110,15 @@ REVIEWER_ABLATION_SUMMARY_ROOT ?= $(SUBMISSION_STAGE_ROOT)/reviewer_ablation_run
 REVIEWER_ABLATION_DATASETS ?= imc codex
 REVIEWER_ABLATION_ARGS ?=
 REVIEWER_ABLATION_SUMMARY ?= docs/external_top_models_repro/metrics/reviewer_ablation_summary_20260518.csv
+REVIEWER_ABLATION_IMC_MARKER ?= Cell_148Nd_PANCK
+REVIEWER_ABLATION_CODEX_MARKER ?= Cytokeratin
+REVIEWER_ABLATION_IMC_ALT_MARKER ?= Cell_170Er_CD3
+REVIEWER_ABLATION_CODEX_ALT_MARKER ?= CD45
+REVIEWER_ABLATION_SENSITIVITY_K_LOW ?= 5
+REVIEWER_ABLATION_SENSITIVITY_K_HIGH ?= 15
+REVIEWER_ABLATION_SENSITIVITY_MS_LOW ?= 25
+REVIEWER_ABLATION_SENSITIVITY_MS_HIGH ?= 100
+REVIEWER_ABLATION_SENSITIVITY_OVERLAP ?= 2
 OPERATING_POINT_PER_SPLIT ?= docs/external_top_models_repro/metrics/operating_point_metrics_per_split_20260518.csv
 OPERATING_POINT_SUMMARY ?= docs/external_top_models_repro/metrics/operating_point_metrics_summary_20260518.csv
 SUBGRAPH_OVERLAP_PER_GRAPH ?= docs/external_top_models_repro/metrics/subgraph_mask_overlap_per_graph_20260518.csv
@@ -116,7 +154,7 @@ DRY_RUN_FLAG := $(if $(DRY_RUN),--dry-run,)
 ALLOW_EXISTING_FLAG := $(if $(ALLOW_EXISTING),--allow-existing,)
 TCN_PRECOMPUTED_SCORES_ARG := $(if $(TCN_PRECOMPUTED_SCORES_NPZ),--precomputed-scores-npz $(TCN_PRECOMPUTED_SCORES_NPZ),)
 
-.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-model-faithful-explainability-smoke run-model-faithful-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-tcn-analysis-model-faithful summarize-tcn-analysis-model-faithful run-tcell-activation-recovery-smoke run-tcell-activation-recovery run-tcell-style-biology-smoke run-tcell-style-biology assemble-tcell-panel run-model-faithful-cps-smoke run-model-faithful-cps run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines create-reviewer-ablation-masks run-reviewer-ablation-smoke run-reviewer-ablation-full run-reviewer-ablation-whole-graph-smoke run-reviewer-ablation-permutation-smoke run-reviewer-ablation-readout-mean-smoke run-reviewer-ablation-readout-max-smoke summarize-reviewer-ablations summarize-operating-point-metrics summarize-subgraph-overlap collect-effect-size-artifacts validate-writeup-figure-paths generate-paper-figures regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
+.PHONY: validate-submission-artifacts summarize-top-models reproduce-top-models audit-cosmx-graph-source audit-cosmx-graph-pipeline audit-imc-codex-regression prepare-imc-codex-regression-artifacts run-imc-codex-regression-smoke run-imc-codex-regression-full summarize-imc-codex-regression run-imc-codex-sorbet-variants-smoke run-imc-codex-sorbet-variants-full inventory-all-references inventory-shared-assets regenerate-dataset-artifacts validate-other-dataset-inputs validate-regenerated-artifacts run-other-datasets run-promoted-other-datasets run-promoted-other-datasets-smoke run-promoted-other-datasets-full summarize-other-datasets summarize-promoted-other-datasets run-promoted-explainability run-model-faithful-explainability-smoke run-model-faithful-explainability validate-cell-typing-inputs select-idws-p run-tcn-analysis summarize-tcn-analysis run-tcn-analysis-model-faithful summarize-tcn-analysis-model-faithful run-tcell-activation-recovery-smoke run-tcell-activation-recovery run-tcell-style-biology-smoke run-tcell-style-biology assemble-tcell-panel run-model-faithful-cps-smoke run-model-faithful-cps run-submission-baselines-smoke run-submission-baselines-full summarize-submission-baselines create-reviewer-ablation-masks create-reviewer-ablation-sensitivity-masks run-reviewer-ablation-smoke run-reviewer-ablation-full run-reviewer-ablation-core-full run-reviewer-ablation-sensitivity-full run-reviewer-ablation-whole-graph-smoke run-reviewer-ablation-whole-graph-full run-reviewer-ablation-permutation-smoke run-reviewer-ablation-permutation-full run-reviewer-ablation-readout-mean-smoke run-reviewer-ablation-readout-mean-full run-reviewer-ablation-readout-max-smoke run-reviewer-ablation-readout-max-full run-reviewer-ablation-k-low-full run-reviewer-ablation-k-high-full run-reviewer-ablation-ms-low-full run-reviewer-ablation-ms-high-full run-reviewer-ablation-overlap-full run-reviewer-ablation-marker-alt-full summarize-reviewer-ablations summarize-operating-point-metrics summarize-subgraph-overlap collect-effect-size-artifacts validate-writeup-figure-paths inventory-writeup-figures generate-paper-figures assemble-nature-figures qa-nature-figures assemble-faithful-main-figures assemble-faithful-supplement-figures assemble-marker-prioritization-figure qa-faithful-figures validate-figure-policy sync-writeup-figures submission-figure-qa run-sparse-cca-combined run-sparse-cca-combined-parallel summarize-sparse-cca-marker-programs run-sparse-cca-local-moran run-scca-marker-subset-performance qa-marker-prioritization regenerate-figures submission-audit batch-holdout-top-models reviewer-ablation-status
 
 validate-submission-artifacts:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
@@ -231,23 +269,81 @@ create-reviewer-ablation-masks:
 	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/IMC/graphs --kind whole_graph --output $(REVIEWER_ABLATION_MASK_ROOT)/IMC/whole_graph.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_whole_graph_imc_20260518.csv --allow-existing
 	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/CODEX/graphs --kind whole_graph --output $(REVIEWER_ABLATION_MASK_ROOT)/CODEX/whole_graph.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_whole_graph_codex_20260518.csv --allow-existing
 
+create-reviewer-ablation-sensitivity-masks:
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/IMC/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_IMC_MARKER) --k $(REVIEWER_ABLATION_SENSITIVITY_K_LOW) --minimum-size 50 --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k$(REVIEWER_ABLATION_SENSITIVITY_K_LOW)_ms50_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_imc_k$(REVIEWER_ABLATION_SENSITIVITY_K_LOW)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/CODEX/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_CODEX_MARKER) --k $(REVIEWER_ABLATION_SENSITIVITY_K_LOW) --minimum-size 50 --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k$(REVIEWER_ABLATION_SENSITIVITY_K_LOW)_ms50_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_codex_k$(REVIEWER_ABLATION_SENSITIVITY_K_LOW)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/IMC/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_IMC_MARKER) --k $(REVIEWER_ABLATION_SENSITIVITY_K_HIGH) --minimum-size 50 --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k$(REVIEWER_ABLATION_SENSITIVITY_K_HIGH)_ms50_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_imc_k$(REVIEWER_ABLATION_SENSITIVITY_K_HIGH)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/CODEX/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_CODEX_MARKER) --k $(REVIEWER_ABLATION_SENSITIVITY_K_HIGH) --minimum-size 50 --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k$(REVIEWER_ABLATION_SENSITIVITY_K_HIGH)_ms50_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_codex_k$(REVIEWER_ABLATION_SENSITIVITY_K_HIGH)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/IMC/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_IMC_MARKER) --k 10 --minimum-size $(REVIEWER_ABLATION_SENSITIVITY_MS_LOW) --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k10_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_LOW)_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_imc_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_LOW)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/CODEX/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_CODEX_MARKER) --k 10 --minimum-size $(REVIEWER_ABLATION_SENSITIVITY_MS_LOW) --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k10_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_LOW)_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_codex_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_LOW)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/IMC/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_IMC_MARKER) --k 10 --minimum-size $(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH) --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k10_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH)_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_imc_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/CODEX/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_CODEX_MARKER) --k 10 --minimum-size $(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH) --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k10_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH)_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_codex_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/IMC/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_IMC_MARKER) --k 10 --minimum-size 50 --overlap $(REVIEWER_ABLATION_SENSITIVITY_OVERLAP) --output $(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k10_ms50_o$(REVIEWER_ABLATION_SENSITIVITY_OVERLAP).p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_imc_overlap$(REVIEWER_ABLATION_SENSITIVITY_OVERLAP)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/CODEX/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_CODEX_MARKER) --k 10 --minimum-size 50 --overlap $(REVIEWER_ABLATION_SENSITIVITY_OVERLAP) --output $(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k10_ms50_o$(REVIEWER_ABLATION_SENSITIVITY_OVERLAP).p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_codex_overlap$(REVIEWER_ABLATION_SENSITIVITY_OVERLAP)_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/IMC/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_IMC_ALT_MARKER) --k 10 --minimum-size 50 --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_alt_marker_k10_ms50_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_imc_alt_marker_20260518.csv --allow-existing
+	$(PYTHON) scripts/create_ablation_masks.py --graphs-dir $(REGENERATED_ARTIFACT_ROOT)/CODEX/graphs --kind microenvironment --marker $(REVIEWER_ABLATION_CODEX_ALT_MARKER) --k 10 --minimum-size 50 --overlap 0 --output $(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_alt_marker_k10_ms50_o0.p --manifest docs/external_top_models_repro/manifests/reviewer_ablation_codex_alt_marker_20260518.csv --allow-existing
+
 run-reviewer-ablation-smoke:
 	$(PYTHON) scripts/run_promoted_other_datasets.py --smoke --output-root $(REVIEWER_ABLATION_OUTPUT_ROOT)_smoke --artifact-root $(REGENERATED_ARTIFACT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --split-source-root $(PROMOTED_OTHER_DATASETS_RESULT_ROOT) --family $(PROMOTED_FAMILY) --datasets $(REVIEWER_ABLATION_DATASETS) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(REVIEWER_ABLATION_ARGS) $(EXECUTE_FLAG) $(RESUME_FLAG)
 
 run-reviewer-ablation-full:
 	$(PYTHON) scripts/run_promoted_other_datasets.py --output-root $(REVIEWER_ABLATION_OUTPUT_ROOT) --artifact-root $(REGENERATED_ARTIFACT_ROOT) --stage-root $(SUBMISSION_STAGE_ROOT) --split-source-root $(PROMOTED_OTHER_DATASETS_RESULT_ROOT) --family $(PROMOTED_FAMILY) --datasets $(REVIEWER_ABLATION_DATASETS) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(REVIEWER_ABLATION_ARGS) $(EXECUTE_FLAG) $(RESUME_FLAG)
 
+run-reviewer-ablation-core-full:
+	$(MAKE) run-reviewer-ablation-whole-graph-full
+	$(MAKE) run-reviewer-ablation-permutation-full
+	$(MAKE) run-reviewer-ablation-readout-mean-full
+	$(MAKE) run-reviewer-ablation-readout-max-full
+
+run-reviewer-ablation-sensitivity-full:
+	$(MAKE) run-reviewer-ablation-k-low-full
+	$(MAKE) run-reviewer-ablation-k-high-full
+	$(MAKE) run-reviewer-ablation-ms-low-full
+	$(MAKE) run-reviewer-ablation-ms-high-full
+	$(MAKE) run-reviewer-ablation-overlap-full
+	$(MAKE) run-reviewer-ablation-marker-alt-full
+
 run-reviewer-ablation-whole-graph-smoke: create-reviewer-ablation-masks
 	$(MAKE) run-reviewer-ablation-smoke REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_whole_graph REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_whole_graph --mask-override imc=$(REVIEWER_ABLATION_MASK_ROOT)/IMC/whole_graph.p --mask-override codex=$(REVIEWER_ABLATION_MASK_ROOT)/CODEX/whole_graph.p"
+
+run-reviewer-ablation-whole-graph-full: create-reviewer-ablation-masks
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_whole_graph REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_whole_graph --mask-override imc=$(REVIEWER_ABLATION_MASK_ROOT)/IMC/whole_graph.p --mask-override codex=$(REVIEWER_ABLATION_MASK_ROOT)/CODEX/whole_graph.p"
 
 run-reviewer-ablation-permutation-smoke:
 	$(MAKE) run-reviewer-ablation-smoke REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_permuted_labels REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_permuted_labels --permute-labels graph"
 
+run-reviewer-ablation-permutation-full:
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_permuted_labels REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_permuted_labels --permute-labels graph"
+
 run-reviewer-ablation-readout-mean-smoke:
 	$(MAKE) run-reviewer-ablation-smoke REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_readout_mean REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_readout_global_mean --pooling-fn global_mean"
 
+run-reviewer-ablation-readout-mean-full:
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_readout_mean REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_readout_global_mean --pooling-fn global_mean"
+
 run-reviewer-ablation-readout-max-smoke:
 	$(MAKE) run-reviewer-ablation-smoke REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_readout_max REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_readout_global_max --pooling-fn global_max"
+
+run-reviewer-ablation-readout-max-full:
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_readout_max REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_readout_global_max --pooling-fn global_max"
+
+run-reviewer-ablation-k-low-full: create-reviewer-ablation-sensitivity-masks
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_k$(REVIEWER_ABLATION_SENSITIVITY_K_LOW) REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_k$(REVIEWER_ABLATION_SENSITIVITY_K_LOW) --mask-override imc=$(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k$(REVIEWER_ABLATION_SENSITIVITY_K_LOW)_ms50_o0.p --mask-override codex=$(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k$(REVIEWER_ABLATION_SENSITIVITY_K_LOW)_ms50_o0.p"
+
+run-reviewer-ablation-k-high-full: create-reviewer-ablation-sensitivity-masks
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_k$(REVIEWER_ABLATION_SENSITIVITY_K_HIGH) REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_k$(REVIEWER_ABLATION_SENSITIVITY_K_HIGH) --mask-override imc=$(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k$(REVIEWER_ABLATION_SENSITIVITY_K_HIGH)_ms50_o0.p --mask-override codex=$(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k$(REVIEWER_ABLATION_SENSITIVITY_K_HIGH)_ms50_o0.p"
+
+run-reviewer-ablation-ms-low-full: create-reviewer-ablation-sensitivity-masks
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_LOW) REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_LOW) --mask-override imc=$(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k10_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_LOW)_o0.p --mask-override codex=$(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k10_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_LOW)_o0.p"
+
+run-reviewer-ablation-ms-high-full: create-reviewer-ablation-sensitivity-masks
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH) REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH) --mask-override imc=$(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k10_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH)_o0.p --mask-override codex=$(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k10_ms$(REVIEWER_ABLATION_SENSITIVITY_MS_HIGH)_o0.p"
+
+run-reviewer-ablation-overlap-full: create-reviewer-ablation-sensitivity-masks
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_overlap$(REVIEWER_ABLATION_SENSITIVITY_OVERLAP) REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_overlap$(REVIEWER_ABLATION_SENSITIVITY_OVERLAP) --mask-override imc=$(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_k10_ms50_o$(REVIEWER_ABLATION_SENSITIVITY_OVERLAP).p --mask-override codex=$(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_k10_ms50_o$(REVIEWER_ABLATION_SENSITIVITY_OVERLAP).p"
+
+run-reviewer-ablation-marker-alt-full: create-reviewer-ablation-sensitivity-masks
+	$(MAKE) run-reviewer-ablation-full REVIEWER_ABLATION_OUTPUT_ROOT=$(REVIEWER_ABLATION_OUTPUT_ROOT)_marker_alt REVIEWER_ABLATION_ARGS="--output-dirname uncertainty_heuristic_marker_alt --mask-override imc=$(REVIEWER_ABLATION_MASK_ROOT)/IMC/microenvironment_alt_marker_k10_ms50_o0.p --mask-override codex=$(REVIEWER_ABLATION_MASK_ROOT)/CODEX/microenvironment_alt_marker_k10_ms50_o0.p"
 
 summarize-reviewer-ablations:
 	$(PYTHON) scripts/summarize_reviewer_ablation_runs.py --root $(REVIEWER_ABLATION_SUMMARY_ROOT) --output $(REVIEWER_ABLATION_SUMMARY)
@@ -263,6 +359,9 @@ collect-effect-size-artifacts:
 
 validate-writeup-figure-paths:
 	$(PYTHON) scripts/validate_writeup_figure_paths.py --tex $(WRITEUP_TEX) --output $(WRITEUP_FIGURE_MANIFEST)
+
+inventory-writeup-figures:
+	$(PYTHON) scripts/inventory_writeup_figures.py --tex $(WRITEUP_TEX) --output $(FAITHFUL_FIGURE_LAYOUT_SPEC)
 
 inventory-all-references:
 	$(PYTHON) scripts/inventory_submission_references.py --write-doc docs/SHARED_STORAGE_ASSET_INVENTORY.md
@@ -289,7 +388,64 @@ reviewer-ablation-status:
 generate-paper-figures:
 	$(PYTHON) scripts/assemble_promoted_figure_packet.py --output-root $(FIGURE_OUTPUT_ROOT) --explainability-root $(FAITHFUL_EXPLAINABILITY_ROOT) --embedding-plot-root $(EXPLAINABILITY_OUTPUT_ROOT)
 
-regenerate-figures: generate-paper-figures
+assemble-nature-figures:
+	$(PYTHON) scripts/assemble_nature_ready_figures.py --output-root $(NATURE_FIGURE_OUTPUT_ROOT) --repo-manifest $(NATURE_FIGURE_MANIFEST) $(ALLOW_EXISTING_FLAG)
+
+qa-nature-figures:
+	$(PYTHON) scripts/validate_nature_figures.py --manifest $(NATURE_FIGURE_MANIFEST) --output $(NATURE_FIGURE_QA)
+
+assemble-faithful-main-figures: inventory-writeup-figures
+	$(PYTHON) scripts/assemble_faithful_figures.py --figure-set main --output-root $(FAITHFUL_FIGURE_OUTPUT_ROOT) --layout-spec $(FAITHFUL_FIGURE_LAYOUT_SPEC) --figure-packet $(PROMOTED_FIGURE_PACKET_ROOT) --repo-manifest $(FAITHFUL_FIGURE_MANIFEST) $(DRY_RUN_FLAG) $(ALLOW_EXISTING_FLAG)
+
+assemble-faithful-supplement-figures: inventory-writeup-figures
+	$(PYTHON) scripts/assemble_faithful_figures.py --figure-set supplement --output-root $(FAITHFUL_FIGURE_OUTPUT_ROOT) --layout-spec $(FAITHFUL_FIGURE_LAYOUT_SPEC) --figure-packet $(PROMOTED_FIGURE_PACKET_ROOT) --repo-manifest $(FAITHFUL_FIGURE_MANIFEST) --allow-existing $(DRY_RUN_FLAG)
+
+assemble-marker-prioritization-figure: inventory-writeup-figures
+	$(PYTHON) scripts/assemble_faithful_figures.py --figure-set fig5 --output-root $(FAITHFUL_FIGURE_OUTPUT_ROOT) --layout-spec $(FAITHFUL_FIGURE_LAYOUT_SPEC) --figure-packet $(PROMOTED_FIGURE_PACKET_ROOT) --repo-manifest $(FAITHFUL_FIGURE_MANIFEST) --allow-existing $(DRY_RUN_FLAG)
+
+.PHONY: build-pca-propensity-cache extract-faithful-schematics prepare-faithful-figure-assets
+build-pca-propensity-cache:
+	$(PYTHON) scripts/build_pca_propensity_cache.py --graphs-dir $(COSMX_GRAPH_ROOT) --explainability-run $(FAITHFUL_EXPLAINABILITY_ROOT)/cosmx --output $(PCA_PROPENSITY_CACHE_NPZ)
+
+extract-faithful-schematics:
+	$(PYTHON) scripts/extract_faithful_schematics.py --source-dir $(MANUSCRIPT_SOURCE_FIGURE_DIR) --output-dir $(FAITHFUL_SCHEMATIC_DIR) $(SCHEMATIC_FORCE_FLAG)
+
+# Rebuild the two committed figure-asset trees (PCA cache + schematic crops).
+# build-pca-propensity-cache needs /banach1 (CosMx graphs + embeddings);
+# extract-faithful-schematics is self-contained (vendored source figures).
+prepare-faithful-figure-assets: build-pca-propensity-cache extract-faithful-schematics
+
+qa-faithful-figures:
+	$(PYTHON) scripts/validate_faithful_figures.py --manifest $(FAITHFUL_FIGURE_MANIFEST) --output $(FAITHFUL_FIGURE_QA)
+
+validate-figure-policy:
+	$(PYTHON) scripts/validate_figure_policy.py --manifest $(FAITHFUL_FIGURE_MANIFEST) --output $(FIGURE_POLICY_QA) --require-final
+
+sync-writeup-figures:
+	$(PYTHON) scripts/sync_writeup_figures.py --manifest $(FAITHFUL_FIGURE_MANIFEST) --writeup-image-root $(WRITEUP_IMAGE_ROOT) $(SYNC_WRITEUP_EXECUTE_FLAG)
+
+submission-figure-qa: assemble-faithful-main-figures assemble-faithful-supplement-figures qa-faithful-figures validate-figure-policy validate-writeup-figure-paths
+
+run-sparse-cca-combined:
+	$(SPARSE_CCA_PYTHON) scripts/run_sparse_cca_marker_prioritization.py combined --output-root $(SPARSE_CCA_MARKER_OUTPUT_ROOT) --command-log $(SPARSE_CCA_MARKER_COMBINED_COMMAND_LOG) $(EXECUTE_FLAG) $(RESUME_FLAG) $(SPARSE_CCA_COMBINED_ARGS)
+
+run-sparse-cca-combined-parallel:
+	$(PYTHON) scripts/run_sparse_cca_parallel_jobs.py --output-root $(SPARSE_CCA_MARKER_OUTPUT_ROOT) --command-log $(SPARSE_CCA_MARKER_PARALLEL_COMMAND_LOG) --docker-image $(SPARSE_CCA_DOCKER_IMAGE) --gpus $(GPUS) --max-parallel $(MAX_PARALLEL) $(EXECUTE_FLAG) $(RESUME_FLAG) $(SPARSE_CCA_PARALLEL_ARGS)
+
+summarize-sparse-cca-marker-programs:
+	$(SPARSE_CCA_PYTHON) scripts/summarize_sparse_cca_marker_programs.py --output-root $(SPARSE_CCA_MARKER_OUTPUT_ROOT)
+	$(SPARSE_CCA_PYTHON) scripts/run_sparse_cca_marker_prioritization.py summarize --output-root $(SPARSE_CCA_MARKER_OUTPUT_ROOT) --summary-output $(SPARSE_CCA_MARKER_STATUS)
+
+run-sparse-cca-local-moran:
+	$(SPARSE_CCA_PYTHON) scripts/run_sparse_cca_marker_prioritization.py local-moran --output-root $(SPARSE_CCA_MARKER_OUTPUT_ROOT) --command-log $(SPARSE_CCA_MARKER_LOCAL_MORAN_COMMAND_LOG) $(EXECUTE_FLAG) $(SPARSE_CCA_LOCAL_MORAN_ARGS)
+
+run-scca-marker-subset-performance:
+	$(SPARSE_CCA_PYTHON) scripts/run_sparse_cca_marker_prioritization.py marker-subset-performance --output-root $(SPARSE_CCA_MARKER_OUTPUT_ROOT) --command-log $(SPARSE_CCA_MARKER_SUBSET_COMMAND_LOG) $(EXECUTE_FLAG) $(SPARSE_CCA_MARKER_SUBSET_ARGS)
+
+qa-marker-prioritization:
+	$(PYTHON) scripts/validate_marker_prioritization.py --output-root $(SPARSE_CCA_MARKER_OUTPUT_ROOT) --output $(SPARSE_CCA_MARKER_QA)
+
+regenerate-figures: generate-paper-figures assemble-faithful-main-figures assemble-faithful-supplement-figures qa-faithful-figures
 
 submission-audit:
 	$(PYTHON) scripts/validate_submission_artifacts.py --output-root $(SUBMISSION_OUTPUT_ROOT)
