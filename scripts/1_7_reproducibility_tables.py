@@ -1,0 +1,211 @@
+"""Reproducibility tables of the manuscript's supplement: what was fitted, on what, with what. Reads the reference runs'
+recorded settings (args.json and train_<i>.json, 1_1_fit_sgc_model.py), the split records, the graphs and the installed
+software; no fitting.
+
+Outputs (--out_dir, default outputs/report/):
+    table_settings.tex, settings.csv     per dataset, the reference's settings (graph, partitions, anchor, statistics,
+                                         readout, regularization, epochs, calibration, ...; every option of args.json in
+                                         the CSV), seeds, repeats x folds, trainable parameters (train_<i>.json; runs
+                                         fitted before it was recorded: counted on the model built from args.json)
+    table_datasets.tex, datasets.csv     per dataset: graphs, label counts, cells (total, per graph median and range),
+                                         markers, features key
+    panel_<dataset>.csv                  the marker panel in the model's order, with the marker categories of
+                                         resources/marker_categories/<dataset>.csv where there are any (IMC, CODEX)
+    software.csv                         python, SORBET and the package versions, CUDA, the platform
+    pip_freeze.txt, r_packages.csv       the docker image's full environment record (/opt/sorbet/, written at build time
+                                         by the Dockerfile; copied when present)
+    statistics_registry.csv, table_statistics.tex   every statistical test of the pipeline: the script, the family of
+                                         tests, the test, its multiple-testing correction and its effect size
+
+Usage (from the repository root):
+    python3 scripts/1_7_reproducibility_tables.py [--datasets imc cosmx codex] [--reference abl_{dataset}_ref_f_s{{seed}}_C0.1]
+"""
+import os, sys, csv, json, glob, argparse, platform, shutil, importlib.util
+from importlib import metadata
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+DATASETS = {"imc": ("IMC (NSCLC)", "outputs/IMC/learning/", "data/IMC/graphs/", "asinh_c5_rq995", "imc"),
+            "cosmx": ("CosMx (melanoma)", "outputs/CosMx/learning/", "data/CosMx/graphs/", "pearson_c5", None),
+            "codex": ("CODEX (CRC)", "outputs/CODEX/learning/", "data/CODEX/graphs/", "log_p100_zc4", "codex")}
+SHOWN = [("Cell graph", "graph"), ("Partitions (um)", "partition"), ("Anchor marker", "marker"), ("Raw anchor", "anchor_raw"),
+         ("Model", "model"), ("Hops", "hops"), ("Patch statistics", "stats"), ("Readout", "readout"), ("C", "run_C"),
+         ("Epochs", "epochs"), ("Learning rate", "lr"), ("Calibration", "calibration"), ("Partition bank", "partition_bank"),
+         ("Test draws", "test_draws"), ("Correction", "correct"), ("Standardization", "standardize")]
+PACKAGES = ["numpy", "scipy", "scikit-learn", "pandas", "torch", "torch_geometric", "torch_scatter", "networkx", "h5py",
+            "matplotlib", "statsmodels", "scanpy", "anndata", "umap-learn"]
+# script, family of tests, test, correction, effect size
+REGISTRY = [
+    ("1_3 / 1_6", "per dataset: each method or ablation row vs SORBET", "corrected resampled t-test of the paired split AUROC "
+     "differences (Nadeau & Bengio 2003)", "none (each comparison reported; rows are not a discovery family)",
+     "dAUROC with SE; paired bootstrap 95% CI of the pooled-AUROC difference"),
+    ("1_6", "per dataset: SORBET vs each null (permuted labels, shuffled cells, rewired graph)", "Monte-Carlo permutation test "
+     "(labels: per fit; spatial nulls: per randomization seed)", "none (three pre-specified controls)",
+     "SORBET minus the null mean AUROC; the null's 2.5-97.5th percentiles"),
+    ("1_4", "per dataset: each clinical biomarker", "the biomarker's AUROC in the same CV splits", "none", "AUROC with bootstrap CI"),
+    ("1_8", "the heterogeneity metrics of the out-of-fold patch logits (units)", "Mann-Whitney by label; Spearman with the "
+     "probability and its confidence; Mann-Whitney misclassified vs correct; Kruskal-Wallis across categories",
+     "Benjamini-Hochberg over the metrics (by label); permuted-label count of discoveries", "Cliff's delta with bootstrap 95% CI; Spearman rho"),
+    ("1_9", "the clinical covariates (table 1); per covariate, SORBET's score adjusted for it; the batch", "Fisher's exact / "
+     "permutation chi-square / Mann-Whitney; likelihood-ratio test of the score in a logistic model; permutation test of the "
+     "score's batch AUROC within labels", "Benjamini-Hochberg over the covariates (table 1); none for the pre-specified adjusted models",
+     "Cramer's V, Cliff's delta; odds ratio per SD with 95% CI; AUROC within covariate levels"),
+    ("3_1", "per p and direction: all cells", "label-permutation test of the IDWS score (anchor graphs' labels permuted, "
+     "within --groups; own label fixed); descriptive", "Benjamini-Hochberg (q_high, q_low)", "z against the permutation null"),
+    ("3_1", "per p: the samples (all cells; per cell type; per niche type)", "AUROC of the samples' excess against their labels, "
+     "label permutations with the excess recomputed; absolute and relative to the sample's other cells", "Benjamini-Hochberg over "
+     "the types (niche types) per p and test", "AUROC, Cliff's delta"),
+    ("4_2", "per family (abundance, observed / expected): the units' values", "Mann-Whitney U of the units (patients or graphs) "
+     "by label", "Benjamini-Hochberg within each family; permuted-label count of discoveries", "Cliff's delta with bootstrap 95% CI"),
+    ("4_2", "composition: per niche type, the centre states' shares", "PERMANOVA (Hellinger, label permutations) per niche type, "
+     "then Mann-Whitney U per state in the selected niche types", "Benjamini-Bogomolov (BH selection of niche types, BH within "
+     "scaled by k / R); permuted-label count of discoveries", "pseudo-F; Cliff's delta with bootstrap 95% CI"),
+    ("4_3", "per niche x state group: the markers", "moderated t (limma; limma-trend on log CPM for counts) of the units' "
+     "pseudobulk; per group a permutation omnibus (mean squared moderated t)", "Benjamini-Bogomolov (q_bb; groups selected by BH "
+     "on the omnibus p); BH over all tests (q_all); permuted-label count of discoveries", "difference of the label means, Cliff's delta"),
+    ("4_3", "per selected group and collection: the gene sets", "GSEA (moderated-t ranking) against patient-label permutations",
+     "GSEA FDR (pooled NES null) within each group and collection", "NES, leading edge"),
+    ("5_3", "all sCCA components x quantities (rho, mean u, mean v)", "label-permutation test of the units' AUROC (two-sided)",
+     "Benjamini-Hochberg (permutation_q)", "AUROC with stratified bootstrap 95% CI"),
+    ("5_4", "per collection and component: the gene sets", "GSEA enrichment score against the sCCA null (one-sided z on "
+     "log|ES|); over-representation (hypergeometric)", "Benjamini-Hochberg within each collection", "ES, leading edge"),
+]
+
+def load_fit_module():
+    spec = importlib.util.spec_from_file_location("fit_sgc", os.path.join(HERE, "1_1_fit_sgc_model.py"))
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    return mod
+
+def reference_runs(L: str, pattern: str):
+    """{(seed, repeat): run directory} of the reference
+    """
+    out = dict()
+    for rd in glob.glob(os.path.join(L, 'repeat_*')):
+        r = int(rd.rsplit('_', 1)[-1])
+        for d in glob.glob(os.path.join(rd, 'perf', pattern.replace('{seed}', '*'))):
+            seed = os.path.basename(d).split('_s')[-1].split('_')[0]
+            out[(int(seed) if seed.isdigit() else seed, r)] = d
+    return out
+
+def count_parameters(fit, args: dict, n_markers: int):
+    """Trainable parameters of the model built from a run's args.json (runs without n_parameters in train_<i>.json)
+    """
+    import torch
+    opts = fit.build_parser().parse_args([args["learning_dirpath"], args["graphs_dirpath"], args["normalization_key"], args["output_dirname"],
+                                          "--locations", str(args.get("locations"))]) # the defaults; then every recorded option
+    for k, v in args.items():
+        if hasattr(opts, k): setattr(opts, k, v)
+    model_type, arch, _, _ = fit.model_spec(opts)
+    model = model_type(in_channel=n_markers, input_mean=torch.zeros(n_markers), input_sd=torch.ones(n_markers), **arch)
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+def dataset_summary(G: str, key: str):
+    import SORBET.data_handling as data_handling
+    cells, labels, markers = [], [], None
+    for f in sorted(os.listdir(G)):
+        g = data_handling.load_omicsgraph(os.path.join(G, f))
+        m, x = g.get_node_data(key)
+        markers = markers or [str(v.decode() if isinstance(v, bytes) else v) for v in m]
+        cells.append(x.shape[0]); labels.append(int(np.ravel(g.graph_label)[0]))
+    return cells, labels, markers
+
+def tex_escape(v) -> str:
+    return str(v).replace('_', '\\_').replace('%', '\\%').replace('&', '\\&')
+
+def write_tex(fpath, caption, label, header, rows, notes='', colspec=None):
+    lines = ['\\begin{table}[ht]', '\\centering', '\\small', f'\\caption{{{caption}}}', f'\\label{{{label}}}',
+             '\\begin{tabular}{' + (colspec or 'l' * len(header)) + '}', '\\toprule', ' & '.join(header) + ' \\\\', '\\midrule']
+    lines += [' & '.join(tex_escape(c) for c in row) + ' \\\\' for row in rows]
+    lines += ['\\bottomrule', '\\end{tabular}'] + ([f'\\par\\footnotesize {notes}'] if notes else []) + ['\\end{table}']
+    with open(fpath, 'w') as f: f.write('\n'.join(lines) + '\n')
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--datasets", nargs='+', default=list(DATASETS), choices=list(DATASETS))
+    p.add_argument("--reference", default="abl_{dataset}_ref_f_s{{seed}}_C0.1")
+    p.add_argument("--paths", nargs='*', default=[], help="DATASET=LEARNING_DIR,GRAPHS_DIR overrides")
+    p.add_argument("--out_dir", default="outputs/report/")
+    a = p.parse_args()
+    os.makedirs(a.out_dir, exist_ok=True)
+    over = {k: v.split(',') for k, v in (x.split('=', 1) for x in a.paths)}
+    fit = load_fit_module()
+
+    settings, data_rows, all_args = [], [], {}
+    for ds in a.datasets:
+        name, L, G, key, cat = DATASETS[ds]
+        if ds in over: L, G = over[ds]
+        runs = reference_runs(L, a.reference.format(dataset=ds))
+        if not runs: print(f'== {name}: no reference runs ({a.reference.format(dataset=ds)} in {L}); skipped'); continue
+        seeds, repeats = sorted({s for s, _ in runs}, key=str), sorted({r for _, r in runs})
+        d0 = runs[min(runs, key=lambda k: (k[1], str(k[0])))]
+        args = json.load(open(os.path.join(d0, 'args.json'))) if os.path.exists(os.path.join(d0, 'args.json')) else {}
+        folds = len(json.load(open(os.path.join(L, f'repeat_{repeats[0]}', 'data_split.json'))))
+        trains = [json.load(open(f)) for d in runs.values() for f in glob.glob(os.path.join(d, 'train_*.json'))]
+        epochs = sorted({t.get("epochs") for t in trains if t.get("epochs") is not None})
+        cells, labels, markers = dataset_summary(G, key) if os.path.isdir(G) else ([], [], None)
+        n_par = sorted({t["n_parameters"] for t in trains if "n_parameters" in t})
+        if not n_par and args and markers:
+            try: n_par = [count_parameters(fit, args, len(markers))]
+            except (Exception, SystemExit) as e: print(f'  parameters not counted: {type(e).__name__}: {e}')
+        all_args[ds] = args
+        row = {"dataset": name, "seeds": ' '.join(map(str, seeds)), "repeats_x_folds": f'{len(repeats)} x {folds}',
+               "parameters": ', '.join(map(str, n_par)) or 'n/a', **{h: json.dumps(args.get(k)) if isinstance(args.get(k), list) else args.get(k, 'n/a') for h, k in SHOWN}}
+        row["Epochs"] = ', '.join(map(str, epochs)) or row["Epochs"]
+        settings.append(row)
+        if cells:
+            data_rows.append({"dataset": name, "graphs": len(cells), "label_1": sum(labels), "label_0": len(labels) - sum(labels),
+                              "cells": sum(cells), "cells_per_graph": f'{int(np.median(cells))} ({min(cells)}-{max(cells)})',
+                              "markers": len(markers), "features_key": key})
+            cats = {}
+            fp = os.path.join(ROOT, 'resources', 'marker_categories', f'{cat}.csv') if cat else None
+            if fp and os.path.exists(fp):
+                with open(fp) as f: cats = {r["marker"]: r for r in csv.DictReader(f)}
+            with open(os.path.join(a.out_dir, f'panel_{ds}.csv'), 'w', newline='') as f:
+                w = csv.writer(f); w.writerow(["index", "marker", "lineage", "function", "gene_symbol"])
+                for i, m in enumerate(markers):
+                    c = cats.get(m, {})
+                    w.writerow([i, m, c.get("lineage", ""), c.get("function", ""), c.get("gene_symbol", "")])
+        print(f'== {name}: {len(seeds)} seeds, {len(repeats)} x {folds} splits, parameters {row["parameters"]}'
+              + (f'; {len(cells)} graphs, {sum(cells)} cells, {len(markers)} markers' if cells else '; graphs not found'))
+
+    if settings:
+        keys = list(settings[0])
+        with open(os.path.join(a.out_dir, 'settings.csv'), 'w', newline='') as f:
+            w = csv.writer(f); w.writerow(["option"] + [s["dataset"] for s in settings])
+            for k in keys[1:]: w.writerow([k] + [s[k] for s in settings])
+            for k in sorted({k for v in all_args.values() for k in v}): # every recorded option
+                w.writerow([f'args.{k}'] + [json.dumps(all_args.get(DS, {}).get(k)) for DS in a.datasets if DS in all_args])
+        write_tex(os.path.join(a.out_dir, 'table_settings.tex'), 'Settings of the reference model per dataset.', 'tab:settings',
+                  ["Setting"] + [s["dataset"] for s in settings],
+                  [[k.replace('_', ' ')] + [s[k] for s in settings] for k in keys[1:]],
+                  'From the runs\' recorded options (args.json); every option is in settings.csv. Parameters: trainable parameters '
+                  'of the fitted model. Epochs: as fitted (fixed unless chosen out-of-fold).')
+    if data_rows:
+        with open(os.path.join(a.out_dir, 'datasets.csv'), 'w', newline='') as f:
+            w = csv.DictWriter(f, fieldnames=list(data_rows[0])); w.writeheader(); w.writerows(data_rows)
+        write_tex(os.path.join(a.out_dir, 'table_datasets.tex'), 'Datasets.', 'tab:datasets',
+                  ["Dataset", "Graphs", "Label 1 / 0", "Cells", "Cells per graph", "Markers"],
+                  [[r["dataset"], r["graphs"], f'{r["label_1"]} / {r["label_0"]}', r["cells"], r["cells_per_graph"], r["markers"]] for r in data_rows],
+                  'Cells per graph: median (range).')
+
+    import torch
+    sw = [("python", platform.python_version()), ("platform", platform.platform()),
+          ("SORBET", getattr(__import__('SORBET'), '__version__', 'n/a')),
+          ("cuda", torch.version.cuda or 'none'), ("cudnn", str(torch.backends.cudnn.version()) if torch.backends.cudnn.is_available() else 'none')]
+    for pkg in PACKAGES:
+        try: sw.append((pkg, metadata.version(pkg)))
+        except metadata.PackageNotFoundError: sw.append((pkg, 'not installed'))
+    with open(os.path.join(a.out_dir, 'software.csv'), 'w', newline='') as f:
+        w = csv.writer(f); w.writerow(["software", "version"]); w.writerows(sw)
+    env_files = [n for n in ('pip_freeze.txt', 'r_packages.csv') if os.path.exists(os.path.join('/opt/sorbet', n))]
+    for n in env_files: shutil.copy(os.path.join('/opt/sorbet', n), os.path.join(a.out_dir, n))
+
+    with open(os.path.join(a.out_dir, 'statistics_registry.csv'), 'w', newline='') as f:
+        w = csv.writer(f); w.writerow(["script", "family", "test", "correction", "effect_size"]); w.writerows(REGISTRY)
+    write_tex(os.path.join(a.out_dir, 'table_statistics.tex'), 'Statistical tests, their families, corrections and effect sizes.',
+              'tab:statistics', ["Script", "Family", "Test", "Correction", "Effect size"], REGISTRY,
+              colspec='p{1.4cm}p{3.4cm}p{3.6cm}p{3.4cm}p{3cm}')
+    print(f'-> {a.out_dir}: settings.csv, table_settings.tex, datasets.csv, table_datasets.tex, panel_<dataset>.csv, software.csv, '
+          f'statistics_registry.csv, table_statistics.tex' + ''.join(f', {n}' for n in env_files))

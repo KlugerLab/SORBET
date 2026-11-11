@@ -1,106 +1,76 @@
+"""Split records: one directory per repeat of a cross-validation split (repeat_<r>/), holding the split
+(data_split.json: per fold [train, val, test] graph ids) and the output directories of the runs on it: perf/<run>/
+(split_<fold>.json predictions; read by every summary), models/<run>/, plots/ and baselines/ (created empty; unused by
+the current scripts). SORBET.reasoning has its own record (a reasoning directory) of the
+interpretability outputs.
+"""
 import os
-import csv, pickle
+import json
 from dataclasses import dataclass
-from typing import List, Tuple
-
-import numpy as np
+from typing import List, Optional, Tuple
 
 @dataclass
 class ExperimentRecord:
-    """A data class detailing a file structure to save values to.
+    """The file structure of a split record (see module docstring); data_split: per fold (train, val, test) id lists
     """
-    data_split: List[List[str]]
+    data_split: Optional[List[List[list]]]
     data_split_file: str
     output_dir: str
-    tensorboard_dir: str
-    ray_dir: str
     baselines_dir: str
     models_dir: str
     perf_dir: str
     plots_dir: str
 
-
-_split_fname = "data_split.p"
-_tensorboard_dname = "tensorboard"
-_ray_dname = "ray_tuning"
+_split_fname = "data_split.json"
 _baselines_dname = "baselines"
 _models_dname = "models"
 _perf_dname = "perf"
 _plots_dname = "plots"
 
 def create_data_split_record(split: List[Tuple[list]], output_directory: str) -> Tuple[List[Tuple[list]], ExperimentRecord]:
-    """Creates a new directory recording a data split. 
-    The created directory has a pre-defined structure for saving SORBET experiments on a specific data split.
+    """Writes a split record: the split (data_split.json, overwritten) and its output directories (kept if present)
 
     Args:
-        split: data split for the chosen analysis
-        output_directory: directory path to output data split
+        split: per fold (train, val, test) graph ids
+        output_directory: the record's directory (created if needed)
 
     Returns:
-        A tuple of two values, the data split and the associated ExperimentRecord.
-        
+        The split and its ExperimentRecord
     """
-    if not os.path.exists(output_directory):
-        os.makedirs(output_directory)
-    
+    os.makedirs(output_directory, exist_ok=True)
     record = _get_directory_structure(output_directory)
-
-    for dirpath in [record.tensorboard_dir, record.ray_dir, record.baselines_dir, record.models_dir, record.perf_dir, record.plots_dir]:
-        os.makedirs(dirpath)
-    
+    for dirpath in [record.baselines_dir, record.models_dir, record.perf_dir, record.plots_dir]:
+        os.makedirs(dirpath, exist_ok=True)
     record.data_split = split
-    with open(record.data_split_file, 'wb+') as ofile:
-        pickle.dump(split, ofile)
-
-    return split, record 
-
-def load_data_split_record(directory: str):
-    """Loads a previously dumped data split, created using create_data_split_record 
-    Useful for re-loading a saved data split after restarting a notebook / code. 
-
-    Args:
-        directory: the filepath where the previously saved record was created
- 
-    Returns:
-        A tuple of two values, the data split and the associated ExperimentRecord.
-    """
-
-    record = _get_directory_structure(directory)
-    
-    split = pickle.load(open(record.data_split_file, 'rb'))
-    record.data_split = split
-
+    with open(record.data_split_file, 'w+') as ofile:
+        json.dump(split, ofile)
     return split, record
 
-def _get_directory_structure(dirpath: str):
-    """Structures an ExperimentRecord object with the given directory structure relative to the input dirpath.
+def load_data_split_record(directory: str) -> Tuple[List[List[list]], ExperimentRecord]:
+    """A split record written by create_data_split_record
 
     Args:
-        dirpath: the directory path where experiments should be saved.
+        directory: the record's directory
 
     Returns:
-        The created ExperimentRecord value.
+        The split and its ExperimentRecord
+    """
+    record = _get_directory_structure(directory)
+    with open(record.data_split_file, 'r') as ifile:
+        split = json.load(ifile)
+    record.data_split = split
+    return split, record
+
+def _get_directory_structure(dirpath: str) -> ExperimentRecord:
+    """The ExperimentRecord of a record directory (which must exist)
     """
     dirpath = os.path.abspath(dirpath)
-    assert os.path.exists(dirpath)
-
-    tensorboard_dirpath = os.path.join(dirpath, _tensorboard_dname)
-    ray_dirpath = os.path.join(dirpath, _ray_dname)
-    baselines_dirpath = os.path.join(dirpath, _baselines_dname)
-    models_dirpath = os.path.join(dirpath, _models_dname)
-    perf_dirpath = os.path.join(dirpath, _perf_dname)
-    plots_dirpath = os.path.join(dirpath, _plots_dname)
-
-    data_split_fpath = os.path.join(dirpath, _split_fname)
-
+    assert os.path.exists(dirpath), f'{dirpath}: no such split record'
     return ExperimentRecord(
-            data_split = None,
-            data_split_file = data_split_fpath,
-            output_dir = dirpath,
-            tensorboard_dir = tensorboard_dirpath,
-            ray_dir = ray_dirpath,
-            baselines_dir = baselines_dirpath,
-            models_dir = models_dirpath,
-            perf_dir = perf_dirpath,
-            plots_dir = plots_dirpath
-            )
+            data_split=None,
+            data_split_file=os.path.join(dirpath, _split_fname),
+            output_dir=dirpath,
+            baselines_dir=os.path.join(dirpath, _baselines_dname),
+            models_dir=os.path.join(dirpath, _models_dname),
+            perf_dir=os.path.join(dirpath, _perf_dname),
+            plots_dir=os.path.join(dirpath, _plots_dname))

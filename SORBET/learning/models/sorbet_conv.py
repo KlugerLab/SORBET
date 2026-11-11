@@ -1,0 +1,145 @@
+"""Learned-convolution patch models (ConvSorbet): SGCSorbet (sorbet_sgc.py) with the parameter-free propagation replaced
+by learned message-passing layers on the cell graph; everything after the cell embedding (per-patch statistics mixture,
+standardization, linear head, readout, calibration) is the shared PatchSorbet's (sorbet_sgc.py). The screens' learned-convolution rows
+are conv = sage.
+
+Cell embedding: [x | h_1 | ... | h_L] of the standardized cells (jumping), h_l = GELU(conv_l(dropout(h_{l-1}))) with
+`hidden` channels, conv among
+    sage    SAGEConv (Hamilton et al. 2017), neighbour aggregation `aggr` (mean, max or meanmax)
+    gcn     GCNConv (Kipf & Welling 2017), symmetric normalization with self-loops
+    gin     GINConv (Xu et al. 2019), MLP Linear-GELU-Linear, learned epsilon
+    gat     GATConv (Velickovic et al. 2018), `heads` heads of hidden / heads channels (concatenated)
+    gatv2   GATv2Conv (Brody et al. 2022), as gat
+Edge dropout `edge_dropout` per training step (undirected). The conv columns are the graph-derived ones (ablated by
+forward_full(..., ablate=True)). L2: l2_penalty on the head's input columns, conv_l2 (default l2_penalty) on the conv
+weights (all parameters with >= 2 dimensions) and the head's conv columns.
+
+The embedding has learned weights, so there is no cached (fast) version: train with
+train_hierarchical.train_hierarchical_model or ../train_sgc.py fit_sgc_crossfit (select_epochs: learned layers overfit
+small cohorts within few epochs). Defaults: bn_momentum 1 (the standardization's running statistics = the last
+training step's: unbiased at early checkpoints). Aliases: SAGEPatchSorbet, GCNPatchSorbet, GINPatchSorbet,
+GATPatchSorbet, GATv2PatchSorbet (conv fixed; explicit subclasses).
+"""
+from typing import List, Optional, Sequence
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor
+from torch.nn import Dropout, Linear, ModuleList, Sequential, GELU
+from torch_geometric.nn import SAGEConv, GCNConv, GINConv, GATConv, GATv2Conv
+from torch_geometric.utils import dropout_edge
+
+from .sorbet_sgc import PatchSorbet
+
+_AGGR = {"mean": "mean", "max": "max", "meanmax": ["mean", "max"]}
+
+def conv_layer(conv: str, i: int, o: int, aggr: str = "mean", heads: int = 4):
+    """One message-passing layer i -> o channels (see module docstring)
+    """
+    if conv == "sage": return SAGEConv(i, o, aggr=_AGGR[aggr])
+    if conv == "gcn": return GCNConv(i, o)
+    if conv == "gin": return GINConv(Sequential(Linear(i, o), GELU(), Linear(o, o)), train_eps=True)
+    if conv in ("gat", "gatv2"):
+        assert o % heads == 0, f'{conv}: hidden ({o}) must be a multiple of heads ({heads})'
+        return (GATConv if conv == "gat" else GATv2Conv)(i, o // heads, heads=heads)
+    raise ValueError(f'Unknown conv {conv}; use sage, gcn, gin, gat or gatv2')
+
+class ConvSorbet(PatchSorbet):
+    """See module docstring
+    """
+
+    def __init__(self,
+            in_channel: int,
+            conv: str = "sage",
+            layers: int = 2,
+            hidden: int = 32,
+            aggr: str = "mean",
+            heads: int = 4,
+            dropout: float = 0.0,
+            edge_dropout: float = 0.0,
+            conv_l2: Optional[float] = None,
+            stats: List[str] = ["max", "mean", "q90", "q75"],
+            learn_mixture: bool = True,
+            pool_stats: List[str] = ["mean"],
+            readout: str = "marker",
+            instance_weight: str = "marker",
+            head_clip: float = 5.0,
+            bn_momentum: float = 1.0,
+            l2_penalty: float = 0.0,
+            input_mean: Optional[Sequence[float]] = None,
+            input_sd: Optional[Sequence[float]] = None,
+            random_seed: Optional[int] = None
+            ):
+        """
+        Args:
+            in_channel: number of input features per cell
+            conv: sage, gcn, gin, gat or gatv2
+            layers, hidden: message-passing layers and their width
+            aggr: sage's neighbour aggregation (mean, max, meanmax)
+            heads: attention heads (gat, gatv2)
+            dropout: on each layer's input; edge_dropout: per training step
+            conv_l2: L2 of the conv weights and conv-derived head columns (None: l2_penalty)
+            others: as SGCSorbet
+        """
+        super().__init__()
+        if random_seed is not None: torch.manual_seed(random_seed)
+        self.conv, self.layers, self.hidden, self.aggr, self.heads = conv, layers, hidden, aggr, heads
+        self.hops, self.propagation = 0, conv
+        self.convs = ModuleList(conv_layer(conv, in_channel if l == 0 else hidden, hidden, aggr, heads) for l in range(layers))
+        self.drop, self.edge_dropout = Dropout(dropout), edge_dropout
+        self.conv_l2 = conv_l2
+        self._setup(in_channel, 0, stats, readout, instance_weight, head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
+                n_columns=in_channel + layers * hidden, learn_mixture=learn_mixture, pool_stats=pool_stats)
+
+    def config(self) -> tuple:
+        return ("conv", self.in_channel, self.conv, self.layers, self.hidden, self.aggr, self.heads)
+
+    def cell_columns(self, x: Tensor, edge_index: Tensor, batch: Optional[Tensor] = None, pos: Optional[Tensor] = None) -> Tensor:
+        """[x | h_1 | ... | h_L] of the standardized cells
+        """
+        if self.training and self.edge_dropout > 0:
+            edge_index, _ = dropout_edge(edge_index, p=self.edge_dropout, force_undirected=True)
+        h = (x - self.input_mean) / self.input_sd
+        hs = [h]
+        for c in self.convs:
+            h = F.gelu(c(self.drop(h), edge_index)); hs.append(h)
+        return torch.cat(hs, 1)
+
+    def penalty(self) -> torch.Tensor:
+        """l2_penalty on the head's input columns, conv_l2 on the conv weights and the head's conv columns
+        """
+        cl2 = self.l2_penalty if self.conv_l2 is None else self.conv_l2
+        w2 = self.head.weight[0] ** 2
+        gm = self.graph_mask.to(w2.dtype)
+        out = self.l2_penalty * ((1 - gm) * w2).sum() + cl2 * (gm * w2).sum()
+        for c in self.convs:
+            out = out + cl2 * sum((p ** 2).sum() for p in c.parameters() if p.dim() >= 2)
+        return out
+
+class _FixedConv(ConvSorbet):
+    """ConvSorbet with its conv fixed (CONV); the other arguments as ConvSorbet"""
+    CONV = None
+
+    def __init__(self, in_channel: int, **kwargs):
+        assert kwargs.pop("conv", self.CONV) == self.CONV, f'{type(self).__name__}: conv = {self.CONV}'
+        super().__init__(in_channel, conv=self.CONV, **kwargs)
+
+class SAGEPatchSorbet(_FixedConv):
+    """ConvSorbet with SAGEConv layers (conv = sage)"""
+    CONV = "sage"
+
+class GCNPatchSorbet(_FixedConv):
+    """ConvSorbet with GCNConv layers (conv = gcn)"""
+    CONV = "gcn"
+
+class GINPatchSorbet(_FixedConv):
+    """ConvSorbet with GINConv layers (conv = gin)"""
+    CONV = "gin"
+
+class GATPatchSorbet(_FixedConv):
+    """ConvSorbet with GATConv layers (conv = gat)"""
+    CONV = "gat"
+
+class GATv2PatchSorbet(_FixedConv):
+    """ConvSorbet with GATv2Conv layers (conv = gatv2)"""
+    CONV = "gatv2"

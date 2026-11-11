@@ -1,35 +1,56 @@
-FROM python:3.10
-ARG USER_ID
-ARG GROUP_ID
+# SORBET image: Python 3.10, torch 1.13.1 (CUDA 11.7 wheels) + PyG, R (CITRUS, Augur), and a TensorFlow venv for CellCnn.
+# The repository is bind-mounted at /spatial_omics_reimp (build_sorbet_docker.sh); the image holds the environment only.
+# Build (from the repository root; .dockerignore keeps the context to requirements.txt and external/):
+#   docker build --build-arg USER_ID=$(id -u) --build-arg GROUP_ID=$(id -g) -t joe:SORBET .
+# Optional: --build-arg CRAN_REPO=<date-pinned CRAN snapshot> to fix the R package versions (default: current CRAN).
+# BASE: pin a digest for an exactly reproducible build (docker image inspect python:3.10 --format '{{index .RepoDigests 0}}').
+ARG BASE=python:3.10
+FROM ${BASE}
+ARG USER_ID=1000
+ARG GROUP_ID=1000
+ARG CRAN_REPO=https://cloud.r-project.org
 
-RUN apt-get update
-RUN apt-get install -y --no-install-recommends
-RUN apt-get install -y r-base r-base-dev r-bioc-deseq2 r-bioc-rhdf5 libcurl4-openssl-dev libxml2-dev libssl-dev 
-RUN apt-get clean
-RUN rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        r-base r-base-dev libcurl4-openssl-dev libxml2-dev libssl-dev libuv1-dev pkg-config \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 SHELL ["/bin/bash", "-c"]
-WORKDIR /home/joe/spatial_omics_reimp
+WORKDIR /spatial_omics_reimp
 
 COPY requirements.txt .
-RUN pip install --upgrade pip
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r requirements.txt
 
-# Install diffexpr package for DESeq2 access:
-RUN pip install pandas tzlocal biopython ReportLab pytest rpy2
-RUN git clone https://github.com/wckdouglas/diffexpr.git /opt/diffexpr 
-RUN python /opt/diffexpr/setup.py install
-RUN /usr/bin/Rscript -e "BiocManager::install(c('apeglm'))"
-ENV PYTHONPATH "${PYTHONPATH}:/opt/diffexpr"
+# --- Torch Geometric. The wheel index must match torch / CUDA (torch-1.13.1+cu117) ---
+RUN PYG=https://data.pyg.org/whl/torch-1.13.1+cu117.html \
+    && pip install --no-cache-dir --no-index pyg_lib torch_scatter torch_sparse torch_cluster torch_spline_conv -f $PYG \
+    && pip install --no-cache-dir torch-geometric==2.8.1
 
-RUN pip install -r requirements.txt
-RUN pip install --no-index pyg_lib -f https://data.pyg.org/whl/torch-1.13.1+cu117.html \
-&& pip install --no-index torch_scatter -f https://data.pyg.org/whl/torch-1.13.1+cu117.html \
-&& pip install --no-index torch_sparse -f https://data.pyg.org/whl/torch-1.13.1+cu117.html \
-&& pip install --no-index torch_cluster -f https://data.pyg.org/whl/torch-1.13.1+cu117.html \
-&& pip install --no-index torch_spline_conv -f https://data.pyg.org/whl/torch-1.13.1+cu117.html \
-&& pip install torch-geometric
+# --- External (literature) baselines (external/README.md); the runners' R packages and the CellCnn venv ---
+COPY external/run_*.py external/install_*.R /opt/external/
+COPY external/src /opt/external/src
+RUN set -e; cd /opt/external; export CRAN_REPO=${CRAN_REPO}; \
+    if [ -f run_citrus.py ]; then Rscript install_citrus.R /usr/local/lib/R/site-library; fi; \
+    if [ -f run_augur.py ];  then Rscript install_augur.R  /usr/local/lib/R/site-library; fi; \
+    if [ -f run_cellcnn.py ]; then \
+        python -m venv --system-site-packages /opt/tf && \
+        /opt/tf/bin/pip install --no-cache-dir tensorflow-cpu==2.15.1 flowio; \
+        TF_SITE=$(/opt/tf/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])') && \
+        mkdir -p $TF_SITE/jax && \
+        echo 'raise ImportError("jax is hidden in /opt/tf: the main environment jax needs ml_dtypes >= 0.5, TensorFlow 2.15 needs 0.3")' \
+            > $TF_SITE/jax/__init__.py; \
+    fi; \
+    rm -rf /opt/external
 
-#RUN apt-get install -y texlive texstudio texlive-latex-extra texlive-fonts-recommended dvipng cm-super
+# The environment record of the image (pip freeze, R packages), for the reproducibility appendix
+RUN mkdir -p /opt/sorbet && pip freeze > /opt/sorbet/pip_freeze.txt \
+    && Rscript -e 'ip <- installed.packages()[, c("Package", "Version")]; write.csv(ip, "/opt/sorbet/r_packages.csv", row.names = FALSE)'
+
+# Scripts run from the repository root with it on the path (scripts/REPRODUCE.md); numba (umap, pynndescent) and
+# matplotlib need writable caches for the non-root user (site-packages belongs to root)
+ENV PYTHONPATH=/spatial_omics_reimp \
+    NUMBA_CACHE_DIR=/tmp/numba_cache \
+    MPLCONFIGDIR=/tmp/matplotlib
 
 RUN addgroup --gid $GROUP_ID user
 RUN adduser --disabled-password --gecos '' --uid $USER_ID --gid $GROUP_ID user

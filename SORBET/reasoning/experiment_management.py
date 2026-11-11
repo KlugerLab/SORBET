@@ -72,8 +72,8 @@ def _get_directory_structure(dirpath: str) -> LearningRecord:
     statistics_dirpath = os.path.join(dirpath, _statistics_dname)
     embeddings_dirpath = os.path.join(dirpath, _embeddings_dname)
     plots_dirpath = os.path.join(dirpath, _plots_dname)
-    cell_embedding_fpath = os.path.join(dirpath, _cell_embeddings_fname)
-    sg_embedding_fpath = os.path.join(dirpath, _sg_embeddings_fname)
+    cell_embedding_fpath = os.path.join(embeddings_dirpath, _cell_embeddings_fname)
+    sg_embedding_fpath = os.path.join(embeddings_dirpath, _sg_embeddings_fname)
 
     return LearningRecord(
             model_dir = model_dirpath,

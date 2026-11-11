@@ -18,15 +18,14 @@ class StructureSpecification:
         example would be a learning rate or a dropout value. Additional information must typically
         be passed to define the type of samples that might be drawn (e.g., float from a log-range).
     
-    Please see their definitions in model classes (e.g., sorbet_gcn.py) and their parsing in 
-        ../hyperparameter_optimization.py:_define_by_run_func and 
-        ../hyperparameter_optimization_utils.py:_parse_hyperparameter_type
+    The legacy hyperparameter search (archive/sorbet_legacy/SORBET/learning/hyperparameter_optimization*.py) parsed
+        them; the current models keep a specification for the interface only (sorbet_sgc.py).
 
     Attributes:
         model_serializable_parameters: a list of lists of serializable parameters.
         model_non_serializable_parameters: a list of lists of non serializable parameters
         model_input_specifier: string to specify which argument sets the input size
-        random_seed_specified: string to specify which model argument sets a random seed
+        random_seed_specifier: string to specify which model argument sets a random seed
 
     """
     model_serializable_parameters: List[List[Union[bool, str, int]]]

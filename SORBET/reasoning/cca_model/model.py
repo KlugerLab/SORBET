@@ -1,9 +1,9 @@
-"""Wrapper method for estimating Sparse CCA embedding. 
-Makes calls to _singlevector_cca.py for estimating each individual canonical vector.
+"""The L0 sparse CCA model class (parameters, components, transform, fit plots) and its saving / loading; the fit is in
+streaming.py (StreamingL0SparseCCA, from sufficient statistics) and the single-component model in _singlevector_cca.py.
 
 For documentation, we consider CCA between two datasets, X and Y, of shared first dimension, (n x d1) and (n x d2), respectively.
 
-Reimplements (and modifies for multiple components): 
+Reimplements (and modifies for multiple components):
     Lindenbaum, Salhov, Averbauch, Kluger. "L0-Sparse Canonical Correlation Analysis" ICLR (2023).
 """
 import pickle
@@ -13,18 +13,15 @@ from itertools import product, chain
 from tqdm import tqdm as tqdm
 
 import numpy as np
-from sklearn.cross_decomposition import CCA
-from sklearn.decomposition import PCA
 import matplotlib.pyplot as plt
 
 import torch
-from torch.utils.data import DataLoader
 
-from ._data import CCAData
-from ._singlevector_cca import SparseCCAComponentModel 
 
 class L0SparseCCA:
-    """Class for estimating the Sparse CCA method.
+    """The L0 sparse CCA model's parameters, components, transform and fit plots; fitted by its streaming subclass
+    (streaming.StreamingL0SparseCCA.fit_statistics). The original mini-batch fit (sklearn CCA initialization, data
+    loaders) is in archive/sorbet_legacy/reasoning_2026-11-05/cca_model_legacy/
     """
     def __init__(self, C: Optional[int], lambdas: Tuple[float, float], ds: Tuple[int, int], 
             priors: Optional[Tuple[np.ndarray, np.ndarray]] = None, sigma: Optional[float] = 1e-1, r: Optional[float] = 0.25,
@@ -75,62 +72,6 @@ class L0SparseCCA:
         self.correlations = dict() 
         self.correlation_threshold = correlation_threshold if correlation_threshold else -1
 
-    def _fit_canonical_vector(self, X: np.ndarray, Y: np.ndarray, thetas: Tuple[np.ndarray, np.ndarray], priors: Tuple[np.ndarray, np.ndarray]
-            ) -> Tuple[SparseCCAComponentModel, List[List[float]], List[List[float]]]:
-        """A function called by the fit function to iteratively fit canonical vectors.
-
-        Args:
-            X: an (n x d1) array of data 
-            Y: an (n x d2) array of data 
-            priors: Priors on the canonical vectors
-
-        Returns: 
-            Three lists corresponding to the training results including: 
-                A single component model (see _singlevector_cca.py).
-                A list of loss values. Length corresponds to number of epochs.
-                A list of correlation values. Length corresponds to number of epochs.
-        """
-        model = SparseCCAComponentModel(self.lambdas, thetas, priors, self.sigma, canonical_vectors=self.canonical_weight_vectors, 
-                device=self.dev, dtype=float) 
-        model.to(self.dev)
-        
-        cca_data = CCAData(X.T,Y.T)
-        data_loader = DataLoader(cca_data, batch_size=self.batch_size, shuffle=True)
-     
-        optimizer = self.optimizer_class(model.parameters(), lr=self.LR)
-        
-        Cindex = (self.canonical_weight_vectors[0].shape[0] if self.canonical_weight_vectors else 0) + 1
-
-        losses, corrs = list(), list()
-        last_loss = np.inf 
-        for i in tqdm(range(self.maxiters), desc=f'Fitting C{Cindex}', disable=(not self.display)):
-            _losses, _corrs = list(), list()
-            
-            for Xb, Yb in data_loader:
-                Xb, Yb = Xb.to(self.dev), Yb.to(self.dev)
-                
-                corr, ai, bi = model(Xb, Yb)
-                loss_fn = model.get_loss_function(corr, ai, bi)
-                
-                loss_fn.backward()
-                optimizer.step()
-                optimizer.zero_grad()
-                
-                _losses.append(loss_fn.item())
-                _corrs.append(corr.item())
-
-            losses.append(_losses)
-            corrs.append(_corrs)
-            
-            curr_loss = np.mean(losses[-1])
-            if abs((last_loss -  curr_loss) / curr_loss) <= self.tol:
-                break
-            if np.isnan(curr_loss):
-                break
-            last_loss = curr_loss
-
-        return model, losses, corrs
-
     def _update_canonical_vector(self, ai: np.ndarray, bi: np.ndarray, Ci: int):
         """
         A setter method for updating the saved canonical vectors
@@ -151,58 +92,6 @@ class L0SparseCCA:
             
             self.canonical_weight_vectors = (a, b)
     
-    def fit(self, X, Y):
-        """Fits the model over the chosen number of components C (set at initialization)
-
-        Args:
-            X: an (d1 x n) dataset
-            Y: an (d2 x n) dataset
-        """
-        try:
-            standard_cca = CCA(n_components=self.C)
-            standard_cca.fit(X,Y)
-            standard_weights = [standard_cca.x_weights_, standard_cca.y_weights_]
-        except ValueError:
-            pca_in, pca_out = PCA(n_components=self.C), PCA(n_components=self.C)
-            standard_weights = [pca_in.fit_transform(X.T), pca_out.fit_transform(Y.T)]
-        
-        if self.priors_in:
-            priors = self.priors_in
-        else:
-            try:
-                priors_cov = (X.T @ Y) / (X.shape[0] - 1)
-                thr = np.percentile(priors_cov, self.r)
-                priors_cov[priors_cov < thr] = 0
-
-                U,_,Vh = np.linalg.svd(priors_cov)
-                u,v = U[0], Vh.T[0]
-
-                u[u < np.percentile(u, self.r)] = 0
-                v[v < np.percentile(v, self.r)] = 0
-                priors = u + 0.5, v + 0.5
-            except ValueError:
-                pca_in, pca_out = PCA(n_components=self.C), PCA(n_components=self.C)
-                standard_weights = [pca_in.fit_transform(X)[:,0], pca_out.fit_transform(Y)[:,0]]
-        
-        
-        for Ci in range(self.C):
-            thetas = [standard_weights[0][:,Ci], standard_weights[1][:,Ci]]
-            model, losses, corrs = self._fit_canonical_vector(X, Y, thetas, priors)
-            
-            last_corr = np.mean(corrs[-1])
-            last_loss = np.mean(losses[-1])
-            if np.isnan(last_loss) and self.C == 1:
-                raise ValueError("Invalid hyperparameter resulting in null values")
-            elif np.isnan(last_loss) or self.correlation_threshold > last_corr:
-                break 
-            
-            # Update Model:
-            ai, bi = model.get_canonical_weight_vectors()
-            self._update_canonical_vector(ai, bi, Ci)
-            
-            self.losses[Ci] = losses
-            self.correlations[Ci] = corrs
-
     def transform(self, X, Y) -> Tuple[np.ndarray, np.ndarray]:
         """A transform method similar to sklearn's transform methods.
         Transforms the inputs (X and Y) into the shared C-dimensional space.
@@ -225,110 +114,71 @@ class L0SparseCCA:
 
         return Xt, Yt
        
-    def fit_transform(self, X, Y) -> Tuple[np.ndarray, np.ndarray]:
-        """A fit transform method similar to sklearn's fit_transform methods.
-
-        Args:
-            X: an (d1 x n) dataset
-            Y: an (d2 x n) dataset
-
-        Returns:
-            Two (C x n) matrices transformed into the shared, canonical space. Associated with X and Y, respectively.
-        """
-        self.fit(X,Y)
-        return self.transform(X,Y)
-    
-    def plot_fit(self, figsize: Optional[Tuple[int,int]] = (10,5), fpath: Optional[str] = None, axes: Optional[plt.axis] = None) -> Optional[plt.figure]:
-        """Plots the fit of the CCA model. 
-        Requires two accessible axes for the loss function and correlation function.
+    def plot_fit(self, figsize: Optional[Tuple[int,int]] = (9, 3.4), fpath: Optional[str] = None, axes: Optional[plt.axis] = None) -> Optional[plt.figure]:
+        """Plots the fit of the CCA model: per component (C1, C2, ...), the mean loss and in-sample correlation of each
+        epoch with a +- sd band over the epoch's steps (boxed axes, grey grid, legend right of the axes).
 
         Args:
             figsize: An optional argument defining the size of a figure. Ignored if axes is passed.
-            fpath: An optional argument defining a location to save figures to. 
+            fpath: An optional argument defining a location to save figures to.
             axes: List of two axes to plot the loss and correlation functions, respectively.
-        
+
         Returns:
             Returns the created figure if axes is not passed. Otherwise, no returned value.
         """
         if axes is None:
-            fig, axes = plt.subplots(1,2,figsize=figsize)
+            fig, axes = plt.subplots(1, 2, figsize=figsize, constrained_layout=True)
             return_fig = True
         else:
-            return_fig = False
+            fig, return_fig = axes[0].figure, False
 
-        emax = None
-        # Plot Loss Function:
-        for ci, li in sorted(self.losses.items(), key=lambda t: t[0]):
-            _ls = np.array(li)
-            _ls_means, _ls_stds = np.mean(_ls, axis=1), np.std(_ls, axis=1)
-            xs = np.arange(1, _ls.shape[0]+1)
-
-            axes[0].errorbar(xs, _ls_means, yerr=_ls_stds, label=str(ci))
-        else: emax = _ls.shape[0]
-
-        # Plot Correlation:
-        for ci, li in sorted(self.correlations.items(), key=lambda t: t[0]):
-            _cs = np.array(li)
-            _cs_means, _cs_stds = np.mean(_cs, axis=1), np.std(_cs, axis=1)
-            xs = np.arange(1, _ls.shape[0]+1)
-
-            axes[1].errorbar(xs, _cs_means, yerr=_cs_stds, label=str(ci))
-        
-        epochs_space = np.arange(0, emax+5, 25) 
-
-        axes[0].legend(loc='upper right', title="Component Index")
-        axes[0].set_xticks(epochs_space)
-        axes[0].grid(True)
-        axes[0].set_xlabel("Epochs")
+        colors = _FIT_COLORS
+        for ax, curves in ((axes[0], self.losses), (axes[1], self.correlations)):
+            for k, (ci, li) in enumerate(sorted(curves.items(), key=lambda t: t[0])):
+                v = np.array(li, dtype=float).reshape(len(li), -1)
+                m, sd, xs = v.mean(1), v.std(1), np.arange(1, len(v) + 1)
+                col = colors[k % len(colors)]
+                ax.plot(xs, m, color=col, lw=1.2, label=f'C{ci + 1}')
+                ax.fill_between(xs, m - sd, m + sd, color=col, alpha=0.2, lw=0)
+            ax.grid(True, color='0.88', lw=0.6); ax.set_axisbelow(True)
+            for sp in ax.spines.values(): sp.set_visible(True); sp.set_color('0.3'); sp.set_linewidth(0.8)
+            ax.set_xlabel("Epoch")
         axes[0].set_ylabel("Loss")
-        axes[0].set_title("Loss Function")
-
-        axes[1].legend(loc='lower right', title="Component Index")
+        axes[1].set_ylabel("Correlation (in sample)")
         axes[1].set_ylim(-0.025, 1.025)
-        axes[1].set_yticks(np.linspace(0.0,1,11))
-        axes[1].set_xticks(epochs_space)
-        axes[1].grid(True)
-        axes[1].set_xlabel("Epochs")
-        axes[1].set_ylabel("Correlation")
-        axes[1].set_title("Correlation Function")
+        axes[1].legend(frameon=False, fontsize=8, loc='upper left', bbox_to_anchor=(1.01, 1.0))
 
         if fpath is not None:
-            fig.savefig(fpath, bbox_inches='tight', transparent=True, dpi=720)
-        
+            fig.savefig(fpath, bbox_inches='tight', dpi=300)
+
         if return_fig:
             return fig
 
+_FIT_COLORS = ['#26323A', '#F28522', '#FFC61E', '#A6761D', '#8C9BA5', '#B38600', '#F8C08F', '#5C4A1E'] # GeoDataViz-based; red / blue (labels) and purple / green (signs) left out
+
 def save_cca_model(model: L0SparseCCA, fpath: str):
-    """Saves a fit CCA model. Reload using load_cca_model.
+    """Saves a fit CCA model (its class and attributes). Reload using load_cca_model.
 
     Args:
         model: Sparse CCA model to save.
         fpath: filepath where CCA model is to be saved
     """
-    init_dict = {
-                'C': model.C,
-                'lambdas': model.lambdas, 
-                'ds': [model.d1, model.d2] 
-            }
-    
-    state_dict = model.__dict__
-    
+    init_dict = {'C': model.C, 'lambdas': model.lambdas, 'ds': [model.d1, model.d2], 'class': type(model).__name__}
     with open(fpath, 'wb+') as ofile:
-        pickle.dump([init_dict, state_dict], ofile)
+        pickle.dump([init_dict, model.__dict__], ofile)
 
 def load_cca_model(fpath: str) -> L0SparseCCA:
-    """Returns a previously fit CCA model. Save using save_cca_model.
+    """Returns a previously fit CCA model (save_cca_model), as its saved class (StreamingL0SparseCCA, or L0SparseCCA
+    for files written before the class was saved)
 
     Args:
         fpath: file where CCA model was previously saved.
-
-    Returns:
-        Sparse CCA model at saved filepath. 
     """
     with open(fpath, 'rb') as ifile:
         init_args, state_dict = pickle.load(ifile)
-
-    new_model = L0SparseCCA(**init_args)
-    new_model.__dict__ = state_dict
-
-    return new_model
+    cls = L0SparseCCA
+    if init_args.get('class') == 'StreamingL0SparseCCA':
+        from .streaming import StreamingL0SparseCCA as cls
+    model = cls.__new__(cls)
+    model.__dict__ = state_dict
+    return model

@@ -1,105 +1,86 @@
-"""An abstract class defining necessary model components for working
-with the defined code.
+"""The interface of the graph models: what the training, prediction and reasoning code calls on a model.
+
+The methods are marked abstract but not enforced (torch.nn.Module is not an ABC, so a subclass that leaves one out still
+instantiates, and calling it raises NotImplementedError). The patch models (sorbet_sgc.PatchSorbet and subclasses)
+implement all but get_subgraph_embedding (their instances are patches of a partition, not subgraphs); their forward /
+predict also take the hierarchy keyword arguments of a HierarchicalGraphs batch (assign_1, patch_mass, pos, ...), and
+get_loss_function is the graph loss only (PatchSorbet.loss adds the penalty).
 """
 import torch
 from abc import abstractmethod
 
-from .model_specification import StructureSpecification 
+from .model_specification import StructureSpecification
 
 # This model structure is inspired by: https://github.com/AntixK/PyTorch-VAE
 
 class BaseGraphModel(torch.nn.Module):
+    """A graph classification model on torch_geometric batches (x, edge_index, batch); see module docstring
+    """
 
     def __init__(self) -> None:
         super().__init__()
-    
+
     @abstractmethod
     def forward(self, x: torch.Tensor, edge_index: torch.Tensor, batch: torch.Tensor) -> torch.Tensor:
-        """Typical forward method defined in a torch (torch_geometric) function.
+        """The training forward pass
 
         Args:
-            x: cell data associated. Equivalent to the Data.x attribute in torch_geomtric.data.Data.
-            edge_index: edge indexing. Equivalent to the Data.edge_index attribute in torch_geomtric.data.Data. 
-            batch: graph assignment indexing. Equivalent to the Data.batch attribute in torch_geomtric.data.Data.
+            x: cells x features (torch_geometric Data.x)
+            edge_index: 2 x edges, both directions (Data.edge_index)
+            batch: cell -> graph of the batch (Data.batch)
 
-        Returns: 
-            Model output (as logits) for the given graph data. 
+        Returns:
+            The model output (the patch models: a dict of logits and intermediate tensors; see their forward_stats)
         """
         raise NotImplementedError
 
     @abstractmethod
     def predict(self, x: torch.Tensor, edge_index: torch.Tensor, batch: torch.Tensor) -> torch.Tensor:
-        """Function to predict outputs for a given input. 
-        
-        Helpful for predictions of test data or other data where a learning step is not necessary 
-        (e.g., gradients not attached).  
+        """Graph probabilities, without gradients (test data)
 
         Args:
-            x: cell data associated. Equivalent to the Data.x attribute in torch_geomtric.data.Data.
-            edge_index: edge indexing. Equivalent to the Data.edge_index attribute in torch_geomtric.data.Data. 
-            batch: graph assignment indexing. Equivalent to the Data.batch attribute in torch_geomtric.data.Data.
+            x, edge_index, batch: as forward
 
-        Returns: 
-            Model predictions (as probabilities) for the given data. 
+        Returns:
+            Per graph of the batch, the probability of label 1
         """
         raise NotImplementedError
 
     @abstractmethod
-    def get_loss_function(self, predictions: torch.Tensor, labels: torch.Tensor, **kwargs) -> torch.Tensor: 
-        """Computed loss function for the given model. Optimized using the methods in ../train.py.
+    def get_loss_function(self, predictions: torch.Tensor, labels: torch.Tensor, **kwargs) -> torch.Tensor:
+        """The training loss of a forward output
 
-        Should be called following a step using the forward() method.
-        
         Args:
-            prediction: predictions for each input graph. Typically, the output of forward(). 
-            labels: labels for each graph's prediction. Matches shape of predictions. 
-            **kwargs: additional arguments necessary for specific models.
-        
-        Returns: 
-            Loss function computed for a given set of graphs and predictions.  
+            predictions: the output of forward
+            labels: per graph labels
+            **kwargs: model-specific arguments
+
+        Returns:
+            The loss (a scalar tensor)
         """
         raise NotImplementedError
 
     @abstractmethod
     def get_cell_embedding(self, x: torch.Tensor, edge_index: torch.Tensor, batch: torch.Tensor) -> torch.Tensor:
-        """Function to extract the cell embeddings of a series of cells. 
-        
-        This is usually the last representation before a pooling step. 
+        """The per-cell representation before pooling (cells x embedding; the same rows as x)
 
         Args:
-            x: cell data associated. Equivalent to the Data.x attribute in torch_geomtric.data.Data.
-            edge_index: edge indexing. Equivalent to the Data.edge_index attribute in torch_geomtric.data.Data. 
-            batch: graph assignment indexing. Equivalent to the Data.batch attribute in torch_geomtric.data.Data.
-
-        Returns: 
-            Computed cell embedding of input cells. Of same row size as x. 
+            x, edge_index, batch: as forward
         """
         raise NotImplementedError
 
     @abstractmethod
     def get_subgraph_embedding(self, x: torch.Tensor, edge_index: torch.Tensor, batch: torch.Tensor) -> torch.Tensor:
-        """Function to extract the subgraph embeddings of a series of input graphs.
-        
-        This is usually a representation after the last pooling step.
-        
-        Args:
-            x: cell data associated. Equivalent to the Data.x attribute in torch_geomtric.data.Data.
-            edge_index: edge indexing. Equivalent to the Data.edge_index attribute in torch_geomtric.data.Data. 
-            batch: graph assignment indexing. Equivalent to the Data.batch attribute in torch_geomtric.data.Data.
+        """The representation after the last pooling step (the reasoning code passes the cell embedding as x)
 
-        Returns: 
-            Model predictions for the given data. 
+        Args:
+            x, edge_index, batch: as forward
         """
         raise NotImplementedError
 
     @staticmethod
     @abstractmethod
     def get_model_specification() -> StructureSpecification:
-        """A static method for each class returning the class's specification. 
-
-        Necessary for hyperparameter opt. See also model_specification.py for a description of how specifications are defined.
-        
-        Returns:
-            A StructureSpecification object describing the models input parameters.
+        """The model's hyperparameter specification (model_specification.py; the legacy hyperparameter search read it)
         """
         raise NotImplementedError

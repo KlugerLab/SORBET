@@ -1,0 +1,7 @@
+# The image needs only requirements.txt and the external baselines' runners / install scripts / published code
+# (Dockerfile COPY lines); the repository itself is bind-mounted at run time.
+*
+!requirements.txt
+!external/run_*.py
+!external/install_*.R
+!external/src

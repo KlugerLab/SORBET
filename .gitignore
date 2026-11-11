@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.DS_Store
+# data and results live outside the code (rsync code only)
+/data/
+/outputs/
+/logs/
+/baselines/
+# linked from the permanent repository (README), or not published
+/docs/
+/external/
+/resources/
+/scripts/tmp_*
+/.github/
