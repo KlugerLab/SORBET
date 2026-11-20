@@ -124,6 +124,7 @@ def replot(opts):
     plot_composition(get("delta"), get("q"), names, q_omni, np.isfinite(q_omni), opts.q, ln, os.path.join(pl, f'niche_composition_{opts.states}'))
     fams = []
     for fam in ("abundance", "oe"):
+        if not (R.family == fam).any(): continue # oe absent when 4_1 ran without permutations (as the full run)
         d = R[R.family == fam].set_index("feature").loc[[f'N{j}' for j in range(k)]]
         fams.append((fam, d.delta.values.astype(float), d.delta_lo.values.astype(float), d.delta_hi.values.astype(float), d.q.values.astype(float)))
     dk, fp = None, os.path.join(st, f'niche_readout_{opts.states}.csv')

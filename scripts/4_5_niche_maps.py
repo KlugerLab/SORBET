@@ -31,7 +31,7 @@ def niche_legend(fp: str, k: int, top: int = 2) -> list:
     """
     T = pd.read_csv(fp).set_index("niche"); out = []
     for j in range(k):
-        parts = [p.strip().rsplit(' ', 1) for p in str(T.loc[j, "top_center_states"]).split(';')]
+        parts = [p.strip().rsplit(' ', 1) for p in str(T.loc[j, "top_center_states"]).split(';') if len(p.strip().rsplit(' ', 1)) == 2] # empty for a niche type without cells
         kept = [f'{state_name(s)} {100 * float(v):.0f}%' for s, v in parts if s != "unassigned"][:top]
         out.append(f'N{j}: ' + ', '.join(kept))
     return out

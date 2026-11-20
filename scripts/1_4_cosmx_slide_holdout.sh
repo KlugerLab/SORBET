@@ -8,8 +8,9 @@
 #   ref        the reference: 1_1_fit_sgc_model.sh with the presets, runs NAME_{f,p,a}_s<seed>_C0.1 (NAME default
 #              slide_cosmx_ref; SEEDS default 0-4; GPUS as there); partition banks from the standard learning dir's cache
 #   baselines  1_2_fit_generic_baselines.py (all, C 0.01 0.1 1; C 0.1 reported)
-#   published  the published methods (1_2_fit_published_baselines.sh on LS: SPACE-GM, S3-CIMA, CytoCommunity, CellCnn,
-#              CITRUS, Augur; their cached inputs are built anew under LS; GPUS / CPU_WORKERS / METHODS as there)
+#   published  the published methods (1_2_fit_published_baselines.sh on LS: SPACE-GM, S3-CIMA, CytoCommunity, HEIST, NePSTA,
+#              CellCnn, CITRUS, Augur; their cached inputs are built anew under LS (HEIST's label-free embeddings can be
+#              shared: ARGS_HEIST="--cache_dirpath outputs/CosMx/learning/heist/counts"); GPUS / CPU_WORKERS / METHODS as there)
 #   clinical   1_4_clinical_biomarker.py (MIF=1: + the mIF CD3 score; needs openpyxl)
 #   summary    1_3_summarize_ablation.py on LS (reference vs the generic, clinical and published baselines; split AUROC =
 #              mean of the two test slides), the
@@ -55,7 +56,7 @@ if step ref; then
     env L=$LS REPEATS=0 SEEDS="$SEEDS" NAME=$NAME ARGS="--partition_cache $LMAIN/partition_cache" \
         bash $SCRIPTS/1_1_fit_sgc_model.sh || exit 1
 fi
-step baselines && { $PY $SCRIPTS/1_2_fit_generic_baselines.py $G $LS $KEY || exit 1; }
+step baselines && { $PY $SCRIPTS/1_2_fit_generic_baselines.py $G $LS $BKEY || exit 1; }
 if step published; then
     env L=$LS REPEATS=0 REFERENCE="sorbet|core|${NAME}_f_s{seed}_C0.1" bash $SCRIPTS/1_2_fit_published_baselines.sh || exit 1
 fi

@@ -19,7 +19,7 @@ seeds 0-4: the change with nothing changed, i.e. the seed noise):
     graph         cell graph (kNN, Delaunay, radius), anchoring (marker_none, then the anchor rows: CD3, shared, then the
                   CosMx, IMC and CODEX anchors; a row is empty where the dataset has none)
     patches       patch statistics, readout and calibration, patch scale and resampling
-    training      regularization (C, head clip, std_train), optimization (epochs, BatchNorm momentum)
+    training      regularization (C, head clip, std_all), optimization (epochs, BatchNorm momentum)
     data          training data (fractions, label noise), input features and preprocessing
 Columns: the datasets (CosMx, IMC, CODEX); the reference's AUROC in each title. Points purple (above the reference) or
 green (below; grey: no change), filled where p < 0.05, open otherwise; dashed: 0; grey band: +- --tie (default 0.03, the differences
@@ -78,13 +78,13 @@ FIGURES = [
     ("training", "Training", [
         ("Regularization", [("C0.001", "C 0.001"), ("C0.003", "C 0.003"), ("C0.01", "C 0.01"), ("C0.03", "C 0.03"), ("C0.3", "C 0.3"),
                             ("C1", "C 1"), ("clip0", "No head clip"), ("clip3", "Head clip 3"), ("clip10", "Head clip 10"),
-                            ("std_train", "Standardized on training cells")]),
+                            ("std_all", "Standardized on all cells")]),
         ("Optimization", [("ep100", "100 epochs"), ("ep1000", "1000 epochs"), ("bn1", "BatchNorm momentum 1")])]),
     ("data", "Data", [
         ("Training data", [("frac25", "25% of training graphs"), ("frac50", "50% of training graphs"), ("frac75", "75% of training graphs"),
                            ("noise10", "10% labels flipped"), ("noise20", "20% labels flipped"), ("noise30", "30% labels flipped")]),
         ("Input features and preprocessing", [("feat_types", "Cell types only"), ("feat_geometry", "Geometry only (no omics)"),
-                                              ("nocorrect", "No intensity correction (IMC)"), ("drop_slide", "Without slide genes (CosMx)"),
+                                              ("correct", "With intensity correction (IMC)"), ("drop_slide", "Without slide genes (CosMx)"),
                                               ("drop_sex", "Without sex genes (CosMx)")])]),
 ]
 

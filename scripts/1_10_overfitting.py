@@ -52,26 +52,26 @@ from sklearn.metrics import roc_auc_score
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("report_performance", os.path.join(HERE, "1_6_report_performance.py"))
-R = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(R) # DATASETS, PLOT_ORDER, RAG, frame, fmt, latex_table, GENERIC
+R = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(R) # DATASETS, PLOT_ORDER, EGYPT, frame, fmt, latex_table, GENERIC
 S = R.S # 1_3_summarize_ablation.py: find_run, load_splits, discover_seeds
 
 PATCH_ROWS = ["ref", "base", "sgcproj", "sage", "gcn", "gin", "gat", "gatv2"]
 NAMES = {"ref": "SORBET", "base": "SORBET (no graph)", "sgcproj": "SGC + projections", "sage": "SAGE", "gcn": "GCN", "gin": "GIN",
          "gat": "GAT", "gatv2": "GATv2"}
-# colours as 1_6's method curves (GeoDataViz RAG): SORBET red, the other spatial models amber, the non-spatial ones green;
+# colours as 1_6's method curves (MetBrewer Egypt): SORBET red, the other spatial models gold, the non-spatial ones green;
 # within a colour told apart by marker (a, b) and line style (c)
 SPATIAL_ROWS = ["sgcproj", "sage", "gcn", "gin", "gat", "gatv2", "subgraph_mean", "cellular_neighborhoods"] # use the cell graph
 _MARKERS, _LINES = ['o', 's', '^', 'D', 'v', 'P', 'X', '*', 'h', '<'], ['-', '--', '-.', ':', (0, (5, 1)), (0, (3, 1, 1, 1, 1, 1))]
 
 def row_style(row: str, order: list) -> dict:
-    """color, marker, ls of a row: ref red; SPATIAL_ROWS amber; the rest (base: SORBET without graph columns; the
+    """color, marker, ls of a row: ref red; SPATIAL_ROWS gold; the rest (base: SORBET without graph columns; the
     non-spatial generic baselines) green; marker and line style by the row's position within its colour (order: every
     row shown, so a row keeps its style across datasets)
     """
-    if row == "ref": return dict(color=R.RAG["red"], marker='o', ls='-')
+    if row == "ref": return dict(color=R.EGYPT["red"], marker='o', ls='-')
     group = [r for r in order if r != "ref" and (r in SPATIAL_ROWS) == (row in SPATIAL_ROWS)]
     i = group.index(row) if row in group else 0
-    return dict(color=R.RAG["amber"] if row in SPATIAL_ROWS else R.RAG["green"], marker=_MARKERS[i % len(_MARKERS)], ls=_LINES[i % len(_LINES)])
+    return dict(color=R.EGYPT["gold"] if row in SPATIAL_ROWS else R.EGYPT["green"], marker=_MARKERS[i % len(_MARKERS)], ls=_LINES[i % len(_LINES)])
 
 def runs_of(L: str, pattern: str):
     """(seed, repeat, run directory) of a run pattern ({seed}: every seed found; else seed None)

@@ -35,9 +35,7 @@ import numpy as np
 
 import SORBET.reasoning as reasoning
 from SORBET.reasoning import niches
-
-def graph_files(graphs_dir):
-    return sorted(f for f in os.listdir(graphs_dir) if not f.startswith('.'))
+from SORBET.data_handling import graph_files # the OmicsGraph files of a directory (by extension; other files ignored)
 
 def from_gates(graphs_dir, gates_csv, key):
     G = {niches.graph_id(f): niches.read_graph_h5(os.path.join(graphs_dir, f), [key]) for f in graph_files(graphs_dir)}

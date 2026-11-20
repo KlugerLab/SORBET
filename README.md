@@ -62,6 +62,8 @@ python3 scripts/smoke_test_preprocessing.py && python3 scripts/smoke_test_patch_
 
 Each test runs on CPU on synthetic data in a few minutes. The same tests run on every push (`.github/workflows/smoke_tests.yml`).
 
+See the [unit-test instructions](SORBET/test/README.md) to run the package unit suite.
+
 ## Usage
 
 Scripts run from the repository root. For example, on the IMC cohort:

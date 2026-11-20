@@ -128,7 +128,7 @@ def main(opts):
     labels, patient = load_fov_labels(opts.processed_data_dir, opts.clinical_metadata or os.path.join(opts.processed_data_dir, "TMA_376_clinical_metadata.xlsx"))
     written = list() # (run, fov) of the graphs: one per patient (the splits are by graph)
     markers_list = mdata_markers_list = None
-    graphs, fpaths = list(), list()
+    graphs, fpaths, lengths = list(), list(), list()
     for run, tma in RUNS:
         md = pd.read_csv(os.path.join(opts.processed_data_dir, f"metadata_tma_{tma}_run{run}.csv"))
         counts = pd.read_csv(os.path.join(opts.processed_data_dir, f"tma_{tma}_run_{run}_processed.csv"))
@@ -144,7 +144,9 @@ def main(opts):
                 continue
             graph = load_cosmx_patient(fov, md, counts, edges, markers_list, [labels[(run, int(fov))]], mdata_markers_list)
             if centers is not None:
-                graph = data_handling.rebuild_graph_edges(graph, {v: centers[(int(fov), int(v))] for v in graph.vertices}, opts.graph)
+                coords = {v: centers[(int(fov), int(v))] for v in graph.vertices}
+                graph = data_handling.rebuild_graph_edges(graph, coords, opts.graph)
+                lengths.append(data_handling.edge_lengths(graph, coords))
             graphs.append(graph)
             fpaths.append(os.path.join(opts.output_data_dir, f'run_{run}_fov_{fov}.h5py'))
             written.append((run, int(fov)))
@@ -158,6 +160,9 @@ def main(opts):
         add_node_data(graph, opts.legacy_keys)
     for graph, ofile in zip(graphs, fpaths):
         data_handling.dump_omicsgraph(graph, ofile)
+    if lengths: # edges with cell coordinates (CosMx: not for --graph native)
+        lengths = np.concatenate(lengths)
+        print(f'edge lengths (coordinate units): median {np.median(lengths):.1f}, 99.9th percentile {np.percentile(lengths, 99.9):.1f}, longest {lengths.max():.1f}')
     print(f'{len(graphs)} graphs ({opts.graph} edges), {sum(len(g.vertices) for g in graphs)} cells -> {opts.output_data_dir}')
 
 if __name__ == '__main__':

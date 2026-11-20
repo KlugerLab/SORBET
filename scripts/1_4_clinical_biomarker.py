@@ -1,7 +1,10 @@
 """Clinical biomarker baselines: per graph, one established immunotherapy biomarker score, evaluated on the same graphs and
 splits as the models. No marker selection on the labels: the biomarkers are fixed in advance, and so is the direction of
-the AUROC on all graphs (higher -> label 1: DCB on IMC, PR / CR on CosMx, CLR on CODEX); the per-split logistic
-regressions learn their sign from each training set (one coefficient).
+every AUROC (higher -> label 1: DCB on IMC, PR / CR on CosMx, CLR on CODEX): the per-split logistic regressions keep it
+(--direction fixed, the default; a biomarker associated with the other label in a cohort then scores below 0.5).
+--direction learned lets each regression learn its sign from its training graphs (the rows before 2026-11-18): a
+biomarker at chance then scores below 0.5 (the sign learned on the training graphs is wrong on the test graphs more
+often than not) and one associated with the other label above it, so the row is a one-feature model, not the biomarker.
 
 Biomarkers (per dataset; a missing marker is skipped with a message):
     imc     CD8, CD3, PD-L1 (if in the panel)                 protein: <name>_frac and <name>_mean
@@ -23,8 +26,11 @@ Scores:
                    graphs): IMC asinh(x / 5), CODEX log(max(x, 0) + 100), CosMx stains log(1 + max(x, 0))
 Evaluation:
     1. the score itself on all graphs: AUROC (direction fixed), with a bootstrap 95% CI over graphs
-    2. per split record (repeat_*/data_split.json), a one-feature logistic regression (standardized, C 1; its sign
-       learned on the training graphs) fit on each fold's train + val graphs, predicting its test graphs: written as run <prefix>_<biomarker> in the perf format, so
+    2. per split record (repeat_*/data_split.json), a one-feature logistic regression (standardized, C 1) fit on each
+       fold's train + val graphs, predicting its test graphs, with the slope kept positive (--direction fixed: a fit
+       with a slope below SLOPE_FLOOR gets that slope and the training label rate as its intercept, the constrained
+       optimum up to the floor; the test graphs are then ranked by the score itself in every fold, and the probabilities
+       are near the label rate): written as run <prefix>_<biomarker> in the perf format, so
        1_3_summarize_ablation.py compares it with the models (calibrated probabilities: threshold metrics, Brier, log loss)
 
 Usage (from the repository root):
@@ -45,7 +51,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from SORBET.baselines.evaluation import write_perf
-from SORBET.data_handling import load_symbol_map, harmonize # biomarker genes and panel names both read as HGNC symbols
+from SORBET.data_handling import load_symbol_map, harmonize, graph_files # biomarker genes and panel names both read as HGNC symbols
 
 IFNG6 = ["IFNG", "STAT1", "IDO1", "CXCL9", "CXCL10", "HLA-DRA"]
 # the 18 genes of the T-cell-inflamed GEP (Ayers et al. 2017): scored as the unweighted mean of the per-gene z-scores
@@ -171,7 +177,19 @@ def bootstrap_auroc(y: np.ndarray, s: np.ndarray, n: int, seed: int) -> tuple:
         if len(set(y[idx])) > 1: vals.append(roc_auc_score(y[idx], s[idx]))
     return tuple(np.percentile(vals, [2.5, 97.5]))
 
-def run_splits(scores: dict, labels: dict, learning_dir: str, run: str, repeats: list) -> tuple:
+SLOPE_FLOOR = 1e-6 # --direction fixed: the smallest slope (per SD of the score), so the ranks are always the score's
+
+def fit_predict(x_train, y_train, x_test, direction: str) -> np.ndarray:
+    """P(label 1) of the test graphs from the one-feature logistic regression (module docstring)"""
+    model = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=5000))
+    model.fit(np.asarray(x_train, float)[:, None], y_train)
+    lr = model.steps[-1][1]
+    if direction == 'fixed' and lr.coef_[0, 0] < SLOPE_FLOOR:
+        rate = float(np.mean(y_train))
+        lr.coef_[0, 0] = SLOPE_FLOOR; lr.intercept_[0] = np.log(rate / (1 - rate))
+    return model.predict_proba(np.asarray(x_test, float)[:, None])[:, 1]
+
+def run_splits(scores: dict, labels: dict, learning_dir: str, run: str, repeats: list, direction: str = 'fixed') -> tuple:
     """Per fold, the one-feature logistic regression (module docstring); returns the split-mean AUROC per repeat and the
     pooled out-of-fold AUROC per repeat"""
     split_mean, pooled = [], []
@@ -183,9 +201,7 @@ def run_splits(scores: dict, labels: dict, learning_dir: str, run: str, repeats:
             train = [gi for gi in [*train, *val] if gi in scores]
             test = sorted(gi for gi in test if gi in scores)
             if not test: continue
-            model = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=5000))
-            model.fit(np.array([[scores[gi]] for gi in train]), [labels[gi] for gi in train])
-            p = model.predict_proba(np.array([[scores[gi]] for gi in test]))[:, 1]
+            p = fit_predict([scores[gi] for gi in train], [labels[gi] for gi in train], [scores[gi] for gi in test], direction)
             y = [labels[gi] for gi in test]
             write_perf(os.path.join(rd, 'perf', run), fold, test, y, p, test, y, p)
             if len(set(y)) > 1: aucs.append(roc_auc_score(y, p))
@@ -197,8 +213,7 @@ def run_splits(scores: dict, labels: dict, learning_dir: str, run: str, repeats:
 def main(opts):
     spec = DATASETS[opts.dataset]
     graphs_dir = opts.graphs or spec['graphs']; learning_dir = opts.learning_dir or spec['learning']
-    files = sorted(f for f in glob.glob(os.path.join(graphs_dir, '*')) if f.endswith(('.h5py', '.hdf5', '.h5')))
-    assert files, f'{graphs_dir}: no graph files'
+    files = [os.path.join(graphs_dir, f) for f in graph_files(graphs_dir)]
     graphs = {os.path.splitext(os.path.basename(f))[0]: read_graph(f) for f in files}
     labels = {gi: g['label'] for gi, g in graphs.items()}
     print(f'{opts.dataset}: {len(graphs)} graphs ({sum(labels.values())} label 1) from {graphs_dir}; splits {learning_dir}\n')
@@ -210,13 +225,13 @@ def main(opts):
         assert opts.dataset == 'cosmx', '--mif: CosMx only'
         scores.update(mif_scores(list(graphs), opts.clinical_dir, opts.mif_column))
 
-    print(f'\n== {opts.dataset}: clinical biomarkers (direction fixed: higher -> label 1) ==')
+    print(f'\n== {opts.dataset}: clinical biomarkers (higher -> label 1; per-split regressions: direction {opts.direction}) ==')
     print(f'{"biomarker":12s} {"run":24s} {"n":>3s} | {"AUROC":>6s} {"95% CI":>13s} | {"LR split":>8s} {"LR pooled":>9s} {"repeats":>7s}')
     for name, sc in scores.items():
         ids = sorted(sc); y = np.array([labels[gi] for gi in ids]); s = np.array([sc[gi] for gi in ids])
         auc = roc_auc_score(y, s); lo, hi = bootstrap_auroc(y, s, opts.n_boot, opts.seed)
         run = f'{opts.prefix}_{name}'
-        split_mean, pooled = run_splits(sc, labels, learning_dir, run, opts.repeats)
+        split_mean, pooled = run_splits(sc, labels, learning_dir, run, opts.repeats, opts.direction)
         f = lambda v: f'{np.mean(v):.3f}' if v else '-'
         print(f'{name:12s} {run:24s} {len(ids):3d} | {auc:6.3f} [{lo:.3f}, {hi:.3f}] | {f(split_mean):>8s} {f(pooled):>9s} {len(split_mean):7d}')
     print(f'(AUROC: the score on all graphs; LR: the one-feature logistic regression per split, mean over repeats; runs in '
@@ -230,6 +245,8 @@ if __name__ == '__main__':
     parser.add_argument('--repeats', type=int, nargs='+', default=None, help='Repeats (default: all)')
     parser.add_argument('--prefix', type=str, default='cb', help='Run name prefix')
     parser.add_argument('--n_boot', type=int, default=2000)
+    parser.add_argument('--direction', default='fixed', choices=['fixed', 'learned'], help='Per-split regressions: the slope kept positive '
+                        '(default: the pre-specified direction) or learned from each training set (the rows before 2026-11-18)')
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--mif', action='store_true', help='CosMx: + the mIF CD3 score (clinical metadata)')
     parser.add_argument('--clinical_dir', type=str, default='data/CosMx/processed_data/',

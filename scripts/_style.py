@@ -6,11 +6,16 @@ Colours (GeoDataViz qualitative palette):
     purple / green   any other two-way split: positive purple, negative green (loadings, canonical variates,
                      enrichment scores, signed quantities without a label direction, two non-label groups)
     greys            neutral elements; reference lines black dashed
-    RAG              GeoDataViz red / amber / green palette, for the method curves of 1_6 only (SORBET red, spatial
-                     published methods amber, non-spatial green): a ranking of methods, not labels or signs
+    RAG              GeoDataViz red / amber / green palette (the method curves of 1_6 / 1_10 until 2026-11-12)
+    EGYPT            MetBrewer "Egypt" (colour-blind safe; https://github.com/BlakeRMills/MetBrewer), the method curves
+                     of 1_6 and 1_10 since 2026-11-12: SORBET red, spatial published methods for proteomics gold, spatial
+                     ones for transcriptomics (HEIST, NePSTA) blue, non-spatial green. Method identities, not labels or
+                     signs: the red / blue label rule above does not apply to them
 Colormaps: LABEL_CMAP (blue - grey - red) for label-associated values, SIGNED_CMAP (green - grey - purple) for other signed
 values, SEQ_CMAP (light - dark grey-blue) for sequential values; qualitative(n) for categories (unassigned: grey).
-Axes: frame() (boxed, grey grid); tissue maps without axes (tissue_map: equal aspect, y down, cell outlines when the
+Hatching: hatch_cells() draws hatched grid cells (e.g., untested heatmap cells) as plain filled squares and line segments,
+not matplotlib's hatch: the SVG writes that as a <pattern> fill, which Adobe Illustrator drops on import (the cell and its
+fill vanish). Axes: frame() (boxed, grey grid); tissue maps without axes (tissue_map: equal aspect, y down, cell outlines when the
 locations hold them, else points sized by the number of cells).
 Labels: label_names() (Responder / Non-responder, DCB / NDB, CLR / DII from the dataset in a path, or --label_names);
 marker_name() strips IMC channel prefixes (Cell_159Tb_CD68 -> CD68); block_name() (own -> Own, hop1 -> 1 hop).
@@ -23,6 +28,7 @@ from matplotlib.colors import LinearSegmentedColormap
 GDV = {"red": "#FF1F5B", "green": "#00CD6C", "blue": "#009ADE", "purple": "#AF58BA", "yellow": "#FFC61E", "orange": "#F28522",
        "grey": "#A0B1BA", "brown": "#A6761D"}
 RAG = {"red": "#E9002D", "amber": "#FFAA00", "green": "#00B000"} # GeoDataViz RAG palette (default)
+EGYPT = {"red": "#dd5129", "blue": "#0f7ba2", "green": "#43b284", "gold": "#fab255"} # MetBrewer Egypt
 DARK_GREY = '#5F6B73'
 LIGHT_GREY = '#E6E6E6'
 COLOR = {1: GDV["red"], 0: GDV["blue"]} # label 1, label 0
@@ -47,6 +53,26 @@ def category_colors(names) -> dict:
     grey = {n for n in names if str(n).lower() in ("unassigned", "unknown", "other", "none", "nan", "-1")}
     cols = iter(qualitative(len(names) - len(grey)))
     return {n: (GDV["grey"] if n in grey else next(cols)) for n in names}
+
+def hatch_cells(ax, cells, facecolor='0.93', linecolor='0.7', spacing: float = 0.2, lw: float = 0.5, zorder: float = 2):
+    """Hatch unit grid cells centred on (column, row) data coordinates (imshow / heatmap cells) with '/' lines, drawn as
+    plain shapes: one filled square per cell and the hatch lines as segments inside it (computed, not clipped), so the SVG /
+    PDF holds only simple paths (an SVG <pattern> fill does not survive Illustrator's import). spacing: distance between
+    lines along a cell side (fraction of a cell); the lines rise to the right on a y-down (imshow) axis
+    """
+    from matplotlib.collections import PatchCollection, LineCollection
+    from matplotlib.patches import Rectangle
+    cells = [(float(x), float(y)) for x, y in cells]
+    if not cells: return
+    ax.add_collection(PatchCollection([Rectangle((x - 0.5, y - 0.5), 1, 1) for x, y in cells], facecolor=facecolor,
+                                      edgecolor='none', linewidth=0, zorder=zorder))
+    segs, offs = [], np.arange(spacing, 2.0, spacing) # lines x + y = x0 + y0 + c across the cell, 0 < c < 2
+    for x, y in cells:
+        x0, y0 = x - 0.5, y - 0.5
+        for c in offs:
+            a, b = max(0.0, c - 1.0), min(1.0, c) # x - x0 range inside the cell
+            if b - a > 1e-9: segs.append([(x0 + a, y0 + c - a), (x0 + b, y0 + c - b)])
+    ax.add_collection(LineCollection(segs, colors=linecolor, linewidths=lw, zorder=zorder + 0.01, capstyle='butt'))
 
 def frame(ax):
     """Boxed axes with a grey background grid

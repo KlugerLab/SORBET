@@ -13,6 +13,8 @@ anndata==0.11.4
 scanpy[leiden]==1.11.5
 openpyxl==3.1.5
 h5py==3.16.0
+# Xenium cell tables / boundaries (parquet; scripts/0_preprocess_xenium_brca*.py)
+pyarrow==25.0.1
 # interactive use only (not needed by the pipeline)
 jupyter==1.1.1
 ipykernel==7.3.0

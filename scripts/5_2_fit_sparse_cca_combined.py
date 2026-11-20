@@ -299,7 +299,7 @@ if __name__ == '__main__':
         stab_x, stab_y = stability(np.asarray(fold_res["a"]), a), stability(np.asarray(fold_res["b"]), b)
     else:
         stab_x = stab_y = np.full(Cn, np.nan)
-    stab = np.fmin(stab_x, stab_y)
+    stab = np.where(np.isfinite(stab_x) & np.isfinite(stab_y), np.fmin(stab_x, stab_y), np.nan) # both sides must be defined
     n_stable = keep_components(np.full(Cn, np.nan), stab, opts.alpha, opts.stability)
     Cnull = null_components(n_stable, Cn)
     if os.path.exists(stab_fp) and not opts.select_only:

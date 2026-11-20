@@ -63,7 +63,8 @@ import SORBET.reasoning as reasoning
 from SORBET.reasoning import niches
 from SORBET.reasoning import enrichment
 from SORBET.reasoning import testing
-from _style import DARK_GREY, LABEL_CMAP, marker_name, add_label_args, label_names, state_name, savefig
+from SORBET.data_handling import graph_files
+from _style import DARK_GREY, LABEL_CMAP, marker_name, add_label_args, label_names, state_name, savefig, hatch_cells
 import _enrichment_plots as EP # summary dot plot (shared with 5_4)
 
 def plot_markers(Tm, Qm, markers, groups, top, q, ln, fpath):
@@ -76,9 +77,8 @@ def plot_markers(Tm, Qm, markers, groups, top, q, ln, fpath):
     lim = max(float(np.nanmax(np.abs(T))) if np.isfinite(T).any() else 1.0, 1.0)
     cmap = LABEL_CMAP.copy(); cmap.set_bad('w')
     im = ax.imshow(np.ma.masked_invalid(T), aspect='auto', cmap=cmap, vmin=-lim, vmax=lim)
-    ii, jj = np.where(np.isnan(T)) # untested: hatched
-    for i, j in zip(ii, jj):
-        ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, facecolor='0.93', edgecolor='0.7', hatch='////', lw=0))
+    ii, jj = np.where(np.isnan(T)) # untested: hatched (plain shapes: an SVG hatch pattern does not survive Illustrator)
+    hatch_cells(ax, zip(jj, ii))
     ii, jj = np.where(np.nan_to_num(Qm[order], nan=np.inf) < q)
     ax.scatter(jj, ii, s=10, color=DARK_GREY, edgecolors='w', linewidths=0.4, zorder=3)
     ax.set_yticks(range(len(order))); ax.set_yticklabels([marker_name(markers[i]) for i in order], fontsize=7)
@@ -167,7 +167,7 @@ if __name__ == '__main__':
     gname = lambda j, s: f'N{j}:{s if s is not None else "all"}'
 
     block = "non_normalized" if opts.values == "counts" else opts.key
-    files = {niches.graph_id(f): f for f in os.listdir(opts.graphs_dir) if not f.startswith('.')}
+    files = {niches.graph_id(f): f for f in graph_files(opts.graphs_dir)}
     sums, ncell, markers = dict(), dict(), None # (unit, group) -> summed values, cells
     for g in gids:
         G = niches.read_graph_h5(os.path.join(opts.graphs_dir, files[g]), [block])

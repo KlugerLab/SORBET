@@ -31,7 +31,8 @@ Run everything **from the repository root** in the Docker image (README), with t
 | raw inputs | `data/IMC/raw_data/` | `data/CosMx/processed_data/` | `data/CODEX/raw_data/CRC_clusters_neighborhoods_markers.csv` |
 | graphs (`G`) | `data/IMC/graphs/` | `data/CosMx/graphs/` | `data/CODEX/graphs/` |
 | locations (`LOC`) | `data/IMC/cell_locations.p` | `data/CosMx/processed_data/combined_polygons.p` (0.18 um/px) | `data/CODEX/cell_locations.p` (0.377442 um/px) |
-| feature key (`KEY`) | `asinh_c5_rq995` (+ `--correct total`) | `pearson_c5` | `log_p100_zc4` |
+| feature key (`KEY`) | `asinh_c5_rq995` | `pearson_c5` | `log_p100_zc4` |
+| baselines' key (`BKEY`) | `asinh_c5_rq995` | `pearson_c5` | `log_p100_zc4` |
 | partition anchor | `Cell_148Nd_PANCK` | `Mean.S100B` | `CD20` |
 | learning dir (`L`) | `outputs/IMC/learning/` | `outputs/CosMx/learning/` | `outputs/CODEX/learning/` |
 | labels (0 / 1) | NDB / DCB | Non-responder / Responder | DII / CLR |
@@ -53,6 +54,7 @@ GPU-hours are measured on an NVIDIA RTX A4500 (20 GB) with several jobs per GPU 
 | Stages 2: Combined Model| GPU, minutes | GPU, hour | GPU, hour | |
 | Stages 2-4 | CPU, hour | CPU, hour | CPU, hour | 3_1 with 1000 permutations: CODEX hours on CPU |
 | Stage 5: sCCA null (1000 permutations) | ~45 GPU-h | ~44 GPU-h | ~27 GPU-h | GPU-bound; ~3 jobs saturate a GPU; all three at once on 8 GPUs took 14.5 h |
+| Stage 5: sCCA directions refit (5_9) | | ~1.3 GPU-h | | 390 jobs (13 rows x 3 seeds x 10 repeats), ~23 s each, 2 per GPU |
 
 Measure a step from its driver log: every finished job prints `[gpu <g>] done <job> (<seconds>s)`.
 
@@ -64,13 +66,13 @@ Paste these first:
 GPUS_LIGHT="1 1 2 2 3 3 4 4 5 5 6 6 7 7"     # cached models: 2 jobs per GPU
 GPUS_CONV="1 2 3 4 5 6 7"                     # learned convolutions: 1 job per GPU
 CONV="sage gcn gin gat gatv2 sgcproj"
-LIGHT="ref base kern null_shuffle null_rewire null_labels std_train \
+LIGHT="ref base kern null_shuffle null_rewire null_labels std_all \
 stat_mean stat_max stat_q90 stat_q75 stat_meanmax mix_fixed pool_mix calib_none \
 hops1 hops3 hops4 sgconv ppr ppr_only agg_max agg_maxstd kern_sm knn4 knn10 knn15 delaunay radius15 radius25 \
 patch40 patch120 patch160 patch320 patch_whole level80 marker_none readout_uniform \
 C0.001 C0.003 C0.01 C0.03 C0.3 C1 ep100 ep1000 clip0 clip3 clip10 bn1 frac25 frac50 frac75 ref_seeds \
 bank1 bank5 noise10 noise20 noise30"
-EXTRA_imc="nocorrect anchor_cd8 anchor_cd3 anchor_dna anchor_hist3"
+EXTRA_imc="correct anchor_cd8 anchor_cd3 anchor_dna anchor_hist3"
 EXTRA_cosmx="anchor_cd3 anchor_cd45 anchor_dapi anchor_axl anchor_cxcl9 anchor_malat1 anchor_hbb drop_slide drop_sex"
 EXTRA_codex="anchor_ck anchor_nak anchor_chga anchor_cd3 anchor_cd68"
 ```
@@ -169,7 +171,22 @@ python3 scripts/1_6_report_performance.py --include generic clinical     # perfo
 python3 scripts/1_10_overfitting.py --include generic                     # train vs test, parameters, seed SD
 python3 scripts/1_11_ablation_figure.py --xlim 0.3                        # ablation forest plots
 python3 scripts/1_12_signal_location.py                                  # clustering of the evidence across cohorts (after 1_8 on all three)
-python3 scripts/1_7_reproducibility_tables.py                             # settings, datasets, software (run last, in the image)
+# 1_7 (reproducibility tables; writes datasets.csv and panel_<ds>.csv), then 1_13 (power; reads datasets.csv) and 1_14
+# (Supplementary Data; reads the panels and the stage 2-5 outputs): run them last, in that order (end of the stage 5 block)
+```
+
+Main-figure helpers (temporary scripts; they read the outputs above and fit nothing):
+
+```bash
+# Fig 1a: overview strip (tissue, k-NN graph, one partition, patch and sample predictions) of one tissue
+python3 scripts/tmp_overview_examples.py --graph run_5619_fov_12        # and the exemplars run_5612_fov_{25,6,26,23}
+# Fig 1g: heterogeneity across the clinical classes (after 1_8 on CosMx)
+python3 scripts/tmp_heterogeneity_panel.py --order PD SD PR CR
+# Fig 2a inset: the IDWS permutation null against the observed scores of one tissue (exact, from 3_1's saved weights)
+python3 scripts/tmp_idws_null_example.py --graph run_5612_fov_23 --p 10
+# stand-alone colourbars (probability, IDWS score / z, Cliff's delta, readout weight, signed, sequential)
+python3 scripts/tmp_colorbars.py
+python3 scripts/tmp_colorbars.py --only probability --label_names DII CLR --out_dir outputs/report/colorbars/codex/   # Fig 5h
 ```
 
 ## Stages 2-5: interpretation
@@ -188,7 +205,7 @@ DATASET=cosmx; source scripts/presets.sh; R=$(dirname ${L%/})/reasoning/; mkdir 
 |---|---|---|---|
 | `K` (UMAP neighbours, display) | 15 | 25 | 15 |
 | `P` (IDWS power of the maps) | 5 | 10 | 10 |
-| `NK` (niche types) | 10 | 6 | 8 |
+| `NK` (niche types) | 6 | 6 | 8 |
 | `4_3` values | `--values key --key $KEY` | `--values counts` | `--values key --key $KEY` |
 | `5_1` extra | `--drop_x_markers_file resources/marker_groups/imc_technical.txt` | | |
 
@@ -215,6 +232,9 @@ $PY scripts/4_3_niche_markers.py $R $G --values counts                       # s
 $PY scripts/4_4_regions_and_neighbours.py $R --clinical outputs/report/clinical_cosmx.csv
 # CosMx: niche maps of the exemplars; 4_1 / 4_2 / 4_3 --plots_only redraw their figures from the saved outputs (4_2 --no_readout_panel: the main-figure version)
 $PY scripts/4_5_niche_maps.py $R --graphs run_5612_fov_25 run_5612_fov_6 run_5612_fov_26 run_5612_fov_23 --clinical outputs/report/clinical_cosmx.csv
+$PY scripts/4_2_niche_response.py $R --plots_only --no_readout_panel                 # main-figure version (CosMx Fig 3c; CODEX Fig 5f)
+#   CODEX (Fig 5g): the DII exemplar, the median and the extreme CLR tissue by follicle-niche share
+#   $PY scripts/4_5_niche_maps.py $R --graphs patient_7_label_0 patient_13_label_1 patient_17_label_1 --ncols 3
 
 # stage 5: sparse CCA (cells vs the patches containing them)
 $PY scripts/5_1_fit_sparse_cca_cv.py $R --draws 5 -K 5                       # + the IMC extra
@@ -227,16 +247,22 @@ $PY scripts/5_5_marker_concordance.py $R
 $PY scripts/5_7_scca_component_summary.py $R --annotation resources/marker_categories/cosmx.csv \
     --names resources/scca_component_names/cosmx.csv              # CosMx: what each component is, per pole (names traceable)
 #   + --drop_technical: the main-text figure without C5 (plots/scca_component_summary_main)
+#   IMC / CODEX (few markers: the names rest on the top markers and the cell types carrying each pole, from 4_1's niches_types.npz):
+#   $PY scripts/5_7_scca_component_summary.py $R --annotation resources/marker_categories/imc.csv --names resources/scca_component_names/imc.csv  (codex)
 $PY scripts/5_8_scca_spatial_character.py $R                               # global / local Moran's I and correlogram per component
 #   CosMx: + --maps run_5612_fov_25 run_5612_fov_6 run_5612_fov_26 run_5612_fov_23 (the 4_4 exemplars: hotspot maps)
-# CosMx: SORBET refitted on the sCCA gene subsets: the selected genes, 10 random draws and its own reference (~4 GPU-h).
-#   prepare prints the 1_3 command to run. Rows that already have runs are not refit, and these runs stay apart from the
-#   ablation ladder. summarize then makes the figure.
-$PY scripts/5_9_scca_gene_subsets.py prepare $R
-$PY scripts/5_9_scca_gene_subsets.py summarize $R
+# CosMx: SORBET refitted on the sCCA directions vs PCA vs random directions (prepare, on the server: the projection files and
+#   the 1_3 command, PROJECTIONS rows + its own reference, ~13 rows x 30 jobs; runs apart from the ladder), then the figure
+$PY scripts/5_9_scca_directions.py prepare $R --exclude C5
+$PY scripts/5_9_scca_directions.py summarize $R
 
 # once all three datasets are done
 $PY scripts/5_6_scca_fit_report.py
+
+# last, once for all datasets (they read the stage 1 reports and the stage 2-5 outputs of every dataset)
+python3 scripts/1_7_reproducibility_tables.py                             # settings, datasets.csv, panel_<ds>.csv, software, statistics registry (in the image)
+python3 scripts/1_13_power_analysis.py                                   # power of the method comparisons (needs 1_6's performance.csv and 1_7's datasets.csv)
+python3 scripts/1_14_supplementary_data.py                               # Supplementary Data 1-5 (zipped CSVs): needs 1_7's panels, 1_10, 4_0, 5_2, 5_5, 5_7
 ```
 
 `5_2_null_parallel.sh` fits the model and its fold stability first (`--select_only`), then the permutations of the stable components in parts of `PART` on the GPU slots, then merges them. Finished parts are kept, so rerunning it (with the same `PART`) only computes what is missing. The three datasets' nulls can run at once with one slot per GPU each.
@@ -263,6 +289,10 @@ $PY scripts/5_6_scca_fit_report.py
 | | Settings, datasets, panels, software, statistics registry | `REPORT/table_settings.tex`, `table_datasets.tex`, `table_statistics.tex`, `panel_<ds>.csv`, `software.csv` | `1_7` |
 | | Tissue heterogeneity | `H/plots/heterogeneity_*`, `H/plots/maps*/` | `1_8` |
 | | Clustering of the model's evidence across the cohorts | `REPORT/signal_location.*`, `signal_location.csv` | `1_12` |
+| | Statistical power of the method comparisons (SI note) | `REPORT/power_summary.csv`, `power_comparisons.csv` | `1_13` |
+| Fig 1a | Overview strip of one tissue | `REPORT/overview/<graph>/` | `tmp_overview_examples` |
+| Fig 1g | Heterogeneity across the clinical classes | `REPORT/figure1/heterogeneity_panel.*` | `tmp_heterogeneity_panel` |
+| | Stand-alone colourbars | `REPORT/colorbars/<name>_{vertical,horizontal}.*` (CODEX label names: `colorbars/codex/`) | `tmp_colorbars` |
 | | PCA and UMAPs of cells and patches | `R/plots/{cell_niche,subgraph}_*` | `2_3` |
 | | Head weights, contributions, cell score maps | `R/plots/attribution_*`, `cell_scores/<graph>` | `3_4` |
 | | Attribution stability | `R/plots/attribution_stability`, `R/statistics/attribution_stability*.csv` | `3_5` |
@@ -281,16 +311,16 @@ $PY scripts/5_6_scca_fit_report.py
 | | sCCA fits of all datasets | `REPORT/scca_fit_grid.*` | `5_6` |
 | | sCCA loadings, maps, response per component | `R/plots/scca_loadings_C<c>`, `scca_maps/`, `R/statistics/scca_response.csv` | `5_3` |
 | | sCCA gene-set enrichment and marker categories | `R/plots/scca_enrichment/*`, `R/plots/scca_categories_<column>_C<c>` | `5_4` |
-| | sCCA component summary: per pole, gene sets (both nulls), categories, top genes, names | `R/plots/scca_component_summary[_main]`, `R/statistics/scca_component_{summary,sets,categories}.csv` | `5_7` |
+| | sCCA component summary: per pole, gene sets (both nulls), categories, cell types carrying it, top genes, names | `R/plots/scca_component_summary[_main]`, `R/statistics/scca_component_{summary,sets,categories,cells}.csv` | `5_7` |
 | | Spatial character of the components: global Moran's I, pole hotspots (local Moran's I), domain size (correlogram) | `R/plots/scca_moran`, `scca_hotspots`, `scca_correlogram`, `scca_hotspot_maps`, `R/statistics/scca_{moran,lisa,correlogram,spatial_tests}.csv` | `5_8` |
-| | SORBET refitted on the sCCA-selected genes (union over components) against 10 random gene sets of the same size | `R/plots/scca_gene_subsets`, `R/scca_subsets/scca_gene_subsets.csv` | `5_9` |
+| | SORBET refitted on k sCCA directions vs k PCA directions vs random directions of the same sparsity, against every marker | `R/plots/scca_directions`, `R/scca_directions/scca_directions{,_comparison}.csv` | `5_9` |
 | | Concordance of the marker readouts | `R/plots/marker_concordance`, `R/statistics/table_marker_concordance.tex` | `5_5` |
 
 ## Notes
 
 **Determinism.** Splits, partitions, nulls and training draws are seeded. On CPU, reruns of the cached models (sgc, kern) reproduce their predictions exactly; on GPU, the learned convolutions use nondeterministic scatter and differ slightly. Every run records its options in `perf/<run>/args.json`; the ablation summary lists any setting in which a row differs from the reference.
 
-**Transductive, label-free steps.** Fitted on all graphs' cells without labels: the input z-score, the IMC intensity correction, the CosMx Pearson residuals (per FOV), the clinical biomarkers' Otsu thresholds, the cell-type gates and the partition anchors. The `std_train` row checks the z-score.
+**Transductive, label-free steps.** Fitted on all graphs' cells without labels: the CosMx Pearson residuals (per FOV), the clinical biomarkers' Otsu thresholds, the cell-type gates and the partition anchors. The input z-score uses each split's training graphs (`--standardize train`, the default); the `std_all` row fits it on all graphs instead. The combined model of stage 2 has no held-out graphs and standardizes over all cells. The IMC `correct` row adds an intensity correction fitted on the cells of all graphs (`--correct total`), which the reference does not use.
 
 **Gene sets** (`resources/gene_sets/`, read by `4_3` and `5_4`). MSigDB release 2024.1.Hs, human symbols, downloaded 2026-11-05 from `https://data.broadinstitute.org/gsea-msigdb/msigdb/release/2024.1.Hs/<file>` (MSigDB terms of use: https://www.gsea-msigdb.org/gsea/msigdb_license_terms.jsp). Liberzon et al. 2015, Cell Systems; Liberzon et al. 2011, Bioinformatics.
 

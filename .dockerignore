@@ -4,4 +4,5 @@
 !requirements.txt
 !external/run_*.py
 !external/install_*.R
+!external/requirements_*.txt
 !external/src

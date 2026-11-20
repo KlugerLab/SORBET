@@ -23,8 +23,10 @@ Per graph (each draw of each run, then the mean over draws and runs; each graph 
                     of --threshold
 Units: graphs, or --groups groups (the mean of their graphs).
 
-Tests (units): each metric by label (Mann-Whitney, Cliff's delta with bootstrap CI, BH over the metrics, permuted-label
-count of discoveries; SORBET.reasoning.niches.patient_tests), Spearman with the probability and with the confidence
+Tests (units): each metric by label (Mann-Whitney, Cliff's delta with bootstrap CI; BH over the heterogeneity metrics:
+mean_logit and frac_pos are the prediction itself, significant whenever the model works, and two such tests in the
+family would loosen the others' q, so they get no q (before 2026-11-18: BH over all nine); permuted-label count of
+discoveries in that family; SORBET.reasoning.niches.patient_tests), Spearman with the probability and with the confidence
 |prob - 0.5|, misclassified vs correct units (Mann-Whitney, Cliff's delta), and with --categories (e.g. the CosMx best
 response, 1_9_clinical_confounding.py's clinical CSV) Kruskal-Wallis across the categories.
 
@@ -71,6 +73,8 @@ from scipy import stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 METRICS = ["mean_logit", "sd_logit", "iqr_logit", "frac_pos", "mixing", "moran_i", "neff_patches", "neff_cells", "gini_cells"]
+PREDICTION = ["mean_logit", "frac_pos"] # the prediction itself: they differ by label whenever the model works, so they are
+                                        # described (delta, CI, p) but left out of the BH family of the tests by label
 BINS = np.linspace(-8, 8, 65)
 
 def load_fit_module():
@@ -163,7 +167,7 @@ def plot_by_label(urows, q, out, category_order=None):
         for i, (_, g) in enumerate(groups):
             ax.scatter(np.full(len(g), i + 1) + np.random.default_rng(i).uniform(-0.15, 0.15, len(g)), [r[m] for r in g], s=7,
                        color=[COLOR[int(r["label"])] for r in g], alpha=0.8, linewidths=0, zorder=3)
-        ax.set_title(f'{m}\nq(label) {q[j]:.2g}', fontsize=7); ax.tick_params(labelsize=6)
+        ax.set_title(f'{m}\n' + (f'q(label) {q[j]:.2g}' if np.isfinite(q[j]) else 'the prediction (no test)'), fontsize=7); ax.tick_params(labelsize=6)
         frame(ax)
     from matplotlib.lines import Line2D
     fig.legend(handles=[Line2D([], [], marker='o', ls='', color=COLOR[l], markersize=4, label=name(l)) for l in (0, 1)], fontsize=7,
@@ -297,7 +301,11 @@ if __name__ == '__main__':
     y = np.array([r["label"] for r in urows]); X = np.array([[r[m] for m in METRICS] for r in urows])
     prob = np.array([r["prob"] for r in urows]); correct = np.array([r["correct"] for r in urows])
 
-    res = niches.patient_tests(X, y, a.n_boot, a.n_perm, seed=a.seed)
+    res = niches.patient_tests(X, y, a.n_boot, 0, seed=a.seed) # deltas, CIs and p of every metric
+    het = [j for j, m in enumerate(METRICS) if m not in PREDICTION] # the BH family (module docstring)
+    fam = niches.patient_tests(X[:, het], y, 0, a.n_perm, seed=a.seed) # its q and permuted-label discoveries
+    res["q"] = np.full(len(METRICS), np.nan); res["q"][het] = fam["q"]
+    for k in ("discoveries", "null_discoveries_mean", "null_discoveries_q95"): res[k] = fam[k]
     tests = []
     for j, m in enumerate(METRICS):
         ok = np.isfinite(X[:, j]) & np.isfinite(prob)
@@ -319,7 +327,7 @@ if __name__ == '__main__':
         w = csv.DictWriter(f, fieldnames=list(tests[0])); w.writeheader()
         w.writerows([{k: (f'{v:.4g}' if isinstance(v, float) else v) for k, v in t.items()} for t in tests])
     print(f'{len(urows)} units ({int(y.sum())} label 1), {int((correct == 0).sum())} misclassified at {a.threshold:g}; permuted-label discoveries '
-          f'(q < 0.05): observed {res["discoveries"]}, expected {res["null_discoveries_mean"]:.2f}')
+          f'(q < 0.05, the {len(het)} heterogeneity metrics): observed {res["discoveries"]}, expected {res["null_discoveries_mean"]:.2f}')
     for t in tests:
         print(f'  {t["metric"]:12s} label: delta {t["delta_label"]:+.2f} [{t["delta_label_lo"]:+.2f}, {t["delta_label_hi"]:+.2f}] q {t["q_label"]:.3g}; '
               f'rho(prob) {t["rho_prob"]:+.2f}, rho(confidence) {t["rho_confidence"]:+.2f}; misclassified vs correct: delta {t["delta_wrong"]:+.2f} p {t["p_wrong"]:.3g}'

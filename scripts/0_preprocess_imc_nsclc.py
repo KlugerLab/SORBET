@@ -82,7 +82,7 @@ def main(opts):
     """Builds, normalizes and writes all ROI graphs (see module docstring)
     """
     os.makedirs(opts.output_data_dir, exist_ok=True)
-    graphs, fpaths = list(), list()
+    graphs, fpaths, lengths = list(), list(), list()
     names = {sub: {os.path.splitext(f)[0] for f in os.listdir(os.path.join(opts.processed_data_dir, sub))} for sub in ("DCB", "NDB")}
     assert not names["DCB"] & names["NDB"], f'ROI files in both DCB/ and NDB/ (their graphs would overwrite each other): {sorted(names["DCB"] & names["NDB"])}'
     for subdir, label in (("DCB", 1), ("NDB", 0)):
@@ -91,6 +91,7 @@ def main(opts):
             graph, coords = load_c1_patient(os.path.join(dirpath, ifile), label, all_cells=opts.all_cells)
             if opts.graph != 'native':
                 graph = data_handling.rebuild_graph_edges(graph, coords, opts.graph)
+            lengths.append(data_handling.edge_lengths(graph, coords))
             graphs.append(graph)
             fpaths.append(os.path.join(opts.output_data_dir, f'{os.path.splitext(ifile)[0]}.h5py'))
     for graph in graphs:
@@ -99,8 +100,17 @@ def main(opts):
     # (no labels): = the fit's --correct total
     data_handling.normalize_dataset(graphs, "intensity-correct", {"factor": "total"}, input_data_key="asinh_c5_rq995",
             output_data_key="asinh_c5_rq995_ctot")
+    # markers set to 0 in a whole graph by the percentile clip (positive in under 0.5 % of its cells: 99.5th = 0.5th percentile)
+    zeroed = list()
+    for graph, ofile in zip(graphs, fpaths):
+        (mk, a), (_, r) = graph.get_node_data("asinh"), graph.get_node_data("asinh_c5_rq995")
+        zeroed += [(os.path.splitext(os.path.basename(ofile))[0], mk[j]) for j in np.flatnonzero((r.max(0) == r.min(0)) & (a.max(0) > a.min(0)))]
+    print(f'asinh_c5_rq995: {len(zeroed)} marker-graph pairs constant after the percentile clip' + (': ' + ', '.join(f'{m} ({g})' for g, m in zeroed[:10]) + (' ...' if len(zeroed) > 10 else '') if zeroed else ''))
     for graph, ofile in zip(graphs, fpaths):
         data_handling.dump_omicsgraph(graph, ofile)
+    if lengths: # edges with cell coordinates (CosMx: not for --graph native)
+        lengths = np.concatenate(lengths)
+        print(f'edge lengths (coordinate units): median {np.median(lengths):.1f}, 99.9th percentile {np.percentile(lengths, 99.9):.1f}, longest {lengths.max():.1f}')
     print(f'{len(graphs)} graphs ({opts.graph} edges), {sum(len(g.vertices) for g in graphs)} cells -> {opts.output_data_dir}')
 
 if __name__ == '__main__':

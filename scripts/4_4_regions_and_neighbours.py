@@ -29,7 +29,7 @@ Part 2, neighbours (CosMx: the T cell - B cell interactions of the original anal
 states (center a, neighbour b), on the 4_1 rings (k-NN graph; hop h: the typed cells exactly h steps away):
     log2 O/E     log2 (observed + 0.5) / (expected + 0.5): observed, the b cells in the hop-h rings of the graph's a
                  cells; expected, the same under a permutation of the states among the graph's typed cells (the ring
-                 sizes times (n_b - [a = b]) / (n_typed - 1), exact): arrangement beyond abundance (B cells are more
+                 sizes times (n_b - [a = b]) / (n_typed - 1), exact conditional on the centre cells): arrangement beyond abundance (B cells are more
                  abundant in Responders; the raw neighbour shares would follow that)
     Graphs with >= --min_center a cells and >= --min_neighbour b cells.
     Tests: is the pair enriched (one-sample Wilcoxon of log2 O/E against 0, all graphs), does it differ by label
@@ -40,11 +40,12 @@ states (center a, neighbour b), on the 4_1 rings (k-NN graph; hop h: the typed c
 Part 3, representative tissues for the maps. Per graph: the mean IDWS z (the tissue-wide shift), the relative contrast
 of --exemplar_state (3_1's within-sample excess; the lymphoid tilt) and the out-of-fold probability; per category (else
 label), the correctly classified graphs ranked by their distance to the group's median (sum of |percentile rank - 0.5|
-over the three). Chosen by rule, not by eye.
+over the three; percentile rank (rank - 0.5) / n, so the group's median sits at 0.5; corrected 2026-11-11 from rank / n,
+which favoured graphs just below the median). Chosen by rule, not by eye.
 
 Part 4, robustness of the headline statistics: the relative IDWS of --robust_states (AUROC), the primary neighbour pairs
 (Cliff's delta) and the part-1 primary (Cliff's delta), each per stratum (--stratum_column, e.g. slide), leaving one
-graph out (range), with a permutation p of the labels permuted within strata (--n_robust_perm), and: the relative IDWS
+graph out (range; for the part-1 primary the largest leave-one-out Mann-Whitney p), with a permutation p of the labels permuted within strata (--n_robust_perm), and: the relative IDWS
 against the number of the state's cells; the pairs at the next hop; the burden at other z thresholds (--robust_z) and
 with z taken from each graph's own median (local pockets beyond the graph's overall shift).
 
@@ -292,7 +293,7 @@ def exemplar_table(I, states, rows, a):
     F = ["mean_z", f"relative_{a.exemplar_state}", "prob"]
     d["distance"] = np.nan
     for c, s in d.groupby("category"):
-        d.loc[s.index, "distance"] = (s[F].rank(pct=True) - 0.5).abs().sum(1)
+        d.loc[s.index, "distance"] = ((s[F].rank() - 0.5) / len(s) - 0.5).abs().sum(1) # centred percentile: the median rank sits at 0.5
     ok = (d.correct == 1) & d[F].notna().all(1)
     d["rank_in_group"] = np.nan
     for c, s in d[ok].groupby("category"): d.loc[s.index, "rank_in_group"] = s.distance.rank(method='first')

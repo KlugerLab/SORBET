@@ -15,10 +15,15 @@ Metrics (of the model's probabilities, the _f runs):
                   with no predicted positives, are left out of the means); macro F1 (the mean of the F1 of either class
                   as the positive one) and micro F1 (= accuracy for one label per graph)
     operating point  (yj_*) the threshold maximizing Youden's J (sensitivity + specificity - 1) chosen for each test
-                  split on the out-of-fold predictions of the repeat's other splits, applied to the split (a test
-                  graph's prediction does not set its threshold; its label enters only through the other splits'
-                  models, which trained on it); then pooled per repeat as above: sensitivity, specificity, PPV, NPV,
-                  balanced accuracy, F1, macro F1, and the mean threshold
+                  split and applied to it; then pooled per repeat as above: sensitivity, specificity, PPV, NPV,
+                  balanced accuracy, F1, macro F1, and the mean threshold. The threshold is chosen (yj_source)
+                    inner        on the split's training graphs: their inner out-of-fold predictions (oof_<split>.json,
+                                 written by 1_1_fit_sgc_model.py with --calibration crossfit: each training graph
+                                 predicted by the inner model that did not train on it, through the split's
+                                 calibration). No test graph of the split, label or prediction, enters its threshold
+                    other_folds  without those files (the baselines, earlier runs): on the test predictions of the
+                                 repeat's other splits (a test graph's prediction does not set its threshold; its
+                                 label enters through the other splits' models, which trained on it)
     f-a           split-mean AUROC of the model minus the model with its graph-derived columns ablated (the _a runs;
                   what the graph adds within the model)
     calibration   also pooled per repeat: calibration slope (logistic regression of the label on logit(p); 1 is ideal,
@@ -46,7 +51,10 @@ Uncertainty (the second table):
                   n_test / (fraction x n_train)
     bootstrap     graphs resampled with replacement (--n_boot, default 2000; the same draws for the row and the
                   reference): per draw the pooled AUROC of every run (seed, repeat), averaged; percentile 95% CIs of
-                  the row's pooled AUROC and of its difference to the reference. The CI reflects the number of
+                  the row's pooled AUROC and of its difference to the reference, and likewise of the pooled average
+                  precision (boot_ap*, boot_d_ap*; CSV only). The graphs are the resampled unit: each drawn graph
+                  carries its predictions of every seed and repeat, and the fitted models are fixed (the intervals
+                  condition on the existing fits). The CI reflects the number of
                   patients, the main source of uncertainty; graphs missing from any run of the row or reference are
                   left out; each run is scored against the labels it recorded (null_labels rows: their permuted ones)
 
@@ -89,6 +97,41 @@ def load_splits(run_dir: str):
         ids, y, p, _ = json.load(open(fp))[0]
         out[int(os.path.basename(fp)[len('split_'):-len('.json')])] = ([graph_id(g) for g in ids], np.asarray(y, int), np.asarray(p, float))
     return out
+
+def load_inner(run_dir: str, splits: dict):
+    """split index -> (labels, probabilities) of the split's training graphs' inner out-of-fold predictions
+    (oof_<split>.json); None unless every split of splits has one
+    """
+    out = dict()
+    for k in splits:
+        fp = os.path.join(run_dir, f'oof_{k}.json')
+        if not os.path.isfile(fp): return None
+        _, y, p = json.load(open(fp))
+        out[k] = (np.asarray(y, int), np.asarray(p, float))
+    return out or None
+
+_GRAPH_EXTENSIONS = ('.pt', '.h5py', '.hdf5', '.h5')
+def _stem(gi) -> str:
+    gi = str(gi)
+    for ext in _GRAPH_EXTENSIONS:
+        if gi.endswith(ext): return gi[:-len(ext)]
+    return gi
+
+def check_folds(repeat_dir: str, run_dir: str, splits: dict):
+    """Stops if a run's fold holds a graph that is not in that fold's test set of the repeat's data_split.json (a run
+    left over from other splits would otherwise be paired fold by fold with current ones). A run may hold fewer graphs
+    than the fold (a biomarker defined for some patients, excluded graphs). Skipped without a split file, or with
+    SORBET_SKIP_FOLD_CHECK=1 in the environment
+    """
+    fp = os.path.join(repeat_dir, 'data_split.json')
+    if os.environ.get('SORBET_SKIP_FOLD_CHECK') or not os.path.isfile(fp): return
+    record = json.load(open(fp))
+    for i, (ids, _, _) in splits.items():
+        assert 0 <= i < len(record), f'{run_dir}: split_{i}.json, but {fp} has {len(record)} folds'
+        test = {_stem(g) for g in record[i][-1]}
+        other = sorted({_stem(g) for g in ids} - test)
+        assert not other, (f'{run_dir}: split_{i}.json holds {len(other)} graphs outside fold {i} of {fp} (e.g. {other[:3]}): the run '
+                           f'was fitted on other splits; refit it (SORBET_SKIP_FOLD_CHECK=1 skips this check)')
 
 def safe_div(a, b):
     return a / b if b > 0 else np.nan
@@ -153,14 +196,17 @@ def youden_threshold(y: np.ndarray, p: np.ndarray) -> float:
     k = best[len(best) // 2]
     return float((u[k] + u[k + 1]) / 2) if k + 1 < len(u) else float(u[k] / 2)
 
-def youden_metrics(splits: dict) -> dict:
-    """The operating-point metrics of the module docstring (yj_*) of one run's splits {split: (ids, y, p)}
+def youden_metrics(splits: dict, inner=None) -> dict:
+    """The operating-point metrics of the module docstring (yj_*) of one run's splits {split: (ids, y, p)}; inner:
+    {split: (labels, probabilities)} of the training graphs' inner out-of-fold predictions (load_inner), or None
     """
     ys, hats, ts = [], [], []
     for k, (_, y, p) in splits.items():
-        rest = [v for kk, v in splits.items() if kk != k]
-        if not rest: continue
-        t = youden_threshold(np.concatenate([v[1] for v in rest]), np.concatenate([v[2] for v in rest]))
+        if inner is not None: t = youden_threshold(*inner[k])
+        else:
+            rest = [v for kk, v in splits.items() if kk != k]
+            if not rest: continue
+            t = youden_threshold(np.concatenate([v[1] for v in rest]), np.concatenate([v[2] for v in rest]))
         if np.isnan(t): continue
         ys.append(y); hats.append(p >= t); ts.append(t)
     if not ys: return {k: np.nan for k in YOUDEN}
@@ -193,12 +239,13 @@ def collect(learning_dirpath: str, pattern: str, seeds: list, threshold: float):
             if run is None: continue
             splits = load_splits(run)
             if not splits: continue
+            check_folds(rd, run, splits)
             asp = None
             base = os.path.basename(run)
             if '_f_' in base:
                 arun = os.path.join(perf, base.replace('_f_', '_a_', 1))
                 if os.path.isdir(arun): asp = load_splits(arun)
-            out[(s, r)] = entry(splits, asp, threshold)
+            out[(s, r)] = entry(splits, asp, threshold, load_inner(run, splits))
             out[(s, r)]["settings"] = read_settings(run)
     return out
 
@@ -256,10 +303,12 @@ def settings_note(row: dict, ref: dict, is_ref: bool) -> str:
                               + (' ...' if len(diff) > 4 else ''))
     return '; '.join(notes)
 
-def entry(splits: dict, asplits, threshold: float) -> dict:
-    """One run's metrics (see collect) from its splits (and its ablated run's, or None); keeps the splits ("raw",
-    "raw_a") so that restrict can recompute them on fewer graphs
+def entry(splits: dict, asplits, threshold: float, inner=None) -> dict:
+    """One run's metrics (see collect) from its splits (and its ablated run's, or None; inner: load_inner's, for the
+    Youden thresholds); keeps the splits ("raw", "raw_a", "raw_inner") so that restrict can recompute them on fewer
+    graphs
     """
+    if inner is not None and not all(k in inner for k in splits): inner = None
     aucs = {k: roc_auc_score(y, p) for k, (_, y, p) in splits.items() if len(set(y.tolist())) > 1}
     aps = [average_precision_score(y, p) for _, y, p in splits.values() if len(set(y.tolist())) > 1] # split-mean AUPR
     y = np.concatenate([v[1] for v in splits.values()]); p = np.concatenate([v[2] for v in splits.values()])
@@ -269,7 +318,8 @@ def entry(splits: dict, asplits, threshold: float) -> dict:
         abl = float(np.mean(aa)) if aa else np.nan
     n_test = [len(v[0]) for v in splits.values()]
     return {"splits": aucs, "auroc": float(np.mean(list(aucs.values()))) if aucs else np.nan,
-            "ablated": abl, **pooled_metrics(y, p, threshold), "aupr": float(np.mean(aps)) if aps else np.nan, **youden_metrics(splits),
+            "ablated": abl, **pooled_metrics(y, p, threshold), "aupr": float(np.mean(aps)) if aps else np.nan, **youden_metrics(splits, inner),
+            "yj_source": "inner" if inner is not None else "other_folds", "raw_inner": inner,
             "oof": {gi: (yi, pi) for v in splits.values() for gi, yi, pi in zip(v[0], v[1], v[2])},
             "test_train_ratio": float(np.mean([n / (sum(n_test) - n) for n in n_test])) if len(n_test) > 1 else np.nan,
             "raw": splits, "raw_a": asplits}
@@ -291,7 +341,8 @@ def restrict(data: dict, keep: dict, threshold: float) -> dict:
     for (s, r), v in data.items():
         if r not in keep: continue
         sp = sub(v["raw"])
-        if sp: out[(s, r)] = {**entry(sp, sub(v["raw_a"]) if v["raw_a"] else None, threshold), "settings": v.get("settings")}
+        # the thresholds of the kept splits stay those of their training graphs (raw_inner is not restricted)
+        if sp: out[(s, r)] = {**entry(sp, sub(v["raw_a"]) if v["raw_a"] else None, threshold, v.get("raw_inner")), "settings": v.get("settings")}
     return out
 
 def pair(row: dict, ref: dict, threshold: float):
@@ -308,6 +359,12 @@ def pair(row: dict, ref: dict, threshold: float):
     if set(gr) != set(gf): notes.append(f'repeats {sorted(keep)} of row {sorted(gr)} / reference {sorted(gf)}')
     return restrict(row, keep, threshold), restrict(ref, keep, threshold), '; '.join(notes)
 
+
+def yj_source(data: dict) -> str:
+    """How the Youden thresholds of a row's runs were chosen (module docstring): inner, other_folds, or mixed
+    """
+    src = {v.get("yj_source", "other_folds") for v in data.values()}
+    return src.pop() if len(src) == 1 else "mixed"
 
 def per_repeat(data: dict, key: str, seeds=None) -> dict:
     """repeat -> the mean over seeds of a metric (seeds: None, all; or repeat -> the seeds to use)
@@ -379,13 +436,32 @@ def boot_aurocs(P: np.ndarray, Ys: np.ndarray, idx: np.ndarray) -> np.ndarray:
         out += ((ranks * Y).sum(axis=1) - n1 * (n1 + 1) / 2) / np.where(n1 * n0 > 0, n1 * n0, np.nan)
     return out / len(P)
 
+def boot_aps(P: np.ndarray, Ys: np.ndarray, idx: np.ndarray) -> np.ndarray:
+    """Per bootstrap draw (rows of idx), the mean over runs (rows of P; their labels: rows of Ys) of the average
+    precision on the drawn graphs (sklearn's average_precision_score: the precision at every distinct prediction,
+    weighted by the recall gained there; tied predictions enter together); nan for draws without a positive
+    """
+    out = np.zeros(len(idx))
+    for p, y in zip(P, Ys):
+        ps, Y = p[idx], y[idx]
+        order = np.argsort(-ps, axis=1, kind='stable')
+        ps, Y = np.take_along_axis(ps, order, axis=1), np.take_along_axis(Y, order, axis=1)
+        tp = np.cumsum(Y, axis=1); n1 = tp[:, -1]
+        last = np.ones(ps.shape, bool); last[:, :-1] = ps[:, :-1] != ps[:, 1:] # the last graph of each group of tied predictions
+        ends = np.where(last, tp, 0) # positives at or above each distinct prediction (non-decreasing)
+        before = np.zeros_like(ends); before[:, 1:] = np.maximum.accumulate(ends, axis=1)[:, :-1] # ... above the previous one
+        precision = tp / np.arange(1, ps.shape[1] + 1)
+        out += np.where(last, (tp - before) * precision, 0.0).sum(axis=1) / np.where(n1 > 0, n1, np.nan)
+    return out / len(P)
+
 def run_labels(data: dict, repeats: set, graphs: list) -> np.ndarray:
     """runs x graphs labels as each run recorded them (the order of run_matrix)
     """
     return np.array([[v["oof"][gi][0] for gi in graphs] for (s, r), v in sorted(data.items(), key=lambda kv: (kv[0][1], str(kv[0][0]))) if r in repeats], dtype=int)
 
 def bootstrap(row: dict, ref: dict, n_boot: int, seed: int, ref_boot: dict) -> dict:
-    """Bootstrap CIs of the row's pooled AUROC and its difference to the reference (module docstring)
+    """Bootstrap CIs of the row's pooled AUROC and pooled average precision (boot_ap*) and of their differences to
+    the reference (module docstring)
     """
     repeats = {r for _, r in row} & {r for _, r in ref}
     if not repeats: return {}
@@ -395,15 +471,20 @@ def bootstrap(row: dict, ref: dict, n_boot: int, seed: int, ref_boot: dict) -> d
     key = (tuple(graphs), tuple(sorted(repeats))) # the reference's draws, shared by the rows on the same graphs
     if key not in ref_boot:
         idx = np.random.default_rng(seed).integers(0, len(graphs), (n_boot, len(graphs)))
-        ref_boot[key] = (idx, boot_aurocs(run_matrix(ref, repeats, graphs), Yf, idx))
-    idx, ref_auc = ref_boot[key]
-    row_auc = boot_aurocs(run_matrix(row, repeats, graphs), Yr, idx)
-    ok = np.isfinite(row_auc) & np.isfinite(ref_auc)
-    if not ok.any(): return {} # no draw with both labels
+        Pf = run_matrix(ref, repeats, graphs)
+        ref_boot[key] = (idx, boot_aurocs(Pf, Yf, idx), boot_aps(Pf, Yf, idx))
+    idx, ref_auc, ref_ap = ref_boot[key]
+    Pr = run_matrix(row, repeats, graphs)
+    row_auc, row_ap = boot_aurocs(Pr, Yr, idx), boot_aps(Pr, Yr, idx)
+    ok = np.isfinite(row_auc) & np.isfinite(ref_auc) # the draws with both labels (the same draws for both metrics)
+    if not ok.any(): return {}
     lo, hi = np.percentile(row_auc[ok], [2.5, 97.5]); dlo, dhi = np.percentile((row_auc - ref_auc)[ok], [2.5, 97.5])
-    point = lambda d, Y: np.mean([roc_auc_score(y, p) for p, y in zip(run_matrix(d, repeats, graphs), Y)])
+    alo, ahi = np.percentile(row_ap[ok], [2.5, 97.5]); adlo, adhi = np.percentile((row_ap - ref_ap)[ok], [2.5, 97.5])
+    point = lambda d, Y, fn=roc_auc_score: np.mean([fn(y, p) for p, y in zip(run_matrix(d, repeats, graphs), Y)])
+    ap, ap_ref = point(row, Yr, average_precision_score), point(ref, Yf, average_precision_score)
     return {"boot_graphs": len(graphs), "boot_auroc": point(row, Yr), "boot_auroc_lo": lo, "boot_auroc_hi": hi,
-            "boot_d_auroc": point(row, Yr) - point(ref, Yf), "boot_d_auroc_lo": dlo, "boot_d_auroc_hi": dhi}
+            "boot_d_auroc": point(row, Yr) - point(ref, Yf), "boot_d_auroc_lo": dlo, "boot_d_auroc_hi": dhi,
+            "boot_ap": ap, "boot_ap_lo": alo, "boot_ap_hi": ahi, "boot_d_ap": ap - ap_ref, "boot_d_ap_lo": adlo, "boot_d_ap_hi": adhi}
 
 def parse_row(spec: str):
     parts = spec.split('|')
@@ -443,7 +524,7 @@ if __name__ == '__main__':
         snote = '' if t in ("base", "clinical", "published") else settings_note(data, ref, l == rl and p == rp)
         if note: notes.append(f'{l}: {note}')
         if snote: settings_notes.append(f'{l}: {snote}')
-        table.append({"row": l, "tier": t, "pattern": p, **res, "pairing_note": note, "settings_note": snote,
+        table.append({"row": l, "tier": t, "pattern": p, **res, "yj_source": yj_source(rdata), "pairing_note": note, "settings_note": snote,
                       **bootstrap(rdata, rref, opts.n_boot, opts.boot_seed, ref_boot)})
     print(f'\n== {opts.title or "ablation"}: reference {rl}; per row mean over seeds and repeats, d = row - reference (paired), '
           f'SE over repeats; threshold metrics at {opts.threshold:g} ==')
@@ -486,7 +567,8 @@ if __name__ == '__main__':
     if opts.csv:
         keys = (["row", "tier", "pattern", "seeds", "repeats", "wtl", "f_minus_a"] + [k for m in metrics for k in (m, f'd_{m}', f'se_{m}')]
                 + ["d_auroc_split", "sec_auroc", "p_auroc", "n_split_diffs", "boot_graphs", "boot_auroc", "boot_auroc_lo", "boot_auroc_hi",
-                   "boot_d_auroc", "boot_d_auroc_lo", "boot_d_auroc_hi", "unpaired_runs", "pairing_note", "settings_note"])
+                   "boot_d_auroc", "boot_d_auroc_lo", "boot_d_auroc_hi",
+                   "boot_ap", "boot_ap_lo", "boot_ap_hi", "boot_d_ap", "boot_d_ap_lo", "boot_d_ap_hi", "yj_source", "unpaired_runs", "pairing_note", "settings_note"])
         with open(opts.csv, 'w', newline='') as fh:
             w = csv.DictWriter(fh, fieldnames=keys, extrasaction='ignore'); w.writeheader(); w.writerows(table)
         print(f'-> {opts.csv}')

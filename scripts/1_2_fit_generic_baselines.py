@@ -1,6 +1,7 @@
 """Fits all generic baselines (SORBET/baselines) on one dataset and one normalization key, over the saved repeat_* data
 splits. Each fold trains on train + val and predicts test; predictions are written in the perf format of the model runs
-(<learning_dirpath>/repeat_*/perf/<run>/split_<fold>.json), so they compare directly with the model runs.
+(<learning_dirpath>/repeat_*/perf/<run>/split_<fold>.json), so they compare directly with the model runs. The key is the
+features' key of the SORBET fit (presets.sh BKEY; IMC asinh_c5_rq995).
 
 Baselines:
     prior                 training label rate (reference)
@@ -94,6 +95,10 @@ if __name__ == '__main__':
     _first = next(iter(graphs.values()))
     assert opts.normalization_key in _first.get_node_data_types(), \
             f'{opts.normalization_key} not in the graphs; keys: {_first.get_node_data_types()}'
+    _panel = list(_first.get_node_data(opts.normalization_key)[0])
+    for gid, g in graphs.items(): # the baselines read the matrices without marker names: one ordered panel for every graph
+        assert opts.normalization_key in g.get_node_data_types(), f'{gid}: no {opts.normalization_key}'
+        assert list(g.get_node_data(opts.normalization_key)[0]) == _panel, f'{gid}: other markers / marker order than the first graph in {opts.normalization_key}'
     print(f'{len(graphs)} graphs from {opts.graphs_dirpath}, features {opts.normalization_key} '
             f'({len(_first.get_node_data(opts.normalization_key)[0])} markers)')
 

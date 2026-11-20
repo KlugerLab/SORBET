@@ -20,7 +20,8 @@
 #   null_labels    core   per repeat, graph labels permuted within each test fold  the label-permutation null: the AUROC
 #                         (class counts of every fold kept; NULL_PERMUTATIONS     without signal (~0.5), and the
 #                         permutations per repeat, seeds 0..N-1)                  permutation p of SORBET (1_6)
-#   std_train      core   standardization over each split's training cells        does the transductive z-score help?
+#   std_all        core   standardization over the cells of all graphs            does a transductive z-score change anything?
+#                         (the reference: each split's training cells)
 #                         (sgc / kern are exactly invariant to it: means, max and quantiles commute with a per-column
 #                         affine map, which the standardization then removes; it matters for the learned convolutions)
 #   stat_mean stat_max stat_q90 stat_q75 stat_meanmax  core  single / paired patch statistics   pooling operator
@@ -51,8 +52,10 @@
 #   feat_geometry  data   no omics: geometry alone (degree, local density, nearest-cell distance) with uniform anchoring
 #                         (--marker none): the spatial structure of the tissue by itself
 #   ref_seeds      data   the reference on seeds 5 6 7                            the noise floor
-#   nocorrect      data   no intensity correction (IMC only)                      preprocessing
+#   correct        data   with the intensity correction (IMC only; --correct      preprocessing
+#                         total, fitted on the cells of all graphs)
 #   drop_<group>   data   markers of a group removed (MARKER_GROUPS)              marker dependence
+#   proj_<name>    data   inputs projected onto directions (PROJECTIONS)          5_9: sCCA vs PCA vs random directions
 #   drop_slide drop_sex   data   (cosmx) the slide-separating genes (resources/marker_groups/cosmx_slide_genes.txt) /
 #                         the sex-chromosome genes (cosmx_sex_genes.txt: RPS4Y1) removed: does the model rely on the
 #                         slides' technical differences, or on patient sex?
@@ -81,6 +84,8 @@
 #   FIT          rows to fit (default: ROWS); COMPARE_ONLY=1: only the summary
 #   PREFIX       run names <PREFIX>_<row>_{f,p,a}_s<seed>_C<C> (default abl_<DATASET>)
 #   MARKER_GROUPS="immune:path/immune.txt tumour:path/tumour.txt" -> rows drop_immune, drop_tumour (one marker per line)
+#   PROJECTIONS="scca:path/scca.csv pca:path/pca.csv" -> rows proj_scca, proj_pca (inputs projected onto directions:
+#                1_1 --project_file; 5_9_scca_directions.py writes them); empty by default
 #   ANCHORS="name:marker ..." -> extra rows anchor_<name> (--marker <marker>; the reference's --anchor_raw is kept)
 #   WITH_BASELINES=1  + summary rows of the generic baselines at C 0.1, the clinical biomarkers and the published methods
 #                found in L (presets.sh baseline_rows; fit them with 1_2_fit_generic_baselines.py,
@@ -106,7 +111,7 @@ ROW_LIST=(
     "sage|core|--model sage|" "gcn|core|--model gcn|" "gin|core|--model gin|" "gat|core|--model gat --heads 4|" "gatv2|core|--model gatv2 --heads 4|"
     "sgcproj|core|--model sgcproj --hops 2 --hidden 32|"
     "null_shuffle|core|--null shuffle_cells|$SPATIAL_FIT_SEEDS" "null_rewire|core|--null rewire|$SPATIAL_FIT_SEEDS" "null_labels|core|--null permute_labels|$LABEL_FIT_SEEDS"
-    "std_train|core|--standardize train|"
+    "std_all|core|--standardize all|"
     "stat_mean|core|--stats mean|" "stat_max|core|--stats max|" "stat_q90|core|--stats q90|" "stat_q75|core|--stats q75|" "stat_meanmax|core|--stats mean max|"
     "mix_fixed|core|--fixed_mixture|" "pool_mix|core|--pool_stats mean q75 q90 max|" "calib_none|core|--calibration none|"
     "hops1|graph|--hops 1|" "hops3|graph|--hops 3|" "hops4|graph|--hops 4|" "sgconv|graph|--propagation sgconv|"
@@ -126,7 +131,7 @@ ROW_LIST=(
     "feat_types|data|--features types --cell_types $TYPES|" "feat_geometry|data|--features geometry --marker none|"
     "ref_seeds|data||5 6 7"
 )
-[ $DATASET == imc ] && ROW_LIST+=("nocorrect|data|--correct none|")
+[ $DATASET == imc ] && ROW_LIST+=("correct|data|--correct total|")
 # distance-threshold graphs: the radius in coordinate units (15 / 25 um; the graphs are built on the raw coordinates:
 # CosMx polygons in px of 0.18 um, CODEX in px of 0.377442 um, IMC in um)
 case $DATASET in cosmx) RAD=(83.3 138.9) ;; codex) RAD=(39.7 66.2) ;; *) RAD=(15 25) ;; esac
@@ -134,10 +139,17 @@ ROW_LIST+=("radius15|graph|--graph radius:${RAD[0]} --partition_graph $GRAPH|" "
 [ $DATASET == cosmx ] && ROW_LIST+=("drop_slide|data|--drop_markers_file $ROOT/resources/marker_groups/cosmx_slide_genes.txt|"
     "drop_sex|data|--drop_markers_file $ROOT/resources/marker_groups/cosmx_sex_genes.txt|")
 for grp in ${MARKER_GROUPS:-}; do ROW_LIST+=("drop_${grp%%:*}|data|--drop_markers_file ${grp#*:}|"); done
+for prj in ${PROJECTIONS:-}; do ROW_LIST+=("proj_${prj%%:*}|data|--project_file ${prj#*:}|"); done
 case $DATASET in # name:marker; the reference anchor is in presets.sh (MARKER)
     imc)   ANCHOR_ROWS="cd8:Cell_162Dy_CD8 cd3:Cell_170Er_CD3 dna:Cell_193Ir_DNA2 hist3:Cell_176Yb_HIST3" ;;
     cosmx) ANCHOR_ROWS="cd3:Mean.CD3 cd45:Mean.CD45 dapi:Mean.DAPI axl:AXL cxcl9:CXCL9 malat1:MALAT1:raw hbb:HBB" ;;
     codex) ANCHOR_ROWS="ck:Cytokeratin nak:Na-K-ATPase chga:Chromogranin cd3:CD3 cd68:CD68" ;;
+    # supplementary Xenium cohorts (reference anchor EPCAM, raw counts; provisional): keratin composites and lineage genes,
+    # technical controls (rows run only when listed in ROWS)
+    xenium_brca)     ANCHOR_ROWS="basal:basal_keratins:raw luminal:luminal_keratins:raw sox10:SOX10:raw ptprc:PTPRC:raw cd3e:CD3E:raw cd68:CD68:raw nucleus:nucleus_area:raw transcripts:transcript_counts:raw" ;;
+    xenium_fibrosis) ANCHOR_ROWS="sftpc:SFTPC:raw col1a1:COL1A1:raw ptprc:PTPRC:raw transcripts:nCount_RNA:raw" ;;
+    seaad)           ANCHOR_ROWS="rbfox3:RBFOX3:raw gad2:GAD2:raw ctss:CTSS:raw mog:MOG:raw spots:number_of_spots:raw blanks:blank_counts:raw" ;;
+    *) ANCHOR_ROWS="" ;;
 esac
 for anc in $ANCHOR_ROWS ${ANCHORS:-}; do # name:marker[:raw] (raw: the anchor from the raw values, --anchor_raw)
     IFS=: read -r an am araw <<< "$anc"; ROW_LIST+=("anchor_$an|patch|--marker $am${araw:+ --anchor_raw}|")

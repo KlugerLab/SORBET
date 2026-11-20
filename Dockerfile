@@ -1,4 +1,4 @@
-# SORBET image: Python 3.10, torch 1.13.1 (CUDA 11.7 wheels) + PyG, R (CITRUS, Augur), and a TensorFlow venv for CellCnn.
+# SORBET image: Python 3.10, torch 1.13.1 (CUDA 11.7 wheels) + PyG, R (CITRUS, Augur, SeuratObject), and a TensorFlow venv for CellCnn.
 # The repository is bind-mounted at /spatial_omics_reimp (build_sorbet_docker.sh); the image holds the environment only.
 # Build (from the repository root; .dockerignore keeps the context to requirements.txt and external/):
 #   docker build --build-arg USER_ID=$(id -u) --build-arg GROUP_ID=$(id -g) -t joe:SORBET .
@@ -26,12 +26,18 @@ RUN PYG=https://data.pyg.org/whl/torch-1.13.1+cu117.html \
     && pip install --no-cache-dir --no-index pyg_lib torch_scatter torch_sparse torch_cluster torch_spline_conv -f $PYG \
     && pip install --no-cache-dir torch-geometric==2.8.1
 
-# --- External (literature) baselines (external/README.md); the runners' R packages and the CellCnn venv ---
-COPY external/run_*.py external/install_*.R /opt/external/
+# --- SeuratObject for scripts/0_export_xenium_fibrosis.R (reads the GSE250346 Seurat RDS; Matrix ships with r-base).
+# SeuratObject defines the Seurat classes and LayerData, which is all the export needs; full Seurat is not required ---
+RUN Rscript -e 'options(repos = c(CRAN = Sys.getenv("CRAN_REPO"))); install.packages("SeuratObject", lib = "/usr/local/lib/R/site-library"); \
+        if (!requireNamespace("SeuratObject", quietly = TRUE)) stop("SeuratObject failed to install")'
+
+# --- External (literature) baselines (external/README.md); the runners' R packages, HEIST's Python packages and the CellCnn venv ---
+COPY external/run_*.py external/install_*.R external/requirements_*.txt /opt/external/
 COPY external/src /opt/external/src
 RUN set -e; cd /opt/external; export CRAN_REPO=${CRAN_REPO}; \
     if [ -f run_citrus.py ]; then Rscript install_citrus.R /usr/local/lib/R/site-library; fi; \
     if [ -f run_augur.py ];  then Rscript install_augur.R  /usr/local/lib/R/site-library; fi; \
+    if [ -f run_heist.py ];  then pip install --no-cache-dir -r requirements_heist.txt; fi; \
     if [ -f run_cellcnn.py ]; then \
         python -m venv --system-site-packages /opt/tf && \
         /opt/tf/bin/pip install --no-cache-dir tensorflow-cpu==2.15.1 flowio; \

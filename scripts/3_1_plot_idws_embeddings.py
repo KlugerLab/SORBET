@@ -312,6 +312,8 @@ if __name__=='__main__':
     opts = parser.parse_args()
     TAG = opts.tag
     opts.idw_scores_filename = opts.idw_scores_filename or f'idw_scores{TAG}.npz'
+    assert opts.idw_scores_filename == f'idw_scores{TAG}.npz', (f'--idw_scores_filename {opts.idw_scores_filename} and --tag "{TAG}" '
+        f'disagree: the outputs would mix two runs (use --tag with the default scores name idw_scores<tag>.npz)')
 
     record = reasoning.create_data_split_record(opts.reasoning_dir)
     if opts.from_scores:

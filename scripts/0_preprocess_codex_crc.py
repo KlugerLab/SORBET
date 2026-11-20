@@ -79,7 +79,9 @@ def load_codex_patient(codex_data: pd.DataFrame, patient_id, raw_markers: list, 
         The patient id, the OmicsGraph (cells without an edge dropped) and a dictionary cell id -> (x, y)
     """
     patient = codex_data[codex_data['patients'] == patient_id]
-    cell_list = patient['CellID'].tolist()
+    cell_ids = patient['CellID'].to_numpy()
+    assert np.all(cell_ids == np.round(cell_ids)), f'patient {patient_id}: non-integer CellID values'
+    cell_list = cell_ids.astype(int).tolist() # OmicsGraph: integer cell ids
     markers = patient[raw_markers].to_numpy()
     # labels are 1 (CLR) and 2 (DII): 2 -> 0 (DII, the worse outcome, is the negative case)
     labels = set(patient["groups"])
@@ -113,18 +115,26 @@ def main(opts):
     os.makedirs(opts.output_data_dir, exist_ok=True)
     codex_data = load_table(opts)
     raw_marker_ids, cleaned_marker_labels = extract_codex_markers(codex_data)
-    graphs, fpaths = list(), list()
+    graphs, fpaths, lengths, cross_core = list(), list(), list(), 0
     for patient_id in tqdm(sorted(set(codex_data['patients']))):
         patient_id, graph, coords = load_codex_patient(codex_data, patient_id, raw_marker_ids, cleaned_marker_labels)
         label = int(np.ravel(graph.graph_label)[0])
         if opts.graph != 'native':
             graph = data_handling.rebuild_graph_edges(graph, coords, opts.graph)
+        lengths.append(data_handling.edge_lengths(graph, coords))
+        rows = codex_data[codex_data['patients'] == patient_id]
+        core = dict(zip(rows['CellID'].astype(int), rows[opts.core_column]))
+        cross_core += sum(core[a] != core[b] for a, b in graph.graph.edges())
         graphs.append(graph)
         fpaths.append(os.path.join(opts.output_data_dir, f'patient_{patient_id}_label_{label}.h5py'))
     for graph in graphs:
         add_node_data(graph, opts.legacy_keys)
     for graph, ofile in zip(graphs, fpaths):
         data_handling.dump_omicsgraph(graph, ofile)
+    if lengths: # edges with cell coordinates (CosMx: not for --graph native)
+        lengths = np.concatenate(lengths)
+        print(f'edge lengths (coordinate units): median {np.median(lengths):.1f}, 99.9th percentile {np.percentile(lengths, 99.9):.1f}, longest {lengths.max():.1f}')
+    print(f'{cross_core} edges join two cores ({opts.core_layout} layout)')
     print(f'{len(graphs)} graphs ({opts.graph} edges), {sum(len(g.vertices) for g in graphs)} cells -> {opts.output_data_dir}')
 
 if __name__ == '__main__':

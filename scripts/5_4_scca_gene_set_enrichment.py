@@ -19,7 +19,9 @@ the current HGNC symbol, resources/gene_sets/hgnc_symbol_map.tsv, so symbol gene
     ora_pos / ora_neg   (X only) over-representation of the set among the genes with positive / negative weights in
                 the sparse fit (hypergeometric, the panel's genes as the population); with each overlapping gene's
                 selection frequency over the CV fold fits
-q values: Benjamini-Hochberg within each component, side, collection and test; the curated collection counts as two,
+q values: Benjamini-Hochberg within each collection and test, over the kept components and the sides (one family per
+collection; before 2026-11-18: one per component and side, e.g. 24 families of 7 primary sets on CosMx); the curated
+collection counts as two,
 curated_primary (the pre-specified sets of --primary, resources/gene_sets/curated/primary.txt) and curated_secondary (the
 rest; --primary "" keeps it whole). Figures and the set selection use
 q_scca when 5_2's null exists (else the gene-null q), shown down to its floor (fmt_p).
@@ -371,11 +373,13 @@ if __name__ == '__main__':
                             recs.append(dict(component=f'C{c + 1}', side=side, collection=col, set=name, test=test, size=K_,
                                     es=kk / max(n, 1), nes=(kk / n) / (K_ / Np), p=p, q_floor=None, z_scca=np.nan, p_scca_emp=np.nan,
                                     n_null_scca=0, q_scca_floor=np.nan, genes=' '.join(g_ov)))
-                for test in ('ranked', 'ora_pos', 'ora_neg'):
-                    rr = [r for r in recs if r["test"] == test]
-                    for r, q in zip(rr, bh([r["p"] for r in rr])): r["q"] = q
-                    for r, q in zip(rr, bh([r["p_scca_emp"] for r in rr])): r["q_scca"] = q
                 rows.extend(recs)
+    # q values: one Benjamini-Hochberg family per collection and test, over the components and sides (module docstring)
+    for col in sorted({r["collection"] for r in rows}):
+        for test in ('ranked', 'ora_pos', 'ora_neg'):
+            rr = [r for r in rows if r["collection"] == col and r["test"] == test]
+            for r, q in zip(rr, bh([r["p"] for r in rr])): r["q"] = q
+            for r, q in zip(rr, bh([r["p_scca_emp"] for r in rr])): r["q_scca"] = q
     if not rows:
         print('no gene set with enough panel genes (protein panel? use --annotation); nothing to test'); raise SystemExit(0)
 

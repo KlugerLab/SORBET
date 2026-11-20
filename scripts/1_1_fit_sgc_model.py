@@ -10,8 +10,9 @@ Data:
     - partitions: --partition spacings (um; levels), --partition_bank draws per graph and seed, anchored by --marker
       (its normalized values, or raw with --anchor_raw; none: uniform); cached in --partition_cache
       (default <learning_dirpath>/partition_cache)
-    - standardization: --standardize all (mean / sd over all cells of all graphs: label-free, transductive; default, as
-      screened) or train (each split's training graphs)
+    - standardization: --standardize train (default: mean / sd over the cells of each split's training graphs; no test
+      graph enters them) or all (over all cells of all graphs: label-free but transductive; the default until
+      2026-11-20, now only the ladder's std_all row). --all_graphs has no held-out graphs and uses all cells
 Model: --model
     sgc     fixed propagation: --hops, --propagation; + --ppr (personalized PageRank, --alpha, --ppr_steps), + fixed
             neighbour --aggregators (max, min, std)
@@ -48,6 +49,8 @@ Controls and sensitivity options (the ablation study):
     --label_noise f: per split, the labels of round(f x n) training graphs of each class flipped (numpy generator
         [seed, repeat, split, 2]; the test labels true): robustness to label noise
     --drop_markers / --drop_markers_file: input markers removed after the intensity correction
+    --project_file CSV: the cells' inputs replaced by their projections onto directions (marker x direction weights, on the
+        markers z-scored over all cells; 5_9_scca_directions.py); default off
     --features types (--cell_types CSV) | geometry: the cells' inputs replaced by their one-hot cell type (cell identity
         without the profile: the model sees the types' neighbourhood compositions) or by geometry alone (log degree,
         log cells within 25 um, log mean distance to the 6 nearest cells; no omics; the anchor marker still sets the
@@ -70,7 +73,7 @@ arguments, state dict).
 
 Example (IMC, the screened sgc_nf):
     python3 scripts/1_1_fit_sgc_model.py outputs/IMC/learning/ data/IMC/graphs/ asinh_c5_rq995 sgc_imc \\
-        --locations data/IMC/cell_locations.p --graph knn:6 --correct total --marker Cell_148Nd_PANCK --anchor_raw \\
+        --locations data/IMC/cell_locations.p --graph knn:6 --marker Cell_148Nd_PANCK --anchor_raw \\
         --model sgc --seed 0 1 2 --C 0.1
 """
 import os, glob, json, time
@@ -108,7 +111,7 @@ def build_parser():
     # data
     parser.add_argument("--locations", type=str, required=True, help="Cell coordinates pickle (points or polygons)")
     parser.add_argument("--px_size", type=float, default=1.0, help="um per coordinate unit")
-    parser.add_argument("--graph", type=str, default="knn:6", help="Rebuild edges: knn:K, radius:R, delaunay[:max_length] (none: the graphs' edges)")
+    parser.add_argument("--graph", type=str, default="knn:6", help="Rebuild edges: knn:K, radius:R, delaunay[:max_length] (R and max_length in the units of --locations, not um; none: the graphs' edges)")
     parser.add_argument("--partition_graph", type=str, default=None, help="Cut the patches on this cell graph (knn:K, radius:R, "
                         "delaunay) instead of the model's --graph (default): a --graph change then changes the operator only")
     parser.add_argument("--keep_edges", action="store_true")
@@ -122,12 +125,15 @@ def build_parser():
     parser.add_argument("--min_region_cells", type=float, default=20)
     parser.add_argument("--partition_bank", type=int, default=20)
     parser.add_argument("--partition_cache", type=str, default=None, help="Bank cache directory (default <learning_dirpath>/partition_cache; 'none': not cached)")
-    parser.add_argument("--standardize", type=str, default="all", choices=["all", "train"])
+    parser.add_argument("--standardize", type=str, default="train", choices=["all", "train"],
+            help="Input mean / sd over each split's training graphs (train, default) or over all graphs (all: transductive)")
     parser.add_argument("--drop_markers", type=str, nargs='+', default=None, help="Input markers removed (exact name, or the suffix after '_')")
     parser.add_argument("--features", type=str, default="expression", choices=["expression", "types", "geometry"],
                         help="Cell inputs: the expression (default), one-hot cell types (--cell_types) or geometry only (no omics)")
     parser.add_argument("--cell_types", type=str, default=None, help="--features types: CSV graph,vertex,state (4_0_cell_states.py)")
     parser.add_argument("--drop_markers_file", type=str, default=None, help="Markers to remove, one per line (as --drop_markers)")
+    parser.add_argument("--project_file", type=str, default=None, help="Inputs projected onto directions (CSV marker, direction columns; "
+                        "the markers z-scored over all cells first; SORBET.learning.data_loading.project_inputs). Default: off")
     parser.add_argument("--null", type=str, default="none", choices=["none", "shuffle_cells", "rewire", "permute_labels"],
             help="Null controls: features permuted across each graph's cells; the model graph rewired (degree-preserving; "
                  "partitions keep the spatial graph); per repeat, labels permuted within each test fold")
@@ -184,6 +190,8 @@ def build_parser():
     parser.add_argument("--smooth", type=int, default=3)
     parser.add_argument("--patience", type=int, default=10)
     parser.add_argument("--cache_store", type=str, default="device", choices=["device", "cpu"])
+    parser.add_argument("--graph_store", type=str, default="device", choices=["device", "cpu"],
+                        help="cpu: the graphs' features and partition draws stay on the host and are moved per batch (large tissues)")
     parser.add_argument("--save_models", action="store_true")
     parser.add_argument("--all_graphs", action="store_true", help="Fit one combined model on all graphs (see module docstring)")
     parser.add_argument("--reasoning_dir", type=str, default=None, help="--all_graphs: output reasoning directory")
@@ -241,6 +249,8 @@ if __name__ == '__main__':
     device = torch.device(opts.device or ("cuda" if torch.cuda.is_available() else "cpu"))
 
     dataset = load_dataset(opts)
+    if opts.project_file: # a loader without project_inputs ignores the option silently (and fits the reference)
+        assert all(m.startswith('proj:') for m in dataset.markers), f'--project_file: the inputs were not projected ({len(dataset.markers)} columns); is SORBET/learning/data_loading.py current?'
     all_ids = sorted(dataset.graphs)
     in_channel = dataset.graphs[all_ids[0]].x.shape[1]
     model_type, arch, learned, select = model_spec(opts)
@@ -249,10 +259,10 @@ if __name__ == '__main__':
         print('warning: --dropout / --edge_dropout with --bn_momentum 1: the BatchNorm statistics are those of the last training step, with '
               'dropout active, while evaluation runs without it')
     if opts.all_graphs:
-        ignored = [o for o, v in (('--standardize train', opts.standardize == 'train'), ('--train_fraction', opts.train_fraction < 1),
+        ignored = [o for o, v in (('--train_fraction', opts.train_fraction < 1),
                    ('--repeats', opts.repeats is not None), ('--split_idx', opts.split_idx is not None), ('--save_models', opts.save_models)) if v]
         if ignored: print(f'warning: --all_graphs ignores {", ".join(ignored)} (one model on all graphs, standardized over all cells)')
-    print(f'{model_type.__name__} {arch}; standardization over {"all cells (label-free)" if opts.standardize == "all" else "the training graphs"}; '
+    print(f'{model_type.__name__} {arch}; standardization over {"all cells (label-free)" if opts.standardize == "all" or opts.all_graphs else "the training graphs"}; '
           f'calibration {opts.calibration}; ' + (f'epochs chosen out-of-fold up to {opts.epochs} (every {opts.eval_step}, smooth {opts.smooth}, '
           f'patience {opts.patience or "off"})' if select else f'{opts.epochs} epochs') + f' at lr {opts.lr:g}; C {opts.C}'
           + (f', conv C {opts.conv_C if opts.conv_C is not None else "= C"}' if learned else '') + f'; seeds {opts.seed}; device {device}')
@@ -347,6 +357,10 @@ if __name__ == '__main__':
                                     "flipped_labels": len(flipped) if opts.label_noise > 0 else 0,
                                     "train_data_loss": float(-np.mean(y_tr * np.log(tp) + (1 - y_tr) * np.log(1 - tp))),
                                     "solver": f"{model_type.__name__} {opts.calibration}"}, ofile)
+                        if k == 'f' and out.get('inner_oof'): # the training graphs' inner out-of-fold predictions: [ids, labels, probabilities]
+                            with open(os.path.join(perf, f'oof_{idx}.json'), 'w') as ofile: # (1_3_summarize_ablation.py: the Youden threshold of this split)
+                                json.dump([[gf for gf in train_ids if gf in out['inner_oof']], [out['inner_oof'][gf]['y'] for gf in train_ids if gf in out['inner_oof']],
+                                        [out['inner_oof'][gf]['p'] for gf in train_ids if gf in out['inner_oof']]], ofile)
                         if k == 'f':
                             cal = out['calibration']
                             with open(os.path.join(perf, f'selection_{idx}.json'), 'w') as ofile:

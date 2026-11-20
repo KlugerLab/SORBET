@@ -28,6 +28,7 @@ import matplotlib.pyplot as plt
 
 import SORBET.reasoning as reasoning
 from SORBET.reasoning import niches
+from SORBET.data_handling import graph_files
 from _style import SEQ_CMAP, category_colors, frame, block_name, state_name, savefig
 
 def plot_niche_types(centroids, features, names, states, niche, fpath):
@@ -82,7 +83,7 @@ if __name__ == '__main__':
     names = sorted({s for g in S.values() for s in g.values()} - {"unassigned"})
     nS = len(names)
 
-    files = sorted(f for f in os.listdir(opts.graphs_dir) if not f.startswith('.'))
+    files = graph_files(opts.graphs_dir)
     per = dict()
     for f in files:
         gid = niches.graph_id(f)

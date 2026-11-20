@@ -13,6 +13,14 @@ Per component and pole (the sign of the cell side, X; poles: the genes with posi
                     the spatial-null q (q_scca: more enriched than in components of spatially permuted tissue); with the
                     number of neighbourhood blocks (Y_own, Y_hop1, Y_hop2) where the same set has the same sign at gene q
                     < --q (the program on both sides of the coupling)
+    carried by      which cells carry the pole (--profile, default the 4_0 cell types and 4_1 niche types of
+                    embeddings/niches_<NAME>.npz; 'none' to skip): each cell's variate standardized within its tissue, averaged
+                    per tissue over the cells of each cell type (niche type) with >= --profile_min_cells cells, then over the
+                    tissues (each tissue counts once; groups in fewer than --profile_min_tissues tissues left out of the
+                    names and the figure, kept in the CSV); pole-aligned (the + pole's value, or minus it for the - pole), so
+                    above 0 means the type carries the pole. Descriptive; a type making up most of
+                    a tissue (e.g. CosMx malignant cells) sits near 0 by construction, so read it against the others. For panels with few markers (IMC, CODEX), where
+                    gene sets say little, this and the top markers are what the names rest on
     proposed name   by rule: the set of largest |NES| passing both nulls; else passing the gene null; else the category
                     of largest ratio at q < --q (lineage before function); else "unnamed" (the rule column says which)
     name, reason    --names (CSV: component, pole, name, reason) overrides the proposal where we chose otherwise, with the
@@ -26,11 +34,15 @@ Outputs (the reasoning directory):
                                             blocks agreeing
     statistics/scca_component_categories.csv  per component, pole, column and category: selected genes in it, panel genes,
                                             ratio observed / expected, p, q
+    statistics/scca_component_cells.csv     per component, kind (cell type / niche) and group: the mean within-tissue variate
+                                            (the + pole's direction), tissues and cells
     plots/scca_component_summary            rows: the component poles (named); left, the gene sets (the --sets_per_pole
                                             leading sets of each pole at gene q < --q; colour NES, size -log10 q, black
-                                            outline: q_scca < --q too); right, the categories (the --cats_per_pole leading
-                                            per pole at q < --q; colour log2 observed / expected, size -log10 q); the top
-                                            genes beside each row; technical components greyed
+                                            outline: q_scca < --q too); then the categories (the --cats_per_pole leading
+                                            per pole at q < --q; colour log2 observed / expected, size -log10 q); then the
+                                            cell types carrying each pole (the --cells_per_pole leading per pole; colour the
+                                            pole-aligned mean within-tissue variate); the top genes and the leading niches
+                                            beside each row; technical components greyed
 
 Set labels: short readable names from --set_labels (resources/gene_sets/set_labels.csv: Hallmark sets by topic, curated sets
 by topic and first author), in the figure, the proposed names and the CSVs (label column). --drop_technical leaves the
@@ -39,7 +51,8 @@ technical components out of the figure (plots/scca_component_summary_main, the m
 Usage (from the repository root):
     python3 scripts/5_7_scca_component_summary.py REASONING_DIR [--annotation resources/marker_categories/cosmx.csv]
         [--names resources/scca_component_names/cosmx.csv] [--drop_technical] [--q 0.05] [--top_genes 8] [--sets_per_pole 3]
-        [--cats_per_pole 3] [--set_labels resources/gene_sets/set_labels.csv]
+        [--cats_per_pole 3] [--set_labels resources/gene_sets/set_labels.csv] [--profile types|none] [--cells_per_pole 3]
+    IMC / CODEX: --annotation resources/marker_categories/imc.csv --names resources/scca_component_names/imc.csv (codex)
 """
 import os, argparse, textwrap
 
@@ -53,7 +66,7 @@ from matplotlib.lines import Line2D
 
 from SORBET.reasoning import kept_components
 from SORBET.reasoning.enrichment import bh
-from _style import POS, NEG, DARK_GREY, LIGHT_GREY, SIGNED_CMAP, SEQ_CMAP, frame, savefig, write_csv as write
+from _style import POS, NEG, DARK_GREY, LIGHT_GREY, SIGNED_CMAP, SEQ_CMAP, frame, savefig, marker_name, state_name, write_csv as write
 from _enrichment_plots import set_label
 
 POLES = ((1, "+"), (-1, "-"))
@@ -88,6 +101,40 @@ def category_tests(selected, panel, cats: pd.DataFrame, columns, q: float) -> li
         out += rows
     return out
 
+def cell_profiles(rd: str, name: str, n_components: int, min_cells: int) -> pd.DataFrame:
+    """Per component, kind (cell type / niche) and group: the mean over tissues of the group's mean within-tissue
+    standardized cell variate (5_3 scca_variates.npz u; the + pole's direction), with the tissues and cells counted
+    """
+    v = np.load(os.path.join(rd, 'statistics', 'scca_variates.npz'), allow_pickle=True)
+    nz = np.load(os.path.join(rd, 'embeddings', f'niches_{name}.npz'), allow_pickle=True)
+    key = lambda g, x: pd.Index([f'{a_}|{b_}' for a_, b_ in zip(np.asarray(g).astype(str), np.asarray(x).astype(str))])
+    idx = key(nz['graphs'], nz['vertices']).get_indexer(key(v['graphs'], v['vertices']))
+    assert (idx >= 0).mean() > 0.99, f'niches_{name}.npz and scca_variates.npz: {np.mean(idx < 0):.1%} of the variate cells unmatched'
+    ok = idx >= 0
+    groups = {"cell type": np.array([state_name(x) for x in np.asarray(nz['states']).astype(str)[idx[ok]]]), "niche": np.array([f'N{int(k)}' for k in nz['niche'][idx[ok]]])}
+    graphs = np.asarray(v['graphs']).astype(str)[ok]
+    rows = []
+    for j in range(min(n_components, v['u'].shape[1])):
+        u = pd.Series(v['u'][ok, j])
+        z = (u - u.groupby(graphs).transform('mean')) / u.groupby(graphs).transform('std').replace(0, np.nan)
+        for kind, lab in groups.items():
+            d = pd.DataFrame({"g": graphs, "k": lab, "z": z.values})
+            d = d[~d.k.str.lower().isin(["unassigned", state_name("unassigned").lower()])]
+            per = d.groupby(["k", "g"]).z.agg(["mean", "size"]).reset_index()
+            per = per[per["size"] >= min_cells]
+            for k, p in per.groupby("k"):
+                rows.append({"component": f'C{j + 1}', "kind": kind, "group": k, "mean_z": p["mean"].mean(), "tissues": len(p), "cells": int(p["size"].sum())})
+    return pd.DataFrame(rows)
+
+def carried(prof: pd.DataFrame, c: str, kind: str, sign: int, k: int, min_tissues: int = 5) -> list:
+    """The k groups of a kind carrying the pole most (pole-aligned mean above 0), as (group, aligned value)
+    """
+    if prof is None or not len(prof): return []
+    p = prof[(prof.component == c) & (prof.kind == kind) & (prof.tissues >= min_tissues)]
+    al = (sign * p.mean_z).values
+    o = np.argsort(-al)
+    return [(p.group.iloc[i], al[i]) for i in o[:k] if al[i] > 0]
+
 def summarize(rd: str, a):
     """The per-pole summary rows and the per-set rows
     """
@@ -101,14 +148,19 @@ def summarize(rd: str, a):
     FA = fl['a'] # folds x components x markers, NaN where a fold did not fit the component
     fitted = ~np.isnan(FA).all(2, keepdims=True)
     with np.errstate(invalid='ignore'): freq = ((FA != 0) & fitted).sum(0) / fitted.sum(0) # components x markers: share of the fitted folds selecting the gene
-    enr = pd.read_csv(os.path.join(S, 'scca_enrichment.csv'))
+    fe = os.path.join(S, 'scca_enrichment.csv') # absent when 5_4 ran with --annotation_only on its own (IMC): no gene sets
+    enr = pd.read_csv(fe) if os.path.exists(fe) else pd.DataFrame(columns=["component", "side", "collection", "set", "test", "size", "nes", "q", "q_scca"])
     enr = enr[enr.test == "ranked"]
     null = pd.read_csv(os.path.join(S, 'scca_null.csv')).set_index('component')
     resp = pd.read_csv(os.path.join(S, 'scca_response.csv'))
     cats = pd.read_csv(a.annotation).set_index('marker') if a.annotation else None
     columns = [c for c in a.category_columns if cats is not None and c in cats.columns]
     names = pd.read_csv(a.names, dtype=str).fillna('') if a.names else pd.DataFrame(columns=["component", "pole", "name", "reason"])
+    bad = sorted(set(names.pole) - {"+", "-", ""})
+    assert not bad, f'--names {a.names}: poles must be +, - or empty (found {bad})'
+    assert not names.duplicated(["component", "pole"]).any(), f'--names {a.names}: more than one row for a component and pole'
     technical = set(names[names.name.str.lower() == "technical"].component)
+    prof = cell_profiles(rd, a.profile, Cn, a.profile_min_cells) if a.profile.lower() != 'none' else None
     rows, set_rows, cat_rows = [], [], []
     for i in range(Cn):
         c = f'C{i + 1}'
@@ -142,17 +194,19 @@ def summarize(rd: str, a):
                          "technical": int(c in technical), "selected": len(sel),
                          "selected_stable": int(sum(freq[i, list(markers).index(g)] >= 0.8 for g in sel)),
                          "top_genes": " ".join(top),
+                         "carried_by": "; ".join(f'{g} ({v_:+.2f})' for g, v_ in carried(prof, c, "cell type", sign, a.cells_per_pole, a.profile_min_tissues)),
+                         "niches": "; ".join(f'{g} ({v_:+.2f})' for g, v_ in carried(prof, c, "niche", sign, 2, a.profile_min_tissues)),
                          "top_categories": "; ".join(f'{r["category"]} ({r["in_pole"]}/{r["in_panel"]}, x{r["ratio"]:.1f}, q {r["q"]:.2g})' for r in catsig[:4]),
                          "top_sets": "; ".join(f'{short(r.collection, r.set)} ({r.nes:+.2f}, q {r.q:.2g}, q_scca {r.q_scca:.2g})' for r in sig.head(5).itertuples()),
                          "sets_gene_null": int(len(sig)), "sets_both": int(len(both)),
                          "heldout_corr": null.loc[c, "heldout_corr"], "null_mean": null.loc[c, "null_mean"],
                          "rho_auroc": float(r_rho.auroc.iloc[0]) if len(r_rho) else np.nan, "rho_q": float(r_rho.permutation_q.iloc[0]) if len(r_rho) else np.nan})
-    return rows, set_rows, cat_rows
+    return rows, set_rows, cat_rows, prof
 
-def plot_summary(rows, set_rows, cat_rows, a, fpath):
+def plot_summary(rows, set_rows, cat_rows, a, fpath, prof=None):
     """The dot heatmap: component poles x (leading gene sets | leading categories), top genes beside the rows
     """
-    R = pd.DataFrame(rows); Sx = pd.DataFrame(set_rows); Cx = pd.DataFrame(cat_rows) if cat_rows else pd.DataFrame()
+    R = pd.DataFrame(rows); Sx = pd.DataFrame(set_rows) if set_rows else pd.DataFrame(columns=["component", "pole", "collection", "set", "nes", "q", "both"]); Cx = pd.DataFrame(cat_rows) if cat_rows else pd.DataFrame()
     if a.drop_technical: R = R[R.technical == 0].reset_index(drop=True)
     keys = list(zip(R.component, R.pole))
     sets = []
@@ -166,53 +220,81 @@ def plot_summary(rows, set_rows, cat_rows, a, fpath):
             s = Cx[(Cx.component == c) & (Cx.pole == p) & (Cx.q < a.q)].sort_values("ratio", ascending=False)
             for r in s.head(a.cats_per_pole).itertuples():
                 if (r.column, r.category) not in catcols: catcols.append((r.column, r.category))
+    cellcols = []
+    if prof is not None and len(prof):
+        for c, p in keys:
+            for g, _ in carried(prof, c, "cell type", 1 if p == "+" else -1, a.cells_per_pole, a.profile_min_tissues):
+                if g not in cellcols: cellcols.append(g)
     n = len(keys)
-    H = 0.34 * n + 3.4
-    fig = plt.figure(figsize=(0.3 * (len(sets) + len(catcols)) + 7.5, H))
-    gs = fig.add_gridspec(1, 3, width_ratios=[max(len(sets), 1), max(len(catcols), 1), 9], wspace=0.04, top=1 - 0.45 / H, bottom=2.6 / H)
-    ax1, ax2, ax3 = fig.add_subplot(gs[0]), fig.add_subplot(gs[1]), fig.add_subplot(gs[2])
+    # panels with something to show (a protein panel may have no gene set or category at q < --q); at least 3 columns wide
+    # so their titles and colourbars stay readable
+    labels = {"sets": [short(cl, nm) for cl, nm in sets], "cats": [category_label(cl, nm) for cl, nm in catcols], "cells": cellcols}
+    panels = [k for k in ("sets", "cats", "cells") if labels[k]] or ["sets"]
+    longest = max([len(x) for k in panels for x in labels[k]] + [8])
+    H = 0.34 * n + 1.4 + 0.045 * longest # the bottom margin follows the longest rotated column label
+    fig = plt.figure(figsize=(0.3 * sum(max(len(labels[k]), 3) for k in panels) + 7.5, H))
+    gs = fig.add_gridspec(1, len(panels) + 1, width_ratios=[max(len(labels[k]), 3) for k in panels] + [9], wspace=0.06,
+                          top=1 - 0.55 / H, bottom=(0.75 + 0.045 * longest) / H)
+    A = {k: fig.add_subplot(gs[j]) for j, k in enumerate(panels)}; ax3 = fig.add_subplot(gs[len(panels)])
     size = lambda q: 12 + 70 * np.clip(-np.log10(np.maximum(q, 1e-4)) / 4, 0, 1)
-    for j, (col, name) in enumerate(sets):
-        for i, (c, p) in enumerate(keys):
-            r = Sx[(Sx.component == c) & (Sx.pole == p) & (Sx.set == name)]
-            if not len(r): continue
-            r = r.iloc[0]
-            ax1.scatter(j, i, s=size(r.q), c=[r.nes], cmap=SIGNED_CMAP, vmin=-2.5, vmax=2.5, edgecolors='k' if r.both else 'none',
-                        linewidths=0.8, alpha=1 if r.q < a.q else 0.35, zorder=3)
-    for j, (col, name) in enumerate(catcols):
-        for i, (c, p) in enumerate(keys):
-            r = Cx[(Cx.component == c) & (Cx.pole == p) & (Cx.column == col) & (Cx.category == name)]
-            if not len(r) or r.iloc[0].in_pole == 0: continue
-            r = r.iloc[0]
-            ax2.scatter(j, i, s=size(r.q), c=[np.log2(max(r.ratio, 1e-3))], cmap=SEQ_CMAP, vmin=0, vmax=2,
-                        alpha=1 if r.q < a.q else 0.35, edgecolors='none', zorder=3)
+    if "sets" in A:
+        for j, (col, name) in enumerate(sets):
+            for i, (c, p) in enumerate(keys):
+                r = Sx[(Sx.component == c) & (Sx.pole == p) & (Sx.set == name)]
+                if not len(r): continue
+                r = r.iloc[0]
+                A["sets"].scatter(j, i, s=size(r.q), c=[r.nes], cmap=SIGNED_CMAP, vmin=-2.5, vmax=2.5, edgecolors='k' if r.both else 'none',
+                                  linewidths=0.8, alpha=1 if r.q < a.q else 0.35, zorder=3)
+    if "cats" in A:
+        for j, (col, name) in enumerate(catcols):
+            for i, (c, p) in enumerate(keys):
+                r = Cx[(Cx.component == c) & (Cx.pole == p) & (Cx.column == col) & (Cx.category == name)]
+                if not len(r) or r.iloc[0].in_pole == 0: continue
+                r = r.iloc[0]
+                A["cats"].scatter(j, i, s=size(r.q), c=[np.log2(max(r.ratio, 1e-3))], cmap=SEQ_CMAP, vmin=0, vmax=2,
+                                  alpha=1 if r.q < a.q else 0.35, edgecolors='none', zorder=3)
+    if "cells" in A:
+        for j, g in enumerate(cellcols):
+            for i, (c, p) in enumerate(keys):
+                r = prof[(prof.component == c) & (prof.kind == "cell type") & (prof.group == g)]
+                if not len(r): continue
+                v_ = (1 if p == "+" else -1) * r.mean_z.iloc[0]
+                A["cells"].add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, color=SIGNED_CMAP(0.5 + np.clip(v_, -1, 1) / 2), zorder=1))
     tech = R.technical.values == 1
-    for ax, labels in ((ax1, [short(cl, nm) for cl, nm in sets]), (ax2, [category_label(cl, nm) for cl, nm in catcols])):
-        ax.set_xticks(range(len(labels))); ax.set_xticklabels(labels, rotation=60, ha='right', rotation_mode='anchor', fontsize=6.5)
-        ax.set_ylim(n - 0.5, -0.5); ax.set_xlim(-0.6, max(len(labels), 1) - 0.4); ax.set_yticks(range(n)); ax.set_yticklabels([])
+    titles = {"sets": 'Gene sets\n(cell side)', "cats": 'Categories\n(selected genes)', "cells": 'Carried by\n(cell types)'}
+    for k, ax in A.items():
+        lab = labels[k]
+        ax.set_xticks(range(len(lab))); ax.set_xticklabels(lab, rotation=60, ha='right', rotation_mode='anchor', fontsize=6.5)
+        ax.set_ylim(n - 0.5, -0.5); ax.set_xlim(-0.6, max(len(lab), 3) - 0.4); ax.set_yticks(range(n)); ax.set_yticklabels([])
         ax.grid(True, color=LIGHT_GREY, lw=0.5); ax.set_axisbelow(True)
         for i in np.flatnonzero(tech): ax.axhspan(i - 0.5, i + 0.5, color=LIGHT_GREY, alpha=0.6, zorder=0)
         for i in range(2, n, 2): ax.axhline(i - 0.5, color=DARK_GREY, lw=0.6)
-    ax1.set_yticklabels([f'{c} {"+" if p == "+" else "−"}  {nm}' for c, p, nm in zip(R.component, R.pole, R.name)], fontsize=6.5)
-    for t, p in zip(ax1.get_yticklabels(), R.pole): t.set_color(POS if p == "+" else NEG)
-    ax1.set_title('Gene sets (cell side)', fontsize=8); ax2.set_title('Categories (selected genes)', fontsize=8)
+        ax.set_title(titles[k], fontsize=7.5)
+    first = A[panels[0]]
+    first.set_yticklabels([f'{c} {"+" if p == "+" else "−"}  {nm}' for c, p, nm in zip(R.component, R.pole, R.name)], fontsize=6.5)
+    for t, p in zip(first.get_yticklabels(), R.pole): t.set_color(POS if p == "+" else NEG)
     ax3.set_ylim(n - 0.5, -0.5); ax3.axis('off')
     for i, r in enumerate(R.itertuples()):
-        ax3.text(0.02, i, textwrap.shorten(r.top_genes.replace(' ', ', '), 70, placeholder='…'), fontsize=6, va='center',
+        genes = ', '.join(marker_name(g) for g in r.top_genes.split())
+        if r.niches: genes += f'  |  {r.niches.replace("; ", ", ")}'
+        ax3.text(0.02, i, textwrap.shorten(genes, 90, placeholder='…'), fontsize=6, va='center',
                  color=DARK_GREY if not r.technical else '#9AA5AB')
         if r.pole == "+":
             ax3.text(1.0, i + 0.5, f'r {r.heldout_corr:.2f} (null {r.null_mean:.2f}); ρ AUROC {r.rho_auroc:.2f}, q {r.rho_q:.2g}',
                      fontsize=5.5, va='center', ha='right', color=DARK_GREY, transform=ax3.get_yaxis_transform())
-    ax3.set_title('Top genes (structure correlation)', fontsize=8, loc='left')
-    sm1 = plt.cm.ScalarMappable(cmap=SIGNED_CMAP, norm=matplotlib.colors.Normalize(-2.5, 2.5))
-    sm2 = plt.cm.ScalarMappable(cmap=SEQ_CMAP, norm=matplotlib.colors.Normalize(0, 2))
-    for ax, sm, lab in ((ax1, sm1, 'NES'), (ax2, sm2, 'log2 observed / expected')): # below the panels, outside the grid (rows stay aligned)
+    ax3.set_title('Top genes (structure correlation)' + ('  |  leading niches' if prof is not None and len(prof) else ''), fontsize=7.5, loc='left')
+    bars = {"sets": (SIGNED_CMAP, (-2.5, 2.5), 'NES'), "cats": (SEQ_CMAP, (0, 2), 'log2 observed / expected'),
+            "cells": (SIGNED_CMAP, (-1, 1), 'within-tissue score\n(pole-aligned, SD)')}
+    for k, ax in A.items(): # below the panels, outside the grid (rows stay aligned)
+        if not labels[k]: continue
+        cm, (lo, hi), lab = bars[k]
         b = ax.get_position()
-        cb = fig.colorbar(sm, cax=fig.add_axes([b.x0 + 0.15 * b.width, 0.25 / H, 0.7 * b.width, 0.1 / H]), orientation='horizontal')
+        cb = fig.colorbar(plt.cm.ScalarMappable(cmap=cm, norm=matplotlib.colors.Normalize(lo, hi)),
+                          cax=fig.add_axes([b.x0 + 0.15 * b.width, 0.3 / H, 0.7 * b.width, 0.1 / H]), orientation='horizontal')
         cb.set_label(lab, fontsize=6); cb.ax.tick_params(labelsize=5)
     handles = [Line2D([], [], marker='o', ls='', color=DARK_GREY, markersize=np.sqrt(size(qv)), label=f'q {qv:g}') for qv in (0.05, 0.001)] + \
               [Line2D([], [], marker='o', ls='', markerfacecolor='w', markeredgecolor='k', markersize=6, label=f'both nulls (q < {a.q:g})')]
-    fig.legend(handles=handles, fontsize=6, frameon=False, loc='lower right', ncol=3)
+    if labels["sets"] or labels["cats"]: fig.legend(handles=handles, fontsize=6, frameon=False, loc='lower right', ncol=3) # dot sizes: only with a dot panel
     savefig(fig, fpath)
 
 if __name__ == '__main__':
@@ -229,16 +311,21 @@ if __name__ == '__main__':
     p.add_argument("--top_genes", type=int, default=8)
     p.add_argument("--sets_per_pole", type=int, default=3)
     p.add_argument("--cats_per_pole", type=int, default=3)
+    p.add_argument("--profile", default="types", help="The 4_1 output name for the cell-type / niche profile (embeddings/niches_<NAME>.npz); 'none': skip")
+    p.add_argument("--profile_min_cells", type=int, default=10, help="Cells of a type in a tissue for the tissue to count")
+    p.add_argument("--profile_min_tissues", type=int, default=5, help="Tissues a cell type / niche must be counted in to name a pole")
+    p.add_argument("--cells_per_pole", type=int, default=3)
     a = p.parse_args()
     if a.set_labels and os.path.exists(a.set_labels):
         SET_LABELS.update(pd.read_csv(a.set_labels).set_index('set')['label'].to_dict())
-    rows, set_rows, cat_rows = summarize(a.reasoning_dir, a)
+    rows, set_rows, cat_rows, prof = summarize(a.reasoning_dir, a)
     S = os.path.join(a.reasoning_dir, 'statistics')
     write(os.path.join(S, 'scca_component_summary.csv'), rows)
     write(os.path.join(S, 'scca_component_sets.csv'), set_rows)
     if cat_rows: write(os.path.join(S, 'scca_component_categories.csv'), cat_rows)
-    plot_summary(rows, set_rows, cat_rows, a, os.path.join(a.reasoning_dir, 'plots', 'scca_component_summary' + ('_main' if a.drop_technical else '')))
+    if prof is not None and len(prof): write(os.path.join(S, 'scca_component_cells.csv'), prof.to_dict('records'))
+    plot_summary(rows, set_rows, cat_rows, a, os.path.join(a.reasoning_dir, 'plots', 'scca_component_summary' + ('_main' if a.drop_technical else '')), prof)
     for r in rows:
         print(f'{r["component"]} {r["pole"]} [{r["selected"]} genes, {r["selected_stable"]} in >= 80% of folds] {r["name"]}'
               + (f' (proposed: {r["proposed_name"]})' if r["name"] != r["proposed_name"] else f' ({r["rule"]})'))
-        print(f'    genes: {r["top_genes"]}\n    sets: {r["top_sets"] or "-"}\n    categories: {r["top_categories"] or "-"}')
+        print(f'    genes: {r["top_genes"]}\n    sets: {r["top_sets"] or "-"}\n    categories: {r["top_categories"] or "-"}\n    carried by: {r["carried_by"] or "-"}; niches {r["niches"] or "-"}')

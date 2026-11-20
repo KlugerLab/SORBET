@@ -129,6 +129,7 @@ if __name__ == '__main__':
             center=np.array(opts.center), draws=np.array(opts.draws), y_key=np.array(opts.y_key), seed=np.array(opts.seed))
     print(f'pairs (cells) per fold: {[int(s.n) for s in fold_stats]}')
 
+    torch.manual_seed(opts.seed) # the fits' gate noise (as 5_2)
     results = reasoning.kfold_cv_from_statistics(fold_stats, opts.lambdas, [0.0], center=opts.center, C=1, display=True,
             dev=device, max_iters=opts.max_iters)
     assert results, 'no valid sparsity parameter'

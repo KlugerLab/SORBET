@@ -96,6 +96,7 @@ if __name__ == '__main__':
                      ('curated/smoke.gmt', {"SET_P1": "M0 M1 M2", "SET_P2": "M3 M4 M5", "SET_S1": "M1 M2 M3"})):
         with open(os.path.join(gsets, fp), 'w') as f: f.write(''.join(f'{k}\tsmoke\t' + '\t'.join(v.split()) + '\n' for k, v in sets.items()))
     with open(os.path.join(gsets, 'curated', 'primary.txt'), 'w') as f: f.write('SET_P2\nSET_P1\n')
+    with open(os.path.join(gsets, 'hgnc_symbol_map.tsv'), 'w') as f: f.write('symbol\thgnc_symbol\tkind\thgnc_id\nM0_OLD\tM0\tprevious\tHGNC:0\n') # the symbol map is required
     for model in opts.models:
         rdir = os.path.join(root, f'reasoning_{model}')
         fit = ['1_1_fit_sgc_model.py', os.path.join(root, 'learning'), gdir, 'norm', f'smoke_{model}', '--locations', locs, '--marker', 'm2',

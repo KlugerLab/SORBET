@@ -69,8 +69,37 @@ REGISTRY = [
      "GSEA FDR (pooled NES null) within each group and collection", "NES, leading edge"),
     ("5_3", "all sCCA components x quantities (rho, mean u, mean v)", "label-permutation test of the units' AUROC (two-sided)",
      "Benjamini-Hochberg (permutation_q)", "AUROC with stratified bootstrap 95% CI"),
-    ("5_4", "per collection and component: the gene sets", "GSEA enrichment score against the sCCA null (one-sided z on "
-     "log|ES|); over-representation (hypergeometric)", "Benjamini-Hochberg within each collection", "ES, leading edge"),
+    ("5_4", "per component, side, collection and test: the gene sets", "GSEA enrichment score against random gene sets of the "
+     "same size (p_gene) and against the components of spatially permuted tissue (5_2 null; empirical p of |ES|, p_scca_emp); "
+     "over-representation among the selected genes (hypergeometric)", "Benjamini-Hochberg within each component, side, "
+     "collection and test (q, q_scca)", "NES, leading edge"),
+    ("5_7", "per component, pole and annotation column: the marker categories", "over-representation among the pole's selected "
+     "genes (hypergeometric against the annotated panel)", "Benjamini-Hochberg within the component, pole and column",
+     "ratio observed / expected"),
+    ("5_8", "per tissue: global Moran's I of each component's cell variate; per cell: local Moran's I", "permutation of the "
+     "variate within the tissue (random) and within cell types (layout); conditional permutations for the local I (two-sided p)",
+     "none for the global I (descriptive); Benjamini-Hochberg over each tissue's cells (local I)", "I, I minus the layout "
+     "expectation; I2 and the between-tissue SD (random-effects)"),
+    ("5_8", "label tests: primary, the hotspot fraction per named pole; secondary, outlier fraction, domain size, global I "
+     "and its excess per component", "Mann-Whitney U of the tissues by label (right-censored domain sizes ranked last)",
+     "Benjamini-Hochberg over the poles (primary; technical components left out); within each quantity (secondary)",
+     "Cliff's delta"),
+    ("5_9", "SORBET refitted on k directions (sCCA, PCA, random draws) vs every marker", "corrected resampled t-test of the "
+     "paired split AUROC differences; sCCA against the random draws by rank", "none (pre-specified comparisons; the "
+     "empirical p of the rank is at least 1 / (draws + 1))", "dAUROC; difference from the draws' mean in their SDs"),
+    ("4_4", "CosMx: Responder-like cells (IDWS z > 2) per Non-responder tissue, SD vs PD (primary); other p, region "
+     "presence, clinical columns (secondary)", "Mann-Whitney U (primary, a single pre-specified test); Fisher's exact; "
+     "Kruskal-Wallis / Spearman", "none (primary); Benjamini-Hochberg over the clinical columns", "Cliff's delta with "
+     "bootstrap 95% CI; odds ratio; Spearman rho"),
+    ("4_4", "CosMx: neighbour log2 observed / expected per pair of cell types and hop (expected: states permuted within the "
+     "tissue)", "one-sample Wilcoxon against 0 (enrichment); Mann-Whitney U by label; Kruskal-Wallis by best response",
+     "Benjamini-Hochberg over the pre-specified primary pairs (hop 1), and separately over every pair per hop and test",
+     "Cliff's delta with bootstrap 95% CI"),
+    ("4_4", "CosMx robustness of the relative IDWS and neighbour results", "per slide, leave one tissue out, labels permuted "
+     "within slides (permutation p), thresholds", "none (checks of the primary results)", "Cliff's delta, AUROC"),
+    ("1_12", "Moran's I of the out-of-fold patch logits per tissue: across the cohorts", "Kruskal-Wallis across the cohorts; "
+     "by label within a cohort from 1_8", "none (one test across the cohorts); 1_8's Benjamini-Hochberg within a cohort",
+     "median Moran's I per cohort; Cliff's delta"),
 ]
 
 def load_fit_module():

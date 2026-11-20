@@ -3,20 +3,29 @@ and ROC curves. The statistics are those of the ablation summary (1_3_summarize_
 so the numbers match its tables.
 
 Rows: SORBET (the reference runs, default abl_<dataset>_ref_f_s{seed}_C0.1), the published methods (1_2_fit_published_
-baselines.sh: SPACE-GM, S3-CIMA, CytoCommunity, CellCnn, CITRUS, and Augur with its AUC-weighted combination, _augur; its
-_mean and _cells combinations are supplementary), SORBET without graph columns (--graph_ablation, the ladder's base row:
+baselines.sh: SPACE-GM, S3-CIMA, CytoCommunity, HEIST, NePSTA, CellCnn, CITRUS, and Augur with its AUC-weighted
+combination, _augur; its _mean and _cells combinations are supplementary; HEIST's CosMx run reads the raw counts, so its
+name carries "counts" in place of the key), SORBET without graph columns (--graph_ablation, the ladder's base row:
 table_graph_contribution.tex, the CSV and the supplementary table), and with --include the generic baselines (C 0.1)
 and the clinical biomarkers. Each method is compared with SORBET on the graphs, repeats and seeds both have (the summary's pairing).
 
 Outputs (--out_dir, default outputs/report/):
     performance.csv                     every row: split-mean AUROC (mean over the test splits, then seeds and repeats)
                                         and its SE over repeats; pooled AUROC (out-of-fold predictions of all graphs per
-                                        repeat) with its bootstrap 95% CI over graphs; AUPR, balanced accuracy, Brier, log
+                                        repeat) with its bootstrap 95% CI over graphs; the split-mean average precision (ap: the
+                                        average precision of each test split, averaged as the AUROC) and the SD / SE across
+                                        repeats of both (auroc_sd, ap_sd, ap_se: the SDs of the ROC / PR legends); the pooled
+                                        average precision (boot_ap: per run on the out-of-fold predictions of all graphs,
+                                        averaged over seeds and repeats) with its bootstrap 95% CI over graphs (boot_ap_lo,
+                                        boot_ap_hi; the AUROC's draws: each drawn graph carries its predictions of every seed
+                                        and repeat, the fitted models fixed) and its paired difference to SORBET (boot_d_ap*);
+                                        balanced accuracy, Brier, log
                                         loss, calibration slope / intercept, ECE5; dAUROC vs SORBET with the corrected
                                         resampled t-test (SE, p) and the paired bootstrap CI of the pooled-AUROC difference;
                                         SORBET: its label-permutation p (below)
     table_performance.tex               SORBET and the published methods: AUROC (mean +- SE), pooled AUROC [95% CI],
-                                        AUPR, balanced accuracy; the best per dataset in bold
+                                        average precision (split mean; pooled [95% CI]), balanced accuracy; the best per
+                                        dataset in bold
     table_uncertainty_calibration.tex   dAUROC, p, the bootstrap CI of the difference; Brier, calibration slope /
                                         intercept, ECE5
     table_supplementary.tex             the performance table with every row (Augur's other combinations, --include)
@@ -24,13 +33,15 @@ Outputs (--out_dir, default outputs/report/):
                                         row: refitted with 0 hops): both AUROCs, dAUROC with the corrected resampled t 95%
                                         interval and p, the paired bootstrap CI of the pooled-AUROC difference, and SORBET's
                                         f - a (the same fitted model with its graph-derived columns removed at prediction)
-    table_operating_points.tex          SORBET and the published methods: sensitivity / specificity, PPV / NPV and macro F1
-                                        at --threshold, and at the Youden-J threshold chosen per test split on the other
-                                        splits' out-of-fold predictions (1_3_summarize_ablation.py, yj_*)
+    table_operating_points.tex          SORBET and the published methods: sensitivity / specificity, PPV / NPV, macro and micro F1
+                                        at --threshold, and at the Youden-J threshold chosen per test split: on the split's training
+                                        graphs (their inner out-of-fold predictions; SORBET, marked) or, for methods without
+                                        them, on the other splits' out-of-fold predictions (1_3_summarize_ablation.py, yj_*,
+                                        yj_source)
     pr_curves.{pdf,svg,png}             per dataset (CosMx, IMC, CODEX), the precision-recall curve of each method: the
                                         average of the test folds' precision-recall step curves on a 101-point recall grid
                                         (averaged as the ROC), band +- 1 SD across repeats; the legend gives the
-                                        split-mean AUPR (average precision per test fold) and its SD across repeats;
+                                        split-mean average precision (per test fold) and its SD across repeats;
                                         dashed black: the prevalence (no skill)
     calibration_curves_bins<n>[_sorbet].{pdf,svg,png}   per n of --cal_bins (default 5, 10, 20) and dataset, reliability
                                         diagrams (n equal-width bins of the pooled
@@ -65,9 +76,10 @@ ROC comparison of SORBET with the published methods (table_roc_comparison.tex; C
                   normal. The graphs are the random unit and the fitted models fixed (as the bootstrap)
     Holm          per dataset over the published methods (Augur: its main, AUC-weighted combination), for each test
 The dagger of the performance table marks Holm-adjusted corrected-t p < --alpha.
-Curve style (ROC, PR, calibration): the GeoDataViz red / amber / green palette: SORBET red; the spatial published methods
-(SPACE-GM, S3-CIMA, CytoCommunity) amber and the non-spatial ones (CellCnn, CITRUS, Augur) green, told apart by line
-style; the permuted-label null dark grey, dashed; anything else purple; framed axes with a grey grid.
+Curve style (ROC, PR, calibration): the MetBrewer Egypt palette (_style.EGYPT): SORBET red; the spatial published methods
+developed for spatial proteomics (SPACE-GM, S3-CIMA, CytoCommunity) gold, those developed for spatial transcriptomics
+(HEIST, NePSTA) blue, the non-spatial ones (CellCnn, CITRUS, Augur) green, told apart within a colour by line style; the
+permuted-label null dark grey, dashed; anything else purple; legends in two columns; framed axes with a grey grid.
 Permutation tests of SORBET against the ladder's null rows (1_3_ablation_study.sh, NULL_PERMUTATIONS randomizations
 per repeat, each a seed):
     --null     null_labels   labels permuted within each test fold    H0: no signal
@@ -105,10 +117,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("summarize_ablation", os.path.join(HERE, "1_3_summarize_ablation.py"))
 S = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(S)
 
-DATASETS = {"imc": ("IMC (NSCLC)", "outputs/IMC/learning/", "asinh_c5_rq995"), # name, learning directory, key (presets.sh)
+DATASETS = {"imc": ("IMC (NSCLC)", "outputs/IMC/learning/", "asinh_c5_rq995"), # name, learning directory, the baselines' key (presets.sh BKEY: in the run names of the generic and published baselines)
             "cosmx": ("CosMx (melanoma)", "outputs/CosMx/learning/", "pearson_c5"),
             "codex": ("CODEX (CRC)", "outputs/CODEX/learning/", "log_p100_zc4")}
 PUBLISHED = [("SPACE-GM", "ext_spacegm_{key}{tag}"), ("S3-CIMA", "ext_s3cima_{key}_BG{tag}"), ("CytoCommunity", "ext_cytocommunity_{key}_kmeans10{tag}"),
+             ("HEIST", "ext_heist_nonmarker_all_{heist_input}{tag}"), ("NePSTA", "ext_nepsta_{key}{tag}"),
              ("CellCnn", "ext_cellcnn_{key}{tag}"), ("CITRUS", "ext_citrus_{key}{tag}"), ("Augur", "ext_augur_{key}_kmeans10{tag}_augur")]
 SUPPLEMENTARY = [("Augur (mean)", "ext_augur_{key}_kmeans10{tag}_mean"), ("Augur (cells)", "ext_augur_{key}_kmeans10{tag}_cells")]
 GENERIC = ["prior", "pseudobulk_mean", "pseudobulk_counts", "subgraph_mean", "subgraph_mean_shuffled", "cell_mil", "attention_mil", "composition",
@@ -116,29 +129,48 @@ GENERIC = ["prior", "pseudobulk_mean", "pseudobulk_counts", "subgraph_mean", "su
 METRICS = ["auroc"] + S.POOLED + S.YOUDEN
 PLOT_ORDER = ["cosmx", "imc", "codex"] # the order of the datasets in the figures
 
-# GeoDataViz palettes (Ordnance Survey GeoDataViz Toolkit): RAG for the method curves, the qualitative palette otherwise
+# MetBrewer Egypt for the method curves (also 1_10_overfitting.py), the GeoDataViz qualitative palette otherwise
 import sys; sys.path.insert(0, HERE)
-from _style import GDV, RAG, DARK_GREY, frame # the figures' shared style
-SPATIAL, NON_SPATIAL = ["SPACE-GM", "S3-CIMA", "CytoCommunity"], ["CellCnn", "CITRUS", "Augur"]
+from _style import GDV, EGYPT, DARK_GREY, frame # the figures' shared style
+SPATIAL, SPATIAL_ST, NON_SPATIAL = ["SPACE-GM", "S3-CIMA", "CytoCommunity"], ["HEIST", "NePSTA"], ["CellCnn", "CITRUS", "Augur"]
 _GROUP_LS = ['-', '--', '-.']
 
 def line_style(m: str) -> dict:
-    """Plot style of a method (RAG palette): SORBET red and thick; spatial published methods amber, non-spatial green
-    (line style per method within its group); the permuted-label null dark grey, dashed; anything else purple
+    """Plot style of a method (Egypt palette): SORBET red and thick; spatial published methods for proteomics gold, for
+    transcriptomics blue, non-spatial green (line style per method within its group); the permuted-label null dark grey,
+    dashed; anything else purple
     """
-    if m == "SORBET": return dict(color=RAG["red"], lw=2.4, ls='-', zorder=4)
+    if m == "SORBET": return dict(color=EGYPT["red"], lw=2.4, ls='-', zorder=4)
     if m == "Permuted labels": return dict(color=DARK_GREY, lw=1.3, ls='--', zorder=2)
-    for group, color in ((SPATIAL, RAG["amber"]), (NON_SPATIAL, RAG["green"])):
+    for group, color in ((SPATIAL, EGYPT["gold"]), (SPATIAL_ST, EGYPT["blue"]), (NON_SPATIAL, EGYPT["green"])):
         if m in group: return dict(color=color, lw=1.4, ls=_GROUP_LS[group.index(m)], zorder=3)
     return dict(color=GDV["purple"], lw=1.2, ls='-', zorder=2)
 
-def candidates(L, key, tag, include):
-    """(name, role, pattern) of the rows present in the learning directory (in any repeat)
+def legend_two_columns(ax, **kwargs):
+    """The legend in two columns, column 1: SORBET, the gold (spatial, proteomics) methods and the permuted-label null;
+    column 2: the blue (spatial, transcriptomics) and green (non-spatial) methods, then anything else; a blank entry pads
+    column 1 when the counts differ, so a colour group never splits across the columns (matplotlib fills column-wise)
+    """
+    from matplotlib.lines import Line2D
+    h, l = ax.get_legend_handles_labels()
+    rank = {m: i for i, m in enumerate(["SORBET", *SPATIAL, "Permuted labels", *SPATIAL_ST, *NON_SPATIAL])}
+    method = lambda lab: next((m for m in sorted(rank, key=len, reverse=True) if lab == m or lab.startswith(m + ' ')), None)
+    order = sorted(range(len(l)), key=lambda i: rank.get(method(l[i]), len(rank)))
+    first = [i for i in order if rank.get(method(l[i]), len(rank)) <= rank["Permuted labels"]]
+    second = [i for i in order if i not in first]
+    blank = Line2D([], [], alpha=0)
+    hs = [h[i] for i in first] + [blank] * max(0, len(second) - len(first)) + [h[i] for i in second]
+    ls = [l[i] for i in first] + [''] * max(0, len(second) - len(first)) + [l[i] for i in second]
+    ax.legend(hs, ls, ncol=2, **kwargs)
+
+def candidates(L, key, tag, include, ds):
+    """(name, role, pattern) of the rows present in the learning directory (in any repeat) of dataset ds
     """
     present = set()
     for perf in (os.path.join(L, d, 'perf') for d in os.listdir(L) if d.startswith('repeat_')):
         if os.path.isdir(perf): present |= set(os.listdir(perf))
-    out = [(n, "published", p.format(key=key, tag=tag)) for n, p in PUBLISHED] + [(n, "supplementary", p.format(key=key, tag=tag)) for n, p in SUPPLEMENTARY]
+    heist_input = 'counts' if ds == 'cosmx' else key # HEIST's CosMx input: the raw counts (its own normalization)
+    out = [(n, "published", p.format(key=key, tag=tag, heist_input=heist_input)) for n, p in PUBLISHED] + [(n, "supplementary", p.format(key=key, tag=tag)) for n, p in SUPPLEMENTARY]
     if "generic" in include:
         for b in GENERIC:
             run = next((r for r in (f'bl_{b}_{key}', f'bl_{b}_{key}_C0.1') if r in present), None)
@@ -337,7 +369,7 @@ if __name__ == '__main__':
         null = nulls.get("labels", (None, {}))[1]
         extra = [(NULLS[k][0], "null" if k == "labels" else "control", pat) for k, (pat, _) in nulls.items()]
         if a.graph_ablation: extra = [("Without graph columns", "graph_ablation", a.graph_ablation.format(dataset=ds))] + extra
-        for mname, role, pattern in [("SORBET", "reference", a.reference.format(dataset=ds))] + candidates(L, key, a.tag, a.include) + extra:
+        for mname, role, pattern in [("SORBET", "reference", a.reference.format(dataset=ds))] + candidates(L, key, a.tag, a.include, ds) + extra:
             data = ref if role == "reference" else (next((d for p_, d in nulls.values() if p_ == pattern), None) if role in ("null", "control")
                     else S.collect(L, pattern, None, a.threshold))
             rdata, rref, note = S.pair(data, ref, a.threshold)
@@ -345,9 +377,12 @@ if __name__ == '__main__':
             res = S.summarize(rdata, rref, METRICS)
             boot = S.bootstrap(rdata, rref, a.n_boot, a.seed, ref_boot)
             pr = list(S.per_repeat(rdata, "auroc").values())
+            pa = list(S.per_repeat(rdata, "aupr").values()) # split-mean average precision per repeat (seeds averaged), as the PR legends
             row = {"dataset_key": ds, "dataset": name, "method": mname, "role": role, "run": pattern, **res, **boot,
                    "auroc_se": float(np.std(pr, ddof=1) / np.sqrt(len(pr))) if len(pr) > 1 else np.nan,
-                   "auroc_sd": float(np.std(pr, ddof=1)) if len(pr) > 1 else np.nan, "pairing_note": note}
+                   "auroc_sd": float(np.std(pr, ddof=1)) if len(pr) > 1 else np.nan,
+                   "yj_source": S.yj_source(rdata), "ap": res["aupr"], "ap_se": float(np.std(pa, ddof=1) / np.sqrt(len(pa))) if len(pa) > 1 else np.nan,
+                   "ap_sd": float(np.std(pa, ddof=1)) if len(pa) > 1 else np.nan, "pairing_note": note}
             if role == "reference" and null: row.update(permutation_test(null, rref, per_seed=False))
             if role == "published": row.update(delong_paired(rdata, rref))
             if role == "reference":
@@ -378,9 +413,9 @@ if __name__ == '__main__':
                   f'(Holm {fmt(r["p_auroc_holm"])}); pooled d {fmt(r.get("delong_d_auroc"), sign=True)} DeLong z {fmt(r.get("delong_z"), 2, sign=True)} '
                   f'p {fmt(r.get("delong_p"), 4)} (Holm {fmt(r["delong_p_holm"], 4)})')
 
-    keys = ["dataset", "method", "role", "run", "seeds", "repeats", "auroc", "auroc_se", "boot_graphs", "boot_auroc", "boot_auroc_lo", "boot_auroc_hi",
-            "aupr", "balanced_accuracy", "f1", "f1_macro", "f1_micro", "sensitivity", "specificity", "ppv", "npv", "brier", "logloss",
-            "cal_slope", "cal_intercept", "ece5", *S.YOUDEN,
+    keys = ["dataset", "method", "role", "run", "seeds", "repeats", "auroc", "auroc_se", "auroc_sd", "boot_graphs", "boot_auroc", "boot_auroc_lo", "boot_auroc_hi",
+            "ap", "ap_se", "ap_sd", "boot_ap", "boot_ap_lo", "boot_ap_hi", "boot_d_ap", "boot_d_ap_lo", "boot_d_ap_hi", "balanced_accuracy", "f1", "f1_macro", "f1_micro", "sensitivity", "specificity", "ppv", "npv", "brier", "logloss",
+            "cal_slope", "cal_intercept", "ece5", *S.YOUDEN, "yj_source",
             "f_minus_a", "d_auroc", "d_auroc_split", "se_auroc", "sec_auroc", "p_auroc", "p_auroc_holm", "n_split_diffs", "boot_d_auroc", "boot_d_auroc_lo", "boot_d_auroc_hi",
             "delong_graphs", "delong_d_auroc", "delong_se", "delong_z", "delong_p", "delong_p_holm",
             "perm_p_auroc", "perm_p_auroc_pooled", "perm_n", "null_auroc_mean", "null_auroc_q95", "null_auroc_pooled_mean", "null_auroc_pooled_q95", "pairing_note"]
@@ -394,10 +429,14 @@ if __name__ == '__main__':
     sig = lambda r: '$^{\\dagger}$' if r["role"] == "published" and np.isfinite(r.get("p_auroc_holm", np.nan)) and r["p_auroc_holm"] < a.alpha else ''
     perf_cols = [("AUROC", lambda r: f'{fmt(r["auroc"])} $\\pm$ {fmt(r["auroc_se"])}{sig(r)}', "auroc"),
                  ("Pooled AUROC [95\\% CI]", lambda r: f'{fmt(r.get("boot_auroc"))} [{fmt(r.get("boot_auroc_lo"))}, {fmt(r.get("boot_auroc_hi"))}]', "boot_auroc"),
-                 ("AUPR", lambda r: fmt(r["aupr"]), "aupr"), ("Bal. acc.", lambda r: fmt(r["balanced_accuracy"]), "balanced_accuracy")]
+                 ("Average precision", lambda r: fmt(r["ap"]), "ap"),
+                 ("Pooled AP [95\\% CI]", lambda r: f'{fmt(r.get("boot_ap"))} [{fmt(r.get("boot_ap_lo"))}, {fmt(r.get("boot_ap_hi"))}]', "boot_ap"),
+                 ("Bal. acc.", lambda r: fmt(r["balanced_accuracy"]), "balanced_accuracy")]
     notes = ('AUROC: mean over the test splits of 5-fold cross-validation, then seeds and repeats, $\\pm$ SE over repeats; pooled '
-             'AUROC: on the out-of-fold predictions of all graphs per repeat, with a bootstrap 95\\% CI over graphs. AUPR: the mean '
-             f'average precision of the test splits (as the AUROC); balanced accuracy (threshold {a.threshold:g}) on the pooled predictions. Bold: the best per dataset. '
+             'AUROC: on the out-of-fold predictions of all graphs per repeat, with a bootstrap 95\\% CI over graphs. Average precision: the mean '
+             'over the test splits (as the AUROC); pooled AP: the average precision on the out-of-fold predictions of all graphs per repeat, '
+             'averaged over seeds and repeats, with a bootstrap 95\\% CI over graphs (each drawn graph carries its predictions of every seed '
+             f'and repeat; the fitted models are fixed); balanced accuracy (threshold {a.threshold:g}) on the pooled predictions. Bold: the best per dataset. '
              f'$^{{\\dagger}}$: AUROC differs from SORBET (corrected resampled $t$-test, Holm-adjusted over the published methods, $p < {a.alpha:g}$; Table '
              '\\ref{tab:roc_comparison}). Each method is compared on the graphs, repeats and seeds it shares with SORBET.')
     perm = [r for r in rows if r["role"] == "reference" and "perm_p_auroc" in r]
@@ -439,29 +478,40 @@ if __name__ == '__main__':
     pair_ = lambda r, a_, b_: f'{fmt(r.get(a_), 2)} / {fmt(r.get(b_), 2)}'
     op_cols = [(f"Sens / Spec ({a.threshold:g})", lambda r: pair_(r, "sensitivity", "specificity"), None),
                (f"PPV / NPV ({a.threshold:g})", lambda r: pair_(r, "ppv", "npv"), None),
-               ("Macro F1", lambda r: fmt(r.get("f1_macro"), 2), "f1_macro"),
-               ("Youden $t$", lambda r: fmt(r.get("yj_threshold"), 2), None),
+               (f"Macro F1 ({a.threshold:g})", lambda r: fmt(r.get("f1_macro"), 2), "f1_macro"),
+               (f"Micro F1 ({a.threshold:g})", lambda r: fmt(r.get("f1_micro"), 2), None),
+               ("Youden $t$", lambda r: fmt(r.get("yj_threshold"), 2) + ('$^{\\ddagger}$' if r.get("yj_source") == "inner" else ''), None),
                ("Sens / Spec (YJ)", lambda r: pair_(r, "yj_sensitivity", "yj_specificity"), None),
                ("PPV / NPV (YJ)", lambda r: pair_(r, "yj_ppv", "yj_npv"), None),
+               ("Macro F1 (YJ)", lambda r: fmt(r.get("yj_f1_macro"), 2), None),
                ("Bal. acc. (YJ)", lambda r: fmt(r.get("yj_balanced_accuracy"), 2), "yj_balanced_accuracy")]
     op_notes = (f'Operating points on the pooled out-of-fold predictions per repeat, averaged over seeds and repeats: at the '
                 f'probability threshold {a.threshold:g} (the calibrated probabilities), and at the threshold maximizing Youden\'s $J$ '
-                '(sensitivity + specificity $-$ 1), chosen for each test split on the out-of-fold predictions of the other '
+                '(sensitivity + specificity $-$ 1), chosen for each test split (YJ; $t$: the mean threshold). $^{\\ddagger}$: chosen on the '
+                'training graphs of the split, from their inner out-of-fold predictions (each training graph predicted by the inner '
+                'model that did not train on it, through the split\'s calibration); no test graph of the split enters its threshold. '
+                'Otherwise: chosen on the out-of-fold predictions of the other '
                 'splits of its repeat: a graph\'s prediction does not set its own threshold, its label enters only through the '
-                'other splits\' models (YJ; $t$: the mean threshold). Macro F1: the '
+                'other splits\' models. Macro F1: the '
                 'mean of the F1 scores with either class as the positive one (micro F1 equals the accuracy here). Bold: the best per dataset.')
     with open(os.path.join(a.out_dir, 'table_operating_points.tex'), 'w') as f:
         f.write(latex_table(main, a.datasets, op_cols, 'Operating points of SORBET and published methods.', 'tab:operating_points', op_notes))
     supp = [r for r in rows if r["role"] not in ("null", "control")] + [r for r in rows if r["role"] in ("null", "control")] # the nulls last per dataset
     supp = sorted(supp, key=lambda r: a.datasets.index(r["dataset_key"]))
     with open(os.path.join(a.out_dir, 'table_supplementary.tex'), 'w') as f:
-        f.write(latex_table(supp, a.datasets, perf_cols, 'Classification performance of every method, including Augur\'s alternative combinations'
+        pfmt_ = lambda p: '$<$0.001' if isinstance(p, (int, float)) and p < 0.001 else fmt(p)
+        delta_ = lambda r: ('ref' if r["role"] == "reference" else '--' if r["role"] in ("null", "control") or not (isinstance(r.get("sec_auroc"), (int, float)) and np.isfinite(r["sec_auroc"]))
+                            else f'{fmt(r.get("d_auroc_split", r["d_auroc"]), sign=True)} [{fmt(r.get("sec_auroc"))}], {pfmt_(r.get("p_auroc"))}')
+        supp_cols = perf_cols + [("$\\Delta$AUROC [SE], $p$", delta_, None)] # Table 5 only; table_performance keeps perf_cols
+        f.write(latex_table(supp, a.datasets, supp_cols, 'Classification performance of every method, including Augur\'s alternative combinations'
                             + (' and the ' + ' and '.join(a.include) + ' baselines' if a.include else '') + '.', 'tab:performance_supplementary',
                             notes + ' Augur (mean / cells): the unweighted / cell-count-weighted combinations of its cell-type predictions '
                             '(main tables: weighted by the training Augur AUC). Permuted labels: SORBET refitted on permuted graph labels '
                             '(each run scored against its own labels): the performance expected without signal. Shuffled cells: '
                             'refitted with the features permuted across each graph\'s cells (composition kept). Rewired graph: refitted '
-                            'with the cell graph rewired at random, degrees kept (the patches unchanged).'))
+                            'with the cell graph rewired at random, degrees kept (the patches unchanged). $\\Delta$AUROC: the method minus '
+                            'SORBET on the split-mean AUROC, paired by split, with the corrected resampled $t$-test SE (Nadeau \\& Bengio '
+                            '2003) and its unadjusted $p$ (ref: SORBET; --: nulls and controls).'))
     ctrl_cols = [("$N$", lambda r: f'{r["perm_n"]} {r["perm_unit"]}s', None),
                  ("Null AUROC [2.5, 97.5\\%]", lambda r: f'{fmt(r.get("null_auroc_mean"))} [{fmt(r.get("null_auroc_lo"))}, {fmt(r.get("null_auroc_hi"))}]', None),
                  ("SORBET $-$ null", lambda r: fmt(r["d_null"], sign=True), None),
@@ -529,14 +579,12 @@ if __name__ == '__main__':
                 loc = 'lower left'
             ax.set(xlim=(0, 1), ylim=(0, 1.01), aspect='equal', title=DATASETS[ds][0])
             frame(ax)
-            h, l = ax.get_legend_handles_labels() # SORBET first in the legend (drawn last, on top)
-            order = sorted(range(len(l)), key=lambda i: not l[i].startswith("SORBET "))
-            ax.legend([h[i] for i in order], [l[i] for i in order], fontsize=6.5, loc=loc, frameon=True, framealpha=0.85, edgecolor='0.8')
+            legend_two_columns(ax, fontsize=6.5, loc=loc, frameon=True, framealpha=0.85, edgecolor='0.8') # SORBET first (drawn last, on top)
         def save(fig, name):
             for ext in ('pdf', 'svg', 'png'): fig.savefig(os.path.join(a.out_dir, f'{name}.{ext}'), bbox_inches='tight', dpi=300)
             plt.close(fig)
         note = {"roc": 'Vertical average of the test folds\' ROC curves; band: +- 1 SD across repeats; legend: split-mean AUROC, mean (SD across repeats); dashed: no skill',
-                "pr": 'Average of the test folds\' precision-recall curves; band: +- 1 SD across repeats; legend: split-mean AUPR, mean (SD across repeats); dashed: prevalence (no skill)'}
+                "pr": 'Average of the test folds\' precision-recall curves; band: +- 1 SD across repeats; legend: split-mean average precision, mean (SD across repeats); dashed: prevalence (no skill)'}
         for kind, name in (("roc", "roc_curves"), ("pr", "pr_curves")): # one row, bands
             fig, axes = plt.subplots(1, len(shown), figsize=(4.4 * len(shown), 4.4), squeeze=False)
             for ax, ds in zip(axes[0], shown): draw(ax, ds, kind, band=True)
@@ -546,7 +594,7 @@ if __name__ == '__main__':
         fig.subplots_adjust(hspace=0.3)
         for c, ds in enumerate(shown):
             draw(axes[0, c], ds, "roc", band=True); draw(axes[1, c], ds, "pr", band=True)
-        fig.text(0.5, 0.0, 'Averages of the test folds\' ROC / PR curves; bands: +- 1 SD across repeats; legends: split-mean AUROC / AUPR, mean (SD across repeats); black dashed: no skill', ha='center', fontsize=7)
+        fig.text(0.5, 0.0, 'Averages of the test folds\' ROC / PR curves; bands: +- 1 SD across repeats; legends: split-mean AUROC / average precision, mean (SD across repeats); black dashed: no skill', ha='center', fontsize=7)
         save(fig, 'roc_pr_grid')
         for ds in shown: # per dataset, no bands
             for kind in ("roc", "pr"):
@@ -570,9 +618,7 @@ if __name__ == '__main__':
                     ax.plot([0, 1], [0, 1], color='k', lw=1.4, ls='--', zorder=1) # perfect calibration
                     ax.set(xlim=(0, 1), ylim=(0, 1), xlabel='Predicted probability', ylabel='Observed fraction', title=DATASETS[ds][0], aspect='equal')
                     frame(ax)
-                    h, l = ax.get_legend_handles_labels()
-                    order = sorted(range(len(l)), key=lambda i: not l[i].startswith("SORBET "))
-                    ax.legend([h[i] for i in order], [l[i] for i in order], fontsize=6, loc='upper left', frameon=True, framealpha=0.85, edgecolor='0.8')
+                    legend_two_columns(ax, fontsize=6, loc='upper left', frameon=True, framealpha=0.85, edgecolor='0.8')
                 fig.text(0.5, -0.02, f'{bins} equal-width bins of the out-of-fold probabilities of all runs; bars: Wilson 95% intervals (on the graphs '
                          f'per bin){"" if flavour == "all" else ", SORBET only"}; dashed: perfect calibration', ha='center', fontsize=7)
                 name = f'calibration_curves_bins{bins}' + ('' if flavour == "all" else '_sorbet')

@@ -10,14 +10,17 @@ row-standardized. Positions: 2_2's cell file (um).
    character clustered / random / dispersive) and within each cell type (4_0 states, --states; layout: what the
    cell-type layout alone gives; excess = I - I_layout). Note: across tissues the global I tracks 5_3's coupling rho
    closely (a smooth variate makes its patch mean follow it), so its label association is not separate evidence.
-   Cohort heterogeneity (do tissues differ in how much the component forms domains?): a random-effects meta-analysis of
-   the per-tissue I with each tissue's SE from its random null: the weighted mean, Cochran's Q, I2 (the share of the
-   spread beyond the tissues' own uncertainty), the between-tissue SD, and per tissue its deviation from the weighted
-   mean in SEs (tissues beyond +-2). The permutation SE ignores the variate's own autocorrelation and so understates the
-   uncertainty: I2 is an upper bound, the between-tissue SD against the within SE is the readout.
+   Cohort heterogeneity (do tissues differ in how much the component forms domains?): the per-tissue I with each
+   tissue's SE from its random null: the inverse-variance (fixed-effect) weighted mean, Cochran's Q, I2 (the share of the
+   spread beyond the tissues' own uncertainty), the between-tissue SD (DerSimonian-Laird tau), and per tissue its
+   deviation from the weighted mean in its own SEs (tissues beyond +-2). The permutation SE ignores the variate's own
+   autocorrelation and so understates the uncertainty: I2 is an upper bound, the between-tissue SD against the within SE
+   is the readout. When the between-tissue SD is far above the SEs (as here), nearly every tissue lies beyond +-2: the
+   counts above / below are not informative then.
 2. Local Moran's I (LISA; which pole forms domains, and where), per cell: I_i = z_i (W z)_i with z the variate
    standardized within the tissue, against conditional permutations (the cell's value fixed, its neighbours drawn at
-   random from the tissue's other cells; --n_perm_local; p folded one-sided as usual), BH over the tissue's cells (q <
+   random, with replacement, from the tissue's other cells; --n_perm_local; p two-sided: twice the tail on the observed
+   I_i's side, at most 1, since that side is chosen from the data), BH over the tissue's cells (q <
    --alpha). Categories: + hotspot (z > 0 among high neighbours: the + pole forms a domain), - hotspot (low among low),
    outlier (high among low or low among high: the dispersive pattern), none. Per tissue: the fraction of cells in each.
 3. Correlogram (how large the domains are): Moran's I at graph lag h = 1..--max_hop (the cells exactly h steps away on
@@ -26,8 +29,9 @@ row-standardized. Positions: 2_2's cell file (um).
    tissue runs out of cells at a lag; NaN when lag-1 I is not positive (no domains to measure).
 
 Label tests (units: tissues; Mann-Whitney, Cliff's delta label 1 vs 0):
-    primary     the hotspot fraction of each named pole (5_7's scca_component_summary.csv; technical components left
-                out), BH over the poles. Pre-specified
+    primary     the hotspot fraction of each pole of every non-technical component (named from 5_7's
+                scca_component_summary.csv, poles named "Unclear" included; technical components left out), BH over the
+                poles. Pre-specified
     secondary   the outlier fraction, the domain size and the global I and its excess per component (BH within each).
                 Right-censored domain sizes stay in the test, ranked above every observed size and tied with each other
 
@@ -109,8 +113,9 @@ def summarize(I, null, alpha):
 
 # ---------------------------------------------------------------------------------------------------------------- local
 def lisa(z: np.ndarray, A: sp.csr_matrix, P: int, rng, batch: int = 100):
-    """Local Moran's I of the standardized z with conditional permutation p-values (folded, one-sided): per cell, its
-    neighbours replaced by deg random other cells of the tissue
+    """Local Moran's I of the standardized z with two-sided conditional permutation p-values (twice the add-one tail on
+    the side of the observed I_i, at most 1: the side is chosen from the data, so the one-sided tail alone would halve
+    p): per cell, its neighbours replaced by deg random other cells of the tissue
     """
     n = len(z); deg = np.asarray(A.sum(1)).ravel().astype(int); D = max(int(deg.max()), 1)
     lag = (A @ z) / np.maximum(deg, 1)
@@ -123,7 +128,7 @@ def lisa(z: np.ndarray, A: sp.csr_matrix, P: int, rng, batch: int = 100):
         lp = (z[idx] * mask[None]).sum(2) # B x n
         Ip = z[None] * lp
         count += np.where(Ii >= 0, (Ip >= Ii[None]).sum(0), (Ip <= Ii[None]).sum(0))
-    p = (1 + count) / (1 + P)
+    p = np.minimum(1.0, 2 * (1 + count) / (1 + P))
     return Ii, lag, p
 
 def categories(z, lag, q, alpha) -> np.ndarray:
@@ -153,7 +158,7 @@ def component_names(rd: str, Cn: int):
     S = pd.read_csv(fp).fillna('') if os.path.exists(fp) else None
     out = []
     for c in range(Cn):
-        if S is None: # no 5_7 summary (IMC, CODEX): the poles by sign
+        if S is None: # no 5_7 summary: the poles by sign
             out.append({"label": f'C{c + 1}', "poles": {"+": "+ pole", "-": "- pole"}, "technical": False}); continue
         s = S[S.component == f'C{c + 1}']
         tech = bool(len(s) and int(s.technical.iloc[0]))
@@ -314,7 +319,7 @@ if __name__ == '__main__':
     p.add_argument("--k", type=int, default=6, help="Neighbours of the spatial weights (the model's graph: 6)")
     p.add_argument("--n_perm", type=int, default=199, help="Permutations of the global Moran's I")
     p.add_argument("--n_perm_local", type=int, default=10000, help="Conditional permutations of the local Moran's I (with BH over a tissue's cells, a tissue needs about "
-                   "0.2%% of its cells at the p floor before any cell can be called at 10000, 2%% at 999)")
+                   "0.4%% of its cells at the two-sided p floor, 2 / (1 + n), before any cell can be called at 10000, 4%% at 999)")
     p.add_argument("--max_hop", type=int, default=10, help="Lags of the correlogram (graph steps)")
     p.add_argument("--states", default="types", help="4_0 cell states (statistics/cell_states_<NAME>.csv) for the layout null; 'none': no layout null")
     p.add_argument("--alpha", type=float, default=0.05)

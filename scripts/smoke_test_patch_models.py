@@ -272,6 +272,25 @@ if __name__ == '__main__':
         assert all(abs(mt[k] - v) < 1e-12 for k, v in ok.items()), mt
         from sklearn.metrics import average_precision_score, roc_auc_score
         assert abs(mt['aupr_pooled'] - average_precision_score(y, p)) < 1e-12 and abs(mt['auroc_pooled'] - roc_auc_score(y, p)) < 1e-12
+        # the bootstrap's average precision == sklearn's on every draw (tied predictions included; no positive: nan)
+        brng = np.random.default_rng(3)
+        Pb, Yb = np.round(brng.random((3, 12)), 1), (brng.random((3, 12)) < 0.4).astype(int)
+        bidx = brng.integers(0, 12, (50, 12))
+        got = sm.boot_aps(Pb, Yb, bidx)
+        for b in range(50):
+            vals = [average_precision_score(y_[bidx[b]], p_[bidx[b]]) if y_[bidx[b]].any() else np.nan for p_, y_ in zip(Pb, Yb)]
+            assert (np.isnan(got[b]) and np.isnan(vals).any()) or abs(got[b] - np.mean(vals)) < 1e-12, (b, got[b], vals)
+        # Youden threshold: on the split's training graphs when their inner predictions are given, else on the other splits
+        sp = {0: (['a', 'b', 'c', 'd'], np.array([1, 1, 0, 0]), np.array([0.9, 0.6, 0.55, 0.1])),
+              1: (['e', 'f', 'g', 'h'], np.array([1, 0, 1, 0]), np.array([0.8, 0.3, 0.7, 0.2]))}
+        other = sm.youden_metrics(sp) # split 0: threshold 0.5 (split 1), c a false positive; split 1: 0.575 (split 0), all right
+        assert abs(other['yj_threshold'] - np.mean([0.5, 0.575])) < 1e-12 and abs(other['yj_specificity'] - 0.75) < 1e-12 and other['yj_sensitivity'] == 1.0, other
+        inner = {0: (np.array([1, 0, 1, 0]), np.array([0.95, 0.7, 0.8, 0.3])), 1: (np.array([1, 0]), np.array([0.4, 0.1]))}
+        inn = sm.youden_metrics(sp, inner) # split 0: 0.75 -> b missed; split 1: 0.25 -> f a false positive
+        assert abs(inn['yj_threshold'] - np.mean([0.75, 0.25])) < 1e-12 and abs(inn['yj_sensitivity'] - 0.75) < 1e-12 and abs(inn['yj_specificity'] - 0.75) < 1e-12, inn
+        e_in, e_out = sm.entry(sp, None, 0.5, inner), sm.entry(sp, None, 0.5, {0: inner[0]}) # an incomplete set of inner files: the other splits
+        assert e_in['yj_source'] == 'inner' and e_out['yj_source'] == 'other_folds' and e_out['yj_threshold'] == other['yj_threshold']
+        assert sm.yj_source({(0, 0): e_in, (1, 0): e_out}) == 'mixed' and sm.yj_source({(0, 0): e_in}) == 'inner'
         return 'weighted quantile' + (' == the screens\' wquantile' if ref_q else '') + '; mixture readout + calibration; fixed mixture; rewiring keeps degrees and partitions, replaces the edges; subsample; metrics'
     check('ablation pieces', ablation_pieces)
 

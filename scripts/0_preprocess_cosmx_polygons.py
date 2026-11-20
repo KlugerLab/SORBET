@@ -19,7 +19,7 @@ def graph_vertices(graphs_directory: str) -> dict:
     """graph id -> the set of its cell ids
     """
     out = dict()
-    for fname in sorted(os.listdir(graphs_directory)):
+    for fname in data_handling.graph_files(graphs_directory):
         out[os.path.splitext(fname)[0]] = set(data_handling.load_omicsgraph(os.path.join(graphs_directory, fname)).vertices)
     return out
 
