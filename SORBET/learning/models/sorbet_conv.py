@@ -1,24 +1,46 @@
-"""Learned-convolution patch models (ConvSorbet): SGCSorbet (sorbet_sgc.py) with the parameter-free propagation replaced
-by learned message-passing layers on the cell graph; everything after the cell embedding (per-patch statistics mixture,
-standardization, linear head, readout, calibration) is the shared PatchSorbet's (sorbet_sgc.py). The screens' learned-convolution rows
-are conv = sage.
+"""Define the learned-convolution patch models.
 
-Cell embedding: [x | h_1 | ... | h_L] of the standardized cells (jumping), h_l = GELU(conv_l(dropout(h_{l-1}))) with
-`hidden` channels, conv among
-    sage    SAGEConv (Hamilton et al. 2017), neighbour aggregation `aggr` (mean, max or meanmax)
-    gcn     GCNConv (Kipf & Welling 2017), symmetric normalization with self-loops
-    gin     GINConv (Xu et al. 2019), MLP Linear-GELU-Linear, learned epsilon
-    gat     GATConv (Velickovic et al. 2018), `heads` heads of hidden / heads channels (concatenated)
-    gatv2   GATv2Conv (Brody et al. 2022), as gat
-Edge dropout `edge_dropout` per training step (undirected). The conv columns are the graph-derived ones (ablated by
-forward_full(..., ablate=True)). L2: l2_penalty on the head's input columns, conv_l2 (default l2_penalty) on the conv
-weights (all parameters with >= 2 dimensions) and the head's conv columns.
+ConvSorbet is SGCSorbet (sorbet_sgc.py) with the parameter-free propagation
+replaced by learned message-passing layers on the cell graph. Everything
+after the cell embedding (per-patch statistics mixture, standardization,
+linear head, readout, calibration) is that of the shared PatchSorbet
+(sorbet_sgc.py).
 
-The embedding has learned weights, so there is no cached (fast) version: train with
-train_hierarchical.train_hierarchical_model or ../train_sgc.py fit_sgc_crossfit (select_epochs: learned layers overfit
-small cohorts within few epochs). Defaults: bn_momentum 1 (the standardization's running statistics = the last
-training step's: unbiased at early checkpoints). Aliases: SAGEPatchSorbet, GCNPatchSorbet, GINPatchSorbet,
-GATPatchSorbet, GATv2PatchSorbet (conv fixed; explicit subclasses).
+Cell embedding:
+    The embedding is [x | h_1 | ... | h_L] of the standardized cells
+    (jumping connections), where h_l = GELU(conv_l(dropout(h_{l-1}))) has
+    hidden channels. conv is one of:
+
+        sage   SAGEConv (Hamilton et al. 2017), with the neighbor
+               aggregation aggr (mean, max or meanmax).
+        gcn    GCNConv (Kipf & Welling 2017), symmetric normalization with
+               self-loops.
+        gin    GINConv (Xu et al. 2019), with the MLP Linear-GELU-Linear
+               and a learned epsilon.
+        gat    GATConv (Velickovic et al. 2018), with heads heads of
+               hidden / heads channels, concatenated.
+        gatv2  GATv2Conv (Brody et al. 2022), as gat.
+
+    Edge dropout (edge_dropout) is applied per training step to undirected
+    edges. The conv columns are the graph-derived ones, ablated by
+    forward_full(..., ablate=True).
+
+Regularization:
+    l2_penalty acts on the head's input columns. conv_l2 (default
+    l2_penalty) acts on the conv weights (all parameters with >= 2
+    dimensions) and on the head's conv columns.
+
+Training:
+    The embedding has learned weights, so there is no cached version. Train
+    with SORBET.learning.train_hierarchical.train_hierarchical_model or
+    SORBET.learning.train_sgc.fit_sgc_crossfit. Use select_epochs with the
+    latter, because learned layers overfit small cohorts within few epochs.
+    bn_momentum defaults to 1. The running statistics of the
+    standardization are then those of the last training step, which is
+    unbiased at early checkpoints.
+
+SAGEPatchSorbet, GCNPatchSorbet, GINPatchSorbet, GATPatchSorbet and
+GATv2PatchSorbet are explicit subclasses with conv fixed.
 """
 from typing import List, Optional, Sequence
 
@@ -34,7 +56,20 @@ from .sorbet_sgc import PatchSorbet
 _AGGR = {"mean": "mean", "max": "max", "meanmax": ["mean", "max"]}
 
 def conv_layer(conv: str, i: int, o: int, aggr: str = "mean", heads: int = 4):
-    """One message-passing layer i -> o channels (see module docstring)
+    """Return one message-passing layer.
+
+    Args:
+        conv: Layer type, "sage", "gcn", "gin", "gat" or "gatv2" (see the
+            module docstring).
+        i: Number of input channels.
+        o: Number of output channels.
+        aggr: Neighbor aggregation of sage, "mean", "max" or "meanmax".
+        heads: Attention heads of gat and gatv2.
+
+    Raises:
+        AssertionError: If o is not a multiple of heads for gat or gatv2.
+        KeyError: If aggr is unknown for sage.
+        ValueError: If conv is unknown.
     """
     if conv == "sage": return SAGEConv(i, o, aggr=_AGGR[aggr])
     if conv == "gcn": return GCNConv(i, o)
@@ -45,7 +80,31 @@ def conv_layer(conv: str, i: int, o: int, aggr: str = "mean", heads: int = 4):
     raise ValueError(f'Unknown conv {conv}; use sage, gcn, gin, gat or gatv2')
 
 class ConvSorbet(PatchSorbet):
-    """See module docstring
+    """Score tissue patches with learned graph convolutions of the cells.
+
+    The module docstring describes the model.
+
+    Args:
+        in_channel: Number of input features per cell.
+        conv: Layer type, "sage", "gcn", "gin", "gat" or "gatv2".
+        layers: Number of message-passing layers.
+        hidden: Width of each message-passing layer.
+        aggr: Neighbor aggregation of sage, "mean", "max" or "meanmax".
+        heads: Attention heads of gat and gatv2. hidden must be a multiple
+            of heads.
+        dropout: Dropout probability on the input of each layer.
+        edge_dropout: Probability of dropping an undirected edge in a
+            training step.
+        conv_l2: L2 penalty of the conv weights and of the head's conv
+            columns. None uses l2_penalty.
+        stats, learn_mixture, pool_stats, readout, instance_weight,
+            head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
+            random_seed: As SGCSorbet. bn_momentum defaults to 1.0 here.
+
+    Raises:
+        AssertionError: If hidden is not a multiple of heads for gat or
+            gatv2, or an argument shared with SGCSorbet is invalid.
+        ValueError: If conv is unknown.
     """
 
     def __init__(self,
@@ -70,17 +129,6 @@ class ConvSorbet(PatchSorbet):
             input_sd: Optional[Sequence[float]] = None,
             random_seed: Optional[int] = None
             ):
-        """
-        Args:
-            in_channel: number of input features per cell
-            conv: sage, gcn, gin, gat or gatv2
-            layers, hidden: message-passing layers and their width
-            aggr: sage's neighbour aggregation (mean, max, meanmax)
-            heads: attention heads (gat, gatv2)
-            dropout: on each layer's input; edge_dropout: per training step
-            conv_l2: L2 of the conv weights and conv-derived head columns (None: l2_penalty)
-            others: as SGCSorbet
-        """
         super().__init__()
         if random_seed is not None: torch.manual_seed(random_seed)
         self.conv, self.layers, self.hidden, self.aggr, self.heads = conv, layers, hidden, aggr, heads
@@ -92,10 +140,22 @@ class ConvSorbet(PatchSorbet):
                 n_columns=in_channel + layers * hidden, learn_mixture=learn_mixture, pool_stats=pool_stats)
 
     def config(self) -> tuple:
+        """Return the convolution family, input width and layer settings."""
         return ("conv", self.in_channel, self.conv, self.layers, self.hidden, self.aggr, self.heads)
 
     def cell_columns(self, x: Tensor, edge_index: Tensor, batch: Optional[Tensor] = None, pos: Optional[Tensor] = None) -> Tensor:
-        """[x | h_1 | ... | h_L] of the standardized cells
+        """Return [x | h_1 | ... | h_L] of the standardized cells.
+
+        In training mode with edge_dropout > 0, edges are dropped first.
+
+        Args:
+            x: Cell features, shape (n_cells, in_channel).
+            edge_index: Cell edges of shape (2, E), in both directions.
+            batch: Unused.
+            pos: Unused.
+
+        Returns:
+            Tensor of shape (n_cells, self.F).
         """
         if self.training and self.edge_dropout > 0:
             edge_index, _ = dropout_edge(edge_index, p=self.edge_dropout, force_undirected=True)
@@ -106,7 +166,10 @@ class ConvSorbet(PatchSorbet):
         return torch.cat(hs, 1)
 
     def penalty(self) -> torch.Tensor:
-        """l2_penalty on the head's input columns, conv_l2 on the conv weights and the head's conv columns
+        """Return the L2 penalty of the head and the conv weights.
+
+        l2_penalty acts on the head's input columns. conv_l2 acts on the
+        conv weights and on the head's conv columns.
         """
         cl2 = self.l2_penalty if self.conv_l2 is None else self.conv_l2
         w2 = self.head.weight[0] ** 2
@@ -117,7 +180,13 @@ class ConvSorbet(PatchSorbet):
         return out
 
 class _FixedConv(ConvSorbet):
-    """ConvSorbet with its conv fixed (CONV); the other arguments as ConvSorbet"""
+    """ConvSorbet with its layer type fixed by the class attribute CONV.
+
+    The other arguments are those of ConvSorbet.
+
+    Raises:
+        AssertionError: If conv is passed with another value than CONV.
+    """
     CONV = None
 
     def __init__(self, in_channel: int, **kwargs):
@@ -125,21 +194,21 @@ class _FixedConv(ConvSorbet):
         super().__init__(in_channel, conv=self.CONV, **kwargs)
 
 class SAGEPatchSorbet(_FixedConv):
-    """ConvSorbet with SAGEConv layers (conv = sage)"""
+    """ConvSorbet with SAGEConv layers (conv = sage)."""
     CONV = "sage"
 
 class GCNPatchSorbet(_FixedConv):
-    """ConvSorbet with GCNConv layers (conv = gcn)"""
+    """ConvSorbet with GCNConv layers (conv = gcn)."""
     CONV = "gcn"
 
 class GINPatchSorbet(_FixedConv):
-    """ConvSorbet with GINConv layers (conv = gin)"""
+    """ConvSorbet with GINConv layers (conv = gin)."""
     CONV = "gin"
 
 class GATPatchSorbet(_FixedConv):
-    """ConvSorbet with GATConv layers (conv = gat)"""
+    """ConvSorbet with GATConv layers (conv = gat)."""
     CONV = "gat"
 
 class GATv2PatchSorbet(_FixedConv):
-    """ConvSorbet with GATv2Conv layers (conv = gatv2)"""
+    """ConvSorbet with GATv2Conv layers (conv = gatv2)."""
     CONV = "gatv2"

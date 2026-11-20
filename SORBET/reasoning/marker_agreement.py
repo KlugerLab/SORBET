@@ -1,29 +1,42 @@
-"""Agreement between per-marker scores, shared by the interpretation stability (3_5_attribution_stability.py) and
-cross-method concordance (5_5_marker_concordance.py) analyses.
+"""Compare per-marker scores across model fits or interpretation methods.
 
-A score vector gives each marker one signed number (positive: toward label 1 where the source is label-oriented). The
-agreement of two vectors over their common markers is read three ways: Spearman correlation of the signed scores
-(direction and order), Spearman correlation of their magnitudes (which markers matter, either direction), and the
-overlap of the top-k markers by magnitude (Jaccard index, with its expectation for two random k-sets of the same n).
-head_marker_scores reduces a patch model's head to one score per marker: the sum over the marker's column blocks (own,
-hop1, hop2, ...) of the head weight per SD of the standardized patch column, and the sum of their absolute values.
+A score vector gives each marker one signed number, positive toward
+label 1 where the source is label-oriented. The agreement of two
+vectors over their common markers is read three ways: the Spearman
+correlation of the signed scores (direction and order), the Spearman
+correlation of their magnitudes (which markers matter, in either
+direction), and the overlap of the top-k markers by magnitude (the
+Jaccard index, with its expectation for two random k-sets of the same
+n).
+
+head_marker_scores reduces the head of a patch model to one score per
+marker. It sums, over the marker's column blocks (own, hop1, hop2,
+...), the head weight per SD of the standardized patch column, and
+also sums the absolute values.
 """
 from typing import Dict, Sequence, Tuple
 import numpy as np
 from scipy.stats import rankdata
 
 def default_top_k(n: int) -> int:
-    """Top-k size used when none is given: 10% of the markers, at least 5 (and at most n)
+    """Return the default top-k size for n markers.
+
+    The size is 10% of the markers, at least 5 and at most n.
     """
     return int(min(n, max(5, round(0.1 * n))))
 
 def rank_columns(S: np.ndarray) -> np.ndarray:
-    """Average ranks of each row of S (vectors x markers), NaN-free input
+    """Return the average ranks within each row of S.
+
+    S has shape (n_vectors, n_markers) and must not contain NaN.
     """
     return np.apply_along_axis(rankdata, 1, np.asarray(S, dtype=np.float64))
 
 def spearman_matrix(S: np.ndarray) -> np.ndarray:
-    """Spearman correlations between the rows of S (vectors x markers; no NaN)
+    """Return the Spearman correlations between the rows of S.
+
+    S has shape (n_vectors, n_markers) and must not contain NaN. The
+    result has shape (n_vectors, n_vectors). A constant row gives NaN.
     """
     R = rank_columns(S)
     R = R - R.mean(1, keepdims=True)
@@ -32,7 +45,12 @@ def spearman_matrix(S: np.ndarray) -> np.ndarray:
         return (R @ R.T) / np.outer(sd, sd)
 
 def top_k_sets(S: np.ndarray, k: int) -> np.ndarray:
-    """Boolean (vectors x markers): each row's k markers of largest |score| (ties broken by position)
+    """Mark the k markers of largest absolute score in each row of S.
+
+    Ties are broken by position, earlier markers first.
+
+    Returns:
+        Boolean array of shape (n_vectors, n_markers).
     """
     A = np.abs(np.asarray(S, dtype=np.float64))
     idx = np.argsort(-A, axis=1, kind='stable')[:, :k]
@@ -41,7 +59,10 @@ def top_k_sets(S: np.ndarray, k: int) -> np.ndarray:
     return T
 
 def jaccard_matrix(T: np.ndarray) -> np.ndarray:
-    """Jaccard index between the rows of a boolean matrix (vectors x markers)
+    """Return the Jaccard index between the rows of a boolean matrix.
+
+    T has shape (n_vectors, n_markers), and the result has shape
+    (n_vectors, n_vectors). Two empty rows give NaN.
     """
     T = T.astype(np.float64)
     inter = T @ T.T
@@ -51,17 +72,36 @@ def jaccard_matrix(T: np.ndarray) -> np.ndarray:
         return inter / union
 
 def expected_jaccard(n: int, k: int) -> float:
-    """Expected Jaccard index of two independent uniformly random k-subsets of n markers (exact, over the overlap's
-    hypergeometric distribution)
+    """Return the expected Jaccard index of two random k-subsets.
+
+    The subsets are independent and uniformly random among n markers.
+    The expectation is exact, summed over the hypergeometric
+    distribution of the overlap.
     """
     from scipy.stats import hypergeom
     j = np.arange(max(0, 2 * k - n), k + 1)
     return float(np.sum(hypergeom.pmf(j, n, k, k) * j / (2 * k - j)))
 
 def pair_agreement(a: np.ndarray, b: np.ndarray, k: int) -> Dict[str, float]:
-    """Agreement of two score vectors over the markers where both are finite: n, rho (signed), rho_abs (magnitudes),
-    jaccard of the top-k by magnitude (k capped at n), its random expectation, and sign agreement over the markers in
-    both top-k sets (NaN if none)
+    """Measure the agreement of two score vectors.
+
+    Only the markers where both scores are finite are used.
+
+    Args:
+        a: Scores of shape (n_markers,).
+        b: Scores of shape (n_markers,), in the same marker order.
+        k: Top-k size. It is capped at n.
+
+    Returns:
+        A dictionary with n (the number of markers finite in both), k
+        (the top-k size used), rho (Spearman correlation of the signed
+        scores), rho_abs (Spearman correlation of the magnitudes),
+        jaccard (Jaccard index of the two top-k sets by magnitude),
+        jaccard_random (its expectation for random sets, see
+        expected_jaccard), sign_agreement (the fraction of markers in
+        both top-k sets whose signs agree, NaN if there is none) and
+        n_shared_top (the number of markers in both top-k sets). With
+        n < 3, k and n_shared_top are 0 and the other statistics NaN.
     """
     ok = np.isfinite(a) & np.isfinite(b)
     a, b = np.asarray(a, dtype=np.float64)[ok], np.asarray(b, dtype=np.float64)[ok]
@@ -77,15 +117,32 @@ def pair_agreement(a: np.ndarray, b: np.ndarray, k: int) -> Dict[str, float]:
                 jaccard_random=expected_jaccard(n, k), sign_agreement=sign, n_shared_top=int(both.sum()))
 
 def split_column(name: str) -> Tuple[str, str]:
-    """(marker, block) of a representation column "<marker>|<block>"; learned units ("layer<l>|<u>", "proj<k>|<u>")
-    give (None, block): they belong to no single marker
+    """Split a representation column name into marker and block.
+
+    Column names are "<marker>|<block>". Learned units, named
+    "layer<l>|<u>" or "proj<k>|<u>", belong to no single marker.
+
+    Returns:
+        (marker, block), or (None, block) for a learned unit, with
+        block the part before the bar.
     """
     a, b = str(name).rsplit('|', 1)
     return (None, a) if a.startswith(('layer', 'proj')) else (a, b)
 
 def head_marker_scores(head_weight: Sequence[float], columns: Sequence[str], markers: Sequence[str]) -> Tuple[np.ndarray, np.ndarray]:
-    """Per marker (in the order of markers): the sum of its columns' head weights (signed; positive toward label 1) and
-    the sum of their absolute values. Columns of learned units are left out; a marker without columns gets 0
+    """Reduce head weights to a signed and an absolute score per marker.
+
+    Args:
+        head_weight: One head weight per representation column.
+        columns: Column names, "<marker>|<block>" (see split_column).
+        markers: Marker names, which set the order of the result.
+
+    Returns:
+        Two arrays of shape (n_markers,). The first is the sum of the
+        head weights of the marker's columns, signed, with positive
+        values toward label 1. The second is the sum of their absolute
+        values. Columns of learned units and of markers not in markers
+        are left out. A marker without columns gets 0.
     """
     w = np.asarray(head_weight, dtype=np.float64)
     pos = {m: i for i, m in enumerate(markers)}
@@ -97,7 +154,11 @@ def head_marker_scores(head_weight: Sequence[float], columns: Sequence[str], mar
     return signed, mag
 
 def summarize(values: np.ndarray) -> Dict[str, float]:
-    """n, median, 25th and 75th percentiles of the finite values
+    """Summarize the finite values.
+
+    Returns:
+        A dictionary with n, median, q25 and q75 (the 25th and 75th
+        percentiles). Without finite values, n is 0 and the others NaN.
     """
     v = np.asarray(values, dtype=np.float64); v = v[np.isfinite(v)]
     if not len(v): return dict(n=0, median=np.nan, q25=np.nan, q75=np.nan)

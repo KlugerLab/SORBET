@@ -1,34 +1,52 @@
-"""Patient-level tests shared by the niche (4_2, 4_3) analyses: moderated t statistics (limma's empirical Bayes,
-vectorized over label permutations), a two-group PERMANOVA, the Benjamini-Bogomolov adjustment for hierarchical
-(selected-family) testing and GSEA with a label-permutation null.
+"""Compute unit-level statistics and permutation tests for niche analysis.
 
-Every function takes the labels as a units x B matrix of 0 / 1 columns (column 0 the observed labels, the others
-permutations; permutation_matrix), so a statistic and its permutation null come from one vectorized computation.
+A unit is the statistical unit of a test: a graph or a group of graphs
+(e.g. a patient). Use one row per independent unit. For moderated_t
+and permanova_two_group, pass a label matrix with units on rows and
+observed or permuted assignments on columns. permutation_matrix
+constructs this layout with the observed labels in column 0. These
+statistics use fixed input features across the label columns.
 
-Moderated t (Smyth 2004, limma; Law et al. 2014 for limma-trend / logCPM): per marker the residual variance s^2 of a
-two-group model (d = n - 2 degrees of freedom) is shrunk towards a prior s0^2 (d0 degrees of freedom) estimated from all
-markers (fit_f_dist: the moments of log s^2), s~^2 = (d0 s0^2 + d s^2) / (d0 + d), and t = (mean_1 - mean_0) / (s~ *
-sqrt(1/n1 + 1/n0)) on d0 + d degrees of freedom. With trend, the prior s0^2 follows the marker's mean value (a natural
-spline in it, as limma-trend), as count data's variance falls with abundance. The markers borrow
-strength from each other, which gives more power than per-marker rank tests at 20-30 patients per label (a
-Mann-Whitney test of 10 vs 10 units cannot go below p ~ 1e-5, and its discreteness costs power at every n).
+Use omnibus_p for permutation tail probabilities, benjamini_bogomolov
+for selected-family adjustment, and gsea_permutation for enrichment
+scores from observed and permuted marker rankings.
+
+moderated_t follows limma (Smyth 2004; Law et al. 2014 for limma-trend
+on log counts per million). Per marker, the residual variance s^2 of a
+two-group model, on d = n - 2 degrees of freedom, is shrunk towards a
+prior s0^2 on d0 degrees of freedom. fit_f_dist estimates the prior
+from all markers by the moments of log s^2. The shrunk variance is
+s~^2 = (d0 s0^2 + d s^2) / (d0 + d), and the statistic
+t = (mean_1 - mean_0) / (s~ * sqrt(1/n1 + 1/n0)) has d0 + d degrees of
+freedom, capped at d times the number of markers as in limma. With trend, the prior s0^2 follows the marker's mean value
+through a natural spline, as in limma-trend, which suits count data
+whose variance falls with abundance.
 """
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy.special import digamma, polygamma
-from scipy.stats import t as t_dist, norm
+from scipy.stats import t as t_dist
 
 from .enrichment import bh, enrichment_scores
 
 def permutation_matrix(y: np.ndarray, n_perm: int, rng: np.random.Generator) -> np.ndarray:
-    """units x (1 + n_perm) 0 / 1 matrix: column 0 the labels y, then n_perm permutations of them
+    """Return observed labels followed by unrestricted permutations.
+
+    The result has shape (n_units, 1 + n_perm). Column 0 contains y in
+    unit order. Each later column shuffles labels across all units,
+    preserving class counts. Use a caller-supplied label matrix for
+    blocked or otherwise restricted permutations.
     """
     y = np.asarray(y).astype(np.float64)
     return np.stack([y] + [y[rng.permutation(len(y))] for _ in range(n_perm)], 1)
 
 def trigamma_inverse(x: np.ndarray) -> np.ndarray:
-    """y with trigamma(y) = x (Newton's method as limma's trigammaInverse)
+    """Return y such that trigamma(y) = x, elementwise.
+
+    Uses Newton's method as limma's trigammaInverse, for at most 50
+    iterations. Values of x above 1e7 return 1 / sqrt(x) and values
+    below 1e-6 return 1 / x without iteration.
     """
     x = np.asarray(x, dtype=np.float64)
     y = np.where(x > 1e7, 1 / np.sqrt(np.maximum(x, 1e-300)), np.where(x < 1e-6, 1 / np.maximum(x, 1e-300), 0.5 + 1 / np.maximum(x, 1e-300)))
@@ -41,8 +59,20 @@ def trigamma_inverse(x: np.ndarray) -> np.ndarray:
     return y
 
 def natural_spline_basis(x: np.ndarray, df: int) -> np.ndarray:
-    """Natural cubic spline basis with an intercept, len(x) x df: boundary knots at the range, df - 2 interior knots at
-    quantiles (the span of R's splines::ns(x, df, intercept = TRUE); Hastie et al., Elements, eq. 5.4-5.5)
+    """Return a natural cubic spline basis with an intercept.
+
+    The knots are df evenly spaced quantiles of x: boundary knots at the
+    range and df - 2 interior knots. The basis spans the same space as
+    R's splines::ns(x, df, intercept = TRUE) (Hastie et al., The Elements
+    of Statistical Learning, eq. 5.4-5.5).
+
+    Args:
+        x: Values of length n.
+        df: Number of basis columns, at least 2.
+
+    Returns:
+        The basis of shape (n, df). Column 0 is the constant and column
+        1 is x.
     """
     x = np.asarray(x, dtype=np.float64)
     knots = np.quantile(x, np.linspace(0, 1, df))
@@ -51,15 +81,35 @@ def natural_spline_basis(x: np.ndarray, df: int) -> np.ndarray:
     return np.stack([np.ones_like(x), x] + [dk(k) - dk(K - 2) for k in range(K - 2)], 1)
 
 def fit_f_dist(s2: np.ndarray, d: float, covariate: Optional[np.ndarray] = None) -> Tuple[np.ndarray, np.ndarray]:
-    """The prior (s0^2, d0) of the residual variances s2 (B x G rows: one fit per row) on d degrees of freedom, by
-    moments of log s^2 (limma's fitFDist); with a covariate (length G, e.g. the markers' mean value), log s0^2 is a
-    natural spline in it (limma-trend: df 1-4 by the number of markers, as limma). Returns s0^2 (B x G) and d0 (B;
-    inf when the variances vary no more than chance: no shrinkage beyond the common prior)
+    """Estimate the prior variance and prior degrees of freedom.
+
+    Follows limma's fitFDist, by the moments of log s^2. Each row of s2
+    is fit separately. Before the logarithm, variances are raised to a
+    floor of 1e-5 times the row median (1e-5 when the median is zero),
+    so zero variances stay finite.
+
+    Args:
+        s2: Residual variances of shape (B, G), with one fit per row
+            and one marker per column. A 1-D array is one row.
+        d: Residual degrees of freedom of the variances.
+        covariate: Optional covariate of length G, such as the markers'
+            mean value. With it, log s0^2 is a function of the covariate
+            as in limma-trend: a constant, a line or a natural spline
+            with 1 to 4 basis columns, chosen by the number of markers
+            as in limma and capped at the number of distinct covariate
+            values.
+
+    Returns:
+        s0^2 of shape (B, G) and d0 of shape (B,). d0 is inf for a row
+        whose variances vary no more than expected by chance. For such a
+        row s0^2 is the common variance: the row mean of s2 without a
+        covariate, or the fitted trend with one.
     """
     s2 = np.atleast_2d(np.asarray(s2, dtype=np.float64))
     B, G = s2.shape
     med = np.median(s2, 1, keepdims=True)
-    floor = 1e-5 * np.where(med > 0, med, 1.0) # limma: zero variances offset, so log stays finite
+    # As limma: variances are floored so that the logarithm stays finite.
+    floor = 1e-5 * np.where(med > 0, med, 1.0)
     z = np.log(np.maximum(s2, floor))
     e = z - digamma(d / 2) + np.log(d / 2)
     if covariate is not None:
@@ -76,15 +126,40 @@ def fit_f_dist(s2: np.ndarray, d: float, covariate: Optional[np.ndarray] = None)
     d0 = np.full(B, np.inf)
     ok = evar > 0
     d0[ok] = 2 * trigamma_inverse(evar[ok])
-    s02 = np.exp(emean) if covariate is not None else np.repeat(s2.mean(1, keepdims=True), G, 1) # limma, d0 inf
+    # As limma when d0 is inf.
+    s02 = np.exp(emean) if covariate is not None else np.repeat(s2.mean(1, keepdims=True), G, 1)
     fin = np.isfinite(d0)
     s02[fin] = np.exp(emean[fin] + digamma(d0[fin, None] / 2) - np.log(d0[fin, None] / 2))
     return s02, d0
 
 def moderated_t(P: np.ndarray, Y: np.ndarray, trend: bool = False) -> Dict[str, np.ndarray]:
-    """Moderated t of each marker (columns of P, units x G) for each label column of Y (units x B, 0 / 1; label 1 vs
-    0). Returns "t", "p" (two-sided), "difference" (mean_1 - mean_0), B x G each; "df" (B: d0 + d), "d0", "s02" (B x G).
-    A column without both labels (a permutation restricted to a subset of the units) gets NaN
+    """Compute moderated t statistics for label 1 versus label 0.
+
+    Args:
+        P: Fixed measurements of shape (n_units, n_markers).
+        Y: Binary assignments of shape (n_units, n_assignments), with
+            rows in the same unit order as P. At least three units are
+            required.
+        trend: Fit the variance prior as a function of marker abundance
+            over the supplied units.
+
+    Returns:
+        t, p, and difference have shape (n_assignments, n_markers).
+        p contains two-sided model-based p-values from a t distribution
+        on df degrees of freedom. df is the residual plus the prior
+        degrees of freedom, d + d0, capped at the residual degrees of
+        freedom pooled over markers, d * n_markers, as in limma. It is
+        therefore finite when d0 is infinite. difference is the
+        mean for label 1 minus the mean for label 0. Variance priors
+        are fit separately for each assignment. s02 holds prior
+        variances of the same shape, and df and d0 have one value per
+        assignment. An assignment missing a class has NaN for t, p,
+        and difference. Constant markers have t = 0 and p = NaN for
+        assignments containing both classes.
+
+    Raises:
+        AssertionError: If Y and P differ in their number of rows or
+            there are fewer than three units.
     """
     P = np.asarray(P, dtype=np.float64); Y = np.asarray(Y, dtype=np.float64)
     n = P.shape[0]; assert Y.shape[0] == n and n > 2, 'moderated_t: one label row per unit, at least 3 units'
@@ -101,16 +176,30 @@ def moderated_t(P: np.ndarray, Y: np.ndarray, trend: bool = False) -> Dict[str, 
                     / (np.where(np.isfinite(d0), d0, 0)[:, None] + d), s02)
     diff = m1 - m0
     t = diff / np.sqrt(np.maximum(post, 1e-300) * (1 / n1 + 1 / n0)[:, None])
-    df = d + d0
-    p = np.where(np.isfinite(df)[:, None], 2 * t_dist.sf(np.abs(t), np.where(np.isfinite(df), df, 1)[:, None]), 2 * norm.sf(np.abs(t)))
+    # As limma: the prior cannot add more than the pooled residual df.
+    df = np.minimum(d + d0, d * P.shape[1])
+    p = 2 * t_dist.sf(np.abs(t), df[:, None])
     const = np.ptp(P, 0) == 0 # a constant marker: no test
     t[:, const] = 0.0; p[:, const] = np.nan
     t[bad] = np.nan; p[bad] = np.nan; diff[bad] = np.nan
     return {"t": t, "p": p, "difference": diff, "df": df, "d0": d0, "s02": s02}
 
 def filter_by_expression(counts: np.ndarray, min_units: int, min_count: float = 10, min_total: float = 15) -> np.ndarray:
-    """Markers kept for count pseudobulks (edgeR's filterByExpr rule): counts per million above min_count / (the
-    median library size in millions) in at least min_units units, and min_total counts in all. counts: units x G
+    """Return the markers to keep for count pseudobulks.
+
+    Applies the rule of edgeR's filterByExpr. A marker is kept when its
+    counts per million are at least min_count / (the median library size
+    in millions) in at least min_units units, and its total count over
+    all units is at least min_total.
+
+    Args:
+        counts: Counts of shape (n_units, n_markers).
+        min_units: Number of units that must reach the cutoff.
+        min_count: Count cutoff at the median library size.
+        min_total: Minimum total count of a marker.
+
+    Returns:
+        Boolean mask of shape (n_markers,).
     """
     lib = np.maximum(counts.sum(1), 1)
     cpm = counts / lib[:, None] * 1e6
@@ -118,17 +207,23 @@ def filter_by_expression(counts: np.ndarray, min_units: int, min_count: float = 
     return ((cpm >= cut).sum(0) >= min_units) & (counts.sum(0) >= min_total)
 
 def log_cpm(counts: np.ndarray) -> np.ndarray:
-    """log2 counts per million with voom's offsets, log2((count + 0.5) / (library + 1) * 1e6)
+    """Return log2 counts per million with voom's offsets.
+
+    The value is log2((count + 0.5) / (library + 1) * 1e6), where library
+    is the total count of the unit. counts has shape (n_units, n_markers),
+    and the result has the same shape.
     """
     lib = counts.sum(1, keepdims=True)
     return np.log2((counts + 0.5) / (lib + 1) * 1e6)
 
 def omnibus_p(stat: np.ndarray) -> np.ndarray:
-    """Permutation p of each entry of stat (B: entry 0 observed, then permutations) against all B entries,
-    #{c: stat_c >= stat_b} / B: entry 0 is the observed p, (1 + #{permutations >= observed}) / (1 + permutations);
-    entry b the p of permutation b treated as if observed (permutations of permutations), for the false discoveries of
-    a whole procedure under permuted labels without nested permutations. NaN entries (no test: e.g. a permutation
-    without both labels among a group's units) are left out of the reference set and get NaN
+    """Rank each statistic against all finite entries, counting ties.
+
+    Supply the observed statistic first, followed by permutation
+    statistics. The first result is the add-one upper-tail p-value
+    using valid draws. Later entries treat each permutation statistic
+    as observed against the same reference set. Nonfinite entries
+    receive NaN and are omitted from the denominator.
     """
     stat = np.asarray(stat, dtype=np.float64)
     s = np.sort(stat[np.isfinite(stat)])
@@ -136,8 +231,13 @@ def omnibus_p(stat: np.ndarray) -> np.ndarray:
     return np.where(np.isfinite(stat), out, np.nan)
 
 def permanova_two_group(X: np.ndarray, Y: np.ndarray) -> np.ndarray:
-    """Pseudo-F of a two-group PERMANOVA with euclidean distances (Anderson 2001) on the rows of X (units x features,
-    e.g. Hellinger-transformed compositions) for each label column of Y: SS_between / (SS_within / (n - 2))
+    """Return a two-group PERMANOVA pseudo-F per label assignment.
+
+    Rows in X and Y must align by independent unit. X contains features,
+    such as Hellinger-transformed compositions, and Y contains binary
+    label columns. For more than two units, the Euclidean pseudo-F
+    (Anderson 2001) is SS_between / (SS_within / (n_units - 2)).
+    A label column with a missing class produces NaN.
     """
     X = np.asarray(X, dtype=np.float64); Y = np.asarray(Y, dtype=np.float64)
     n = X.shape[0]; n1 = Y.sum(0); n0 = n - n1
@@ -148,10 +248,31 @@ def permanova_two_group(X: np.ndarray, Y: np.ndarray) -> np.ndarray:
     return ssb / np.maximum((sst - ssb) / (n - 2), 1e-300)
 
 def benjamini_bogomolov(family_p: np.ndarray, within_q: List[np.ndarray], q: float = 0.05) -> Tuple[np.ndarray, List[np.ndarray]]:
-    """Hierarchical FDR (Benjamini & Bogomolov 2014): families selected by BH at q on their family p (a valid test of
-    the family's global null, e.g. a permutation omnibus); within each of the R selected families of M, the BH q-values
-    scaled by M / R (rejected at q: BH at level q R / M). Controls the expected average FDR over the selected families.
-    Returns (selected, per family the adjusted q, NaN for families not selected)
+    """Adjust within-family q-values for the selection of families.
+
+    Implements the hierarchical FDR procedure of Benjamini & Bogomolov
+    (2014). A family is selected when the BH q-value of its family p is
+    strictly below q. The family p must be a valid test of the family's
+    global null, such as a permutation omnibus p. With R selected
+    families out of M, the within-family q-values of each selected
+    family are multiplied by M / R and capped at 1. Rejecting at an
+    adjusted q-value of q is BH within the family at level q R / M.
+    This controls the expected average FDR over the selected families.
+
+    M is len(family_p). A family with a NaN p is never selected but
+    still counts in M.
+
+    Args:
+        family_p: One p-value per family (length M).
+        within_q: One array per family with the BH q-values of its
+            hypotheses. The values must already be BH-adjusted within
+            the family, for example with enrichment.bh.
+        q: FDR level for selecting families.
+
+    Returns:
+        A boolean array of shape (M,) marking the selected families, and
+        a list with one array of adjusted q-values per family. Families
+        that are not selected have all-NaN arrays.
     """
     fq = bh(family_p)
     sel = fq < q
@@ -160,13 +281,25 @@ def benjamini_bogomolov(family_p: np.ndarray, within_q: List[np.ndarray], q: flo
     return sel, out
 
 def gsea_permutation(scores: np.ndarray, member: np.ndarray) -> Dict[str, np.ndarray]:
-    """GSEA with a label-permutation null (Subramanian et al. 2005): scores B x G (row 0: the observed ranking
-    statistic, e.g. moderated t; rows 1..: the same statistic recomputed under permuted labels), member sets x G.
-    Per set: ES, NES (ES over the mean |ES| of the permutations of its sign), the nominal p (the permutations of the
-    same sign at least as extreme) and the FDR q of GSEA (the NES of every set and permutation pooled into one null,
-    per sign; monotone). Genes keep their correlation in the null, unlike random gene sets
+    """Score fixed gene sets against marker rankings from label permutations.
+
+    Args:
+        scores: Array of shape (1 + n_permutations, n_genes). Row 0
+            contains the observed ranking statistic. Later rows contain
+            the same statistic recomputed under permuted labels.
+        member: Boolean membership of shape (n_sets, n_genes), in the
+            same gene order as scores.
+
+    Returns:
+        es, nes, p, and fdr arrays in set order. NES divides the
+        observed score by the mean absolute null score of the same
+        sign. The nominal p uses same-sign null draws and add-one
+        counting. FDR pools the normalized null scores across sets
+        within each sign. With no same-sign draws for a set, its
+        nominal p is 1 and its NES and FDR are NaN.
     """
-    ES = np.stack([enrichment_scores(s, member) for s in np.asarray(scores, dtype=np.float64)]) # B x sets
+    # ES has shape (B, n_sets), with B = 1 + n_permutations.
+    ES = np.stack([enrichment_scores(s, member) for s in np.asarray(scores, dtype=np.float64)])
     obs, null = ES[0], ES[1:]
     pos, neg = null >= 0, null < 0
     mpos = np.where(pos.any(0), np.where(pos, null, 0).sum(0) / np.maximum(pos.sum(0), 1), np.nan)

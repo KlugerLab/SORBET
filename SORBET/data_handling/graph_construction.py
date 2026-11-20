@@ -1,16 +1,14 @@
-"""Spatial graph construction for OmicsGraph objects: cell graphs from cell coordinates.
+"""Construct and rebuild spatial cell graphs from cell coordinates.
 
-The current analysis uses kNN graphs (spec "knn:6": each cell joined to its 6 nearest cells by centroid distance,
-symmetrized) on the cells of each dataset's native graph (the graph shipped with / built from the raw data: IMC touching
-neighbours, CosMx the 3x-radius graph, CODEX a distance threshold), so that the cell sets match the native graphs (an
-OmicsGraph drops cells without edges). The preprocessing builds the native graph first and then replaces its edges
-(rebuild_graph_edges); rebuilding at fit time (spatial_edges on the same coordinates) gives the same edges.
+Use spatial_edges for edges between coordinate rows, spatial_edge_list to map
+those rows to vertex IDs, and rebuild_graph_edges to replace the edges of an
+OmicsGraph. Cells without an edge are dropped when the resulting OmicsGraph is
+constructed.
 
-Samples imaged as several separate cores (CODEX: 4 TMA spots per patient, each in its own image coordinates) are laid
-out side by side first (offset_cores), so that cores do not overlay.
-
-Specs (spatial_edges): knn:K (symmetrized k nearest neighbours), radius:R (all pairs within R, in coordinate units),
-delaunay[:max_length] (Delaunay triangulation, optionally without edges longer than max_length).
+Distances use the units of the supplied coordinates. For polygon locations,
+SORBET.learning.data_loading uses point_mean to construct edges and
+SORBET.learning.hierarchy.cell_center for partition positions. The loader
+scales the partition positions to micrometers separately.
 """
 from typing import Dict, List, Sequence, Tuple
 
@@ -19,14 +17,27 @@ import numpy as np
 from .graph_model import OmicsGraph, KEY_unnormalized_data, KEY_metadata
 
 def spatial_edges(coords: np.ndarray, spec: str) -> np.ndarray:
-    """Undirected edges between rows of coords (n x 2), as a (2 x 2E) index array with both directions
+    """Construct undirected edges between coordinate rows.
 
     Args:
-        coords: cell coordinates (rows in the order of the cells)
-        spec: knn:K, radius:R or delaunay[:max_length] (see module docstring)
+        coords: Cell coordinates with shape (n_cells, 2).
+        spec: "knn:K" joins each cell to up to K other cells before
+            symmetrizing. K must be an integer of at least 1. "radius:R" joins
+            all pairs at distance at most R. "delaunay[:max_length]"
+            triangulates the points and optionally caps the edge length. Both
+            cutoffs use the coordinate units.
 
     Returns:
-        Row-index pairs (i, j) and (j, i) of every edge; no self-loops, no duplicates
+        Integer array of shape (2, 2 * n_edges). The first half contains one
+        pair of row indices (i, j), with i < j, for each edge. The second half
+        contains those pairs reversed in the same order. Fewer than two cells
+        yield an array of shape (2, 0), whatever the specification.
+
+    Raises:
+        ValueError: If the specification is unknown, its argument is not a
+            number, or triangulation fails. With fewer than two cells the
+            specification is not checked and no error is raised.
+        IndexError: If K is 0 in "knn:K".
     """
     from scipy.spatial import cKDTree, Delaunay
     method, _, arg = spec.partition(':')
@@ -35,10 +46,13 @@ def spatial_edges(coords: np.ndarray, spec: str) -> np.ndarray:
     if method == 'knn':
         k = min(int(arg), n - 1)
         _, nbrs = cKDTree(coords).query(coords, k=k + 1)
-        # the k nearest other cells: the cell itself is usually first, but a duplicate position can come first instead
+        # The k nearest other cells. The cell itself is usually first, but a
+        # duplicate position can come first instead.
         own = nbrs == np.arange(n)[:, None]
         keep = ~own
-        keep[~own.any(1), -1] = False # the cell not among the k + 1 (more than k duplicates): drop the farthest instead
+        # A cell that is not among its own k + 1 nearest (more than k
+        # duplicates): drop the farthest instead.
+        keep[~own.any(1), -1] = False
         pairs = np.column_stack([np.repeat(np.arange(n), k), nbrs[keep].reshape(n, k).ravel()])
     elif method == 'radius':
         pairs = cKDTree(coords).query_pairs(float(arg), output_type='ndarray')
@@ -57,34 +71,56 @@ def spatial_edges(coords: np.ndarray, spec: str) -> np.ndarray:
     return np.hstack([pairs, pairs[::-1]])
 
 def spatial_edge_list(vertices: Sequence, coords: np.ndarray, spec: str) -> List[Tuple]:
-    """The edges of spatial_edges as (vertex id, vertex id) tuples, one per undirected edge
+    """Return one vertex-ID pair per undirected spatial edge.
 
     Args:
-        vertices: vertex ids, in the order of the rows of coords
-        coords: their coordinates (n x 2)
-        spec: see spatial_edges
+        vertices: Vertex IDs in coordinate row order.
+        coords: Coordinates with shape (n_cells, 2).
+        spec: Edge specification accepted by spatial_edges.
+
+    Returns:
+        List of (vertex ID, vertex ID) tuples, one per edge, in the order of
+        the first half of the spatial_edges result.
+
+    Raises:
+        ValueError: If spatial_edges rejects the specification.
     """
     ei = spatial_edges(np.asarray(coords, dtype=np.float64), spec)
     half = ei[:, :ei.shape[1] // 2]
     return [(vertices[i], vertices[j]) for i, j in half.T]
 
 def point_mean(location) -> np.ndarray:
-    """(x, y) of a cell location: the point itself, or the mean of a polygon's vertices (as the edges of the fit script;
-    the partitions use the polygon's area centroid, SORBET.learning.hierarchy.cell_center)
+    """Return a point or the arithmetic mean of a polygon's vertices.
+
+    Use SORBET.learning.hierarchy.cell_center for the area centroid of a
+    polygon.
+
+    Args:
+        location: One (x, y) point, or polygon vertices as an array-like that
+            reshapes to (n_points, 2).
+
+    Returns:
+        Array of shape (2,) in the original coordinate units.
     """
     return np.asarray(location, dtype=np.float64).reshape(-1, 2).mean(axis=0)
 
 def rebuild_graph_edges(graph: OmicsGraph, coords: Dict, spec: str) -> OmicsGraph:
-    """A copy of graph with its edges replaced by spatial edges on its cells (the same vertices, node data of every key,
-    metadata and label)
+    """Build a new graph with spatial edges and aligned node data.
 
     Args:
-        graph: the input OmicsGraph (its cells define the cell set)
-        coords: vertex id -> (x, y) for (at least) every vertex of graph
-        spec: see spatial_edges
+        graph: OmicsGraph defining the candidate cell set.
+        coords: Mapping from original vertex IDs to (x, y) coordinates. Every
+            cell of the input graph needs a coordinate.
+        spec: Edge specification accepted by spatial_edges.
 
     Returns:
-        The new OmicsGraph (cells without any edge under spec are dropped, as by the OmicsGraph constructor; none for knn)
+        A new OmicsGraph with the original label and the retained cells in
+        input order. Cells with no rebuilt edge are dropped from all node data
+        keys, including metadata.
+
+    Raises:
+        AssertionError: If any cell of the input graph lacks coordinates.
+        ValueError: If spatial_edges rejects the specification.
     """
     vertices = list(graph.vertices)
     missing = [v for v in vertices if v not in coords]
@@ -101,18 +137,48 @@ def rebuild_graph_edges(graph: OmicsGraph, coords: Dict, spec: str) -> OmicsGrap
         new.set_node_data(np.asarray(d)[keep], key, list(mk))
     return new
 
-def offset_cores(core_ids: Sequence, x: np.ndarray, sample_ids: Sequence, gap: float) -> np.ndarray:
-    """x coordinates with the cores (separately imaged pieces of tissue, e.g. TMA spots) of each sample laid out side by
-    side: within a sample, the k-th core (in sorted order of its id) is shifted by k * (the widest core over all samples
-    + gap) along x, so no cell graph edge or partition patch joins two cores when gap exceeds the largest partition
-    spacing and the kNN neighbour distances. For data whose per-image coordinates would otherwise overlay the cores.
+def edge_lengths(graph: OmicsGraph, coords: Dict) -> np.ndarray:
+    """Return the Euclidean length of every edge of a graph.
 
     Args:
-        core_ids, x, sample_ids: per cell, its core id, x coordinate and sample (graph) id
-        gap: space between neighbouring cores (coordinate units)
+        graph: OmicsGraph whose edges are measured.
+        coords: Mapping from vertex ID to (x, y) coordinates. Every cell of the
+            graph needs an entry. Further entries are ignored.
 
     Returns:
-        The shifted x coordinates (y is unchanged)
+        Array of shape (n_edges,) in coordinate units, in the order of
+        graph.graph.edges(). A graph without edges yields shape (0,).
+
+    Raises:
+        KeyError: If a cell of the graph lacks coordinates.
+    """
+    edges = list(graph.graph.edges())
+    if len(edges) == 0: return np.zeros(0)
+    a, b = (np.array([coords[e[i]] for e in edges], dtype=np.float64) for i in (0, 1))
+    return np.linalg.norm(a - b, axis=1)
+
+def offset_cores(core_ids: Sequence, x: np.ndarray, sample_ids: Sequence, gap: float) -> np.ndarray:
+    """Lay out separately imaged cores side by side within each sample.
+
+    Subtract the x minimum within each sample and core. Then add a stride of
+    the global maximum core width plus gap per core, in sorted core ID order
+    (IDs are compared as strings, so core 10 precedes core 2). The width
+    calculation groups x values by core ID across the input, so IDs reused
+    across samples share a width calculation.
+
+    A radius or length cap smaller than the gap prevents cross-core edges under
+    that specification. Uncapped kNN and Delaunay edges and partition fragment
+    merging can still join cores.
+
+    Args:
+        core_ids: Core ID for each cell.
+        x: Cell x coordinates in input row order.
+        sample_ids: Sample ID for each cell in the same order.
+        gap: Minimum horizontal spacing between cores, in x units.
+
+    Returns:
+        Shifted x coordinates of shape (n_cells,), in input row order and
+        coordinate units.
     """
     core_ids, sample_ids = np.asarray(core_ids).astype(str), np.asarray(sample_ids).astype(str)
     x = np.asarray(x, dtype=np.float64)

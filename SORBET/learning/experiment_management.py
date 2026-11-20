@@ -1,8 +1,23 @@
-"""Split records: one directory per repeat of a cross-validation split (repeat_<r>/), holding the split
-(data_split.json: per fold [train, val, test] graph ids) and the output directories of the runs on it: perf/<run>/
-(split_<fold>.json predictions; read by every summary), models/<run>/, plots/ and baselines/ (created empty; unused by
-the current scripts). SORBET.reasoning has its own record (a reasoning directory) of the
-interpretability outputs.
+"""Create and load split records of repeated cross-validation.
+
+A split record is one directory per repeat of a cross-validation split,
+named repeat_<r> by convention. It holds the split and the output
+directories of the runs on that split:
+
+    data_split.json  Per fold, the [train, val, test] lists of graph keys.
+    perf/<run>/      Predictions of a run, one split_<fold>.json per fold
+                     (see SORBET.baselines.evaluation.write_perf).
+    models/<run>/    Fitted models of a run.
+    plots/           Created empty.
+    baselines/       Created empty.
+
+A graph key is the string that identifies a graph in the dataset (see
+SORBET.learning.data_loading). The functions of this module create the
+four directories and write data_split.json. The run subdirectories are
+written by the callers.
+
+SORBET.reasoning.experiment_management defines a separate record, the
+reasoning directory, for the interpretability outputs.
 """
 import os
 import json
@@ -11,7 +26,17 @@ from typing import List, Optional, Tuple
 
 @dataclass
 class ExperimentRecord:
-    """The file structure of a split record (see module docstring); data_split: per fold (train, val, test) id lists
+    """Hold the paths of a split record (see the module docstring).
+
+    Args:
+        data_split: Per fold, the (train, val, test) lists of graph keys.
+            None until the split is written or loaded.
+        data_split_file: Path of data_split.json.
+        output_dir: Absolute path of the record's directory.
+        baselines_dir: Path of baselines/.
+        models_dir: Path of models/.
+        perf_dir: Path of perf/.
+        plots_dir: Path of plots/.
     """
     data_split: Optional[List[List[list]]]
     data_split_file: str
@@ -27,15 +52,18 @@ _models_dname = "models"
 _perf_dname = "perf"
 _plots_dname = "plots"
 
-def create_data_split_record(split: List[Tuple[list]], output_directory: str) -> Tuple[List[Tuple[list]], ExperimentRecord]:
-    """Writes a split record: the split (data_split.json, overwritten) and its output directories (kept if present)
+def create_data_split_record(split: List[Tuple[list, ...]], output_directory: str) -> Tuple[List[Tuple[list, ...]], ExperimentRecord]:
+    """Write a split record.
+
+    data_split.json is overwritten. The output directories are created when
+    missing and kept, with their content, when present.
 
     Args:
-        split: per fold (train, val, test) graph ids
-        output_directory: the record's directory (created if needed)
+        split: Per fold, the (train, val, test) lists of graph keys.
+        output_directory: Directory of the record, created if needed.
 
     Returns:
-        The split and its ExperimentRecord
+        The split and its ExperimentRecord.
     """
     os.makedirs(output_directory, exist_ok=True)
     record = _get_directory_structure(output_directory)
@@ -47,13 +75,18 @@ def create_data_split_record(split: List[Tuple[list]], output_directory: str) ->
     return split, record
 
 def load_data_split_record(directory: str) -> Tuple[List[List[list]], ExperimentRecord]:
-    """A split record written by create_data_split_record
+    """Load a split record written by create_data_split_record.
 
     Args:
-        directory: the record's directory
+        directory: Directory of the record.
 
     Returns:
-        The split and its ExperimentRecord
+        The split and its ExperimentRecord. The split is read from JSON, so
+        every fold is a list of lists.
+
+    Raises:
+        AssertionError: If the directory does not exist.
+        FileNotFoundError: If the directory has no data_split.json.
     """
     record = _get_directory_structure(directory)
     with open(record.data_split_file, 'r') as ifile:
@@ -62,7 +95,10 @@ def load_data_split_record(directory: str) -> Tuple[List[List[list]], Experiment
     return split, record
 
 def _get_directory_structure(dirpath: str) -> ExperimentRecord:
-    """The ExperimentRecord of a record directory (which must exist)
+    """Return the ExperimentRecord of an existing record directory.
+
+    Raises:
+        AssertionError: If the directory does not exist.
     """
     dirpath = os.path.abspath(dirpath)
     assert os.path.exists(dirpath), f'{dirpath}: no such split record'

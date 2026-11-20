@@ -1,36 +1,74 @@
-"""Runs a baseline on the saved repeat_* data splits and writes test predictions in the perf format of the model runs
-(perf/<output_dirname>/split_<fold>.json), so baselines compare directly with them.
+"""Evaluate baselines on saved cross-validation splits.
 
-Each fold trains a fresh clone of the baseline on train + val and predicts test. The second (instance-level) entry of the
-perf JSON holds subgraph predictions for baselines that have them (SubgraphLinear), else the graph predictions. Each fold
-also writes perf/<output_dirname>/train_<fold>.json: the in-sample AUROC and log loss of the fitted baseline on its
-training graphs and its learned parameters (n_parameters; 1_10_overfitting.py), as the patch-model runs do.
+run_splits fits a baseline on every fold of the split records found in the
+repeat_<index> subdirectories of a learning directory (see
+SORBET.learning.load_data_split_record). It writes the test predictions of each
+fold to <repeat>/perf/<output_dirname>/split_<fold>.json (see write_perf), so
+that estimators evaluated on the same splits can be compared directly.
+
+Each fold trains a fresh clone of the baseline on the training and validation
+graphs and predicts the test graphs. The second (instance-level) entry of the
+JSON file holds subgraph predictions for baselines that have them
+(SubgraphLinear), and the graph predictions otherwise. Each fold also writes
+train_<fold>.json to the same directory (see write_train). It holds the
+in-sample AUROC and log loss of the fitted baseline on its training graphs, the
+number of learned parameters (n_parameters) and the class name of the estimator
+(solver).
 
 Example:
-    from SORBET.baselines import Pseudobulk, SubgraphLinear, ShuffledCells, run_splits, load_graphs
-    graphs = load_graphs('data/IMC/graphs/')
-    run_splits(Pseudobulk('asinh_c5_rq995', C=0.1), graphs, 'outputs/IMC/learning/', 'bl_pseudobulk_mean_asinh_c5_rq995_C0.1', repeats=[0, 2, 5])
-    run_splits(ShuffledCells(SubgraphLinear('asinh_c5_rq995')), graphs, 'outputs/IMC/learning/', 'bl_subgraph_mean_shuffled_asinh_c5_rq995_C0.1')
+    from SORBET.baselines import Pseudobulk, SubgraphLinear
+    from SORBET.baselines import ShuffledCells, load_graphs, run_splits
+    graphs = load_graphs('path/to/graphs/')
+    learning_dir = 'path/to/learning/'
+    key = 'asinh'  # any node data key stored in the graphs
+    run_splits(Pseudobulk(key, C=0.1), graphs, learning_dir,
+               'pseudobulk_mean', repeats=[0, 2, 5])
+    run_splits(ShuffledCells(SubgraphLinear(key)), graphs, learning_dir,
+               'subgraph_mean_shuffled')
 """
 import os, glob, json
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import numpy as np
 from sklearn.base import clone
 from sklearn.metrics import roc_auc_score
 
-def load_graphs(graphs_dirpath: str, graph_ids: List[str] = None) -> Dict[str, object]:
-    """OmicsGraphs of a directory by graph id (file name without extension); all graphs, or those of graph_ids
+def load_graphs(graphs_dirpath: str, graph_ids: Optional[List[str]] = None) -> Dict[str, object]:
+    """Load the OmicsGraph files of a directory by graph ID.
+
+    Args:
+        graphs_dirpath: Directory of OmicsGraph files (see
+            SORBET.data_handling.graph_files).
+        graph_ids: Graph IDs (file names without extension) to load. By
+            default, all graphs of the directory.
+
+    Returns:
+        Dictionary from graph ID to OmicsGraph, in graph_ids order (sorted by
+        default).
+
+    Raises:
+        AssertionError: If graph_files rejects the directory.
+        KeyError: If a requested graph ID has no file.
     """
-    from ..data_handling import load_omicsgraph
-    fnames = {os.path.splitext(f)[0]: f for f in sorted(os.listdir(graphs_dirpath))}
+    from ..data_handling import load_omicsgraph, graph_files
+    fnames = {os.path.splitext(f)[0]: f for f in graph_files(graphs_dirpath)}
     graph_ids = sorted(fnames) if graph_ids is None else graph_ids
     return {gi: load_omicsgraph(os.path.join(graphs_dirpath, fnames[gi])) for gi in graph_ids}
 
 def n_parameters(model):
-    """The learned parameters of a fitted baseline: the coefficients and intercepts of its logistic regressions and the
-    parameters of its torch networks, in its fitted attributes (name ending in _; a wrapped baseline's counted);
-    clusterings and standardizations not counted; None if it has none (e.g. Prior)
+    """Count the learned parameters of a fitted baseline.
+
+    The count covers the coefficients and intercepts of logistic regressions
+    and the trainable parameters of torch networks. They are looked up in the
+    fitted attributes (names ending in an underscore), and those of a wrapped
+    baseline are included. Clusterings and standardizations are not counted.
+
+    Args:
+        model: Fitted baseline.
+
+    Returns:
+        The number of parameters, or None if the baseline has none (for example
+        Prior).
     """
     import torch
     from sklearn.pipeline import Pipeline
@@ -42,13 +80,26 @@ def n_parameters(model):
             n += int(np.size(est.coef_) + np.size(getattr(est, 'intercept_', 0))); found = True
         elif isinstance(est, torch.nn.Module):
             n += sum(p.numel() for p in est.parameters() if p.requires_grad); found = True
-        elif hasattr(est, 'predict_proba_samples'): # a wrapped baseline (ShuffledCells)
+        # A wrapped baseline (ShuffledCells).
+        elif hasattr(est, 'predict_proba_samples'):
             m = n_parameters(est)
             if m is not None: n += m; found = True
     return n if found else None
 
 def write_train(perf_dirpath: str, fold: int, labs, preds, model):
-    """The fitted baseline on its training graphs (perf/<run>/train_<fold>.json): in-sample AUROC, log loss, n_parameters
+    """Write the in-sample fit of one fold to train_<fold>.json.
+
+    The JSON object has the keys train_auroc (None with a single class),
+    train_data_loss (the mean log loss, with probabilities clipped to [1e-6, 1
+    - 1e-6]), n_parameters (see n_parameters) and solver (the class name of the
+    estimator).
+
+    Args:
+        perf_dirpath: Existing output directory.
+        fold: Fold index.
+        labs: Binary labels of the training graphs.
+        preds: P(label 1) of the same graphs.
+        model: Fitted baseline.
     """
     y, p = np.asarray(labs, int), np.clip(np.asarray(preds, float), 1e-6, 1 - 1e-6)
     with open(os.path.join(perf_dirpath, f'train_{fold}.json'), 'w') as ofile:
@@ -56,14 +107,37 @@ def write_train(perf_dirpath: str, fold: int, labs, preds, model):
                    "n_parameters": n_parameters(model), "solver": type(model).__name__}, ofile)
 
 def auroc(labels, probs):
-    """roc_auc_score, or None when the labels have one class (e.g. a small test fold)
+    """Return the AUROC, or None when the labels have a single class.
+
+    A single class can occur, for example, in a small test fold.
+
+    Args:
+        labels: Binary labels.
+        probs: Scores or probabilities in the same order.
     """
     return float(roc_auc_score(labels, probs)) if len(set(map(int, labels))) > 1 else None
 
 def write_perf(perf_dirpath: str, fold: int, graph_ids, labs, preds, sub_ids=(), sub_labs=(), sub_probs=()):
-    """Writes one fold's predictions, perf/<run>/split_<fold>.json: [[graph ids, labels, probabilities, AUROC],
-    [instance ids, labels, probabilities, AUROC]] (instances: subgraphs / patches / cells; the AUROC None with one class).
-    The format every SORBET run, baseline and summary uses
+    """Write the predictions of one fold to split_<fold>.json.
+
+    The file holds a list of two entries:
+
+        [[graph IDs, labels, probabilities, AUROC],
+         [instance IDs, labels, probabilities, AUROC]]
+
+    Instances are subgraphs, patches or cells. An AUROC is None (null in the
+    file) when its labels have a single class. run_splits writes this layout
+    for every baseline.
+
+    Args:
+        perf_dirpath: Output directory, created if missing.
+        fold: Fold index.
+        graph_ids: Graph IDs, written as strings.
+        labs: Binary graph labels.
+        preds: P(label 1) per graph.
+        sub_ids: Instance IDs. Tuples are written as lists.
+        sub_labs: Binary instance labels.
+        sub_probs: P(label 1) per instance.
     """
     os.makedirs(perf_dirpath, exist_ok=True)
     with open(os.path.join(perf_dirpath, f'split_{fold}.json'), 'w') as ofile:
@@ -71,17 +145,34 @@ def write_perf(perf_dirpath: str, fold: int, graph_ids, labs, preds, sub_ids=(),
             [[list(si) if isinstance(si, (tuple, list)) else si for si in sub_ids], list(map(int, sub_labs)),
                 list(map(float, sub_probs)), auroc(sub_labs, sub_probs)]], ofile)
 
-def run_splits(baseline, graphs: Dict[str, object], learning_dirpath: str, output_dirname: str, repeats: List[int] = None,
+def run_splits(baseline, graphs: Dict[str, object], learning_dirpath: str, output_dirname: str, repeats: Optional[List[int]] = None,
         exclude_graphs: List[str] = (), verbose: bool = True) -> Dict[int, List[float]]:
-    """Fits and scores the baseline on every fold of the repeat_* split records of learning_dirpath; returns the test
-    AUROC per fold, by repeat
+    """Fit and score a baseline on every fold of the saved splits.
+
+    See the module docstring for the files written. For baselines with instance
+    predictions, an instance ID is a pair ['<graph ID>.pt', anchor cell index].
 
     Args:
-        baseline: unfitted baseline (cloned per fold)
-        graphs: graph id -> graph (see load_graphs)
-        output_dirname: run name; predictions go to <repeat>/perf/<output_dirname>/
-        repeats: repeat indices (None: all)
-        exclude_graphs: graph ids dropped from all sets
+        baseline: Unfitted baseline, cloned for each fold.
+        graphs: Dictionary from graph ID to graph (see load_graphs).
+        learning_dirpath: Directory whose subdirectories named repeat_<index>
+            each hold a split record (see
+            SORBET.learning.load_data_split_record).
+        output_dirname: Name of the output directory. Files are written to
+            <repeat>/perf/<output_dirname>/.
+        repeats: Repeat indices to run. By default, all.
+        exclude_graphs: Graph IDs dropped from the training, validation and
+            test sets.
+        verbose: Whether to print the mean test AUROC of each repeat and of all
+            folds.
+
+    Returns:
+        Dictionary from repeat index to a list with the test AUROC of each
+        fold. A test fold with a single class gives nan (None in its JSON
+        file). The printed means ignore nan.
+
+    Raises:
+        KeyError: If a split names a graph ID that is not in graphs.
     """
     from ..learning import load_data_split_record
     repeat_dirpaths = sorted(glob.glob(os.path.join(learning_dirpath, 'repeat_*')), key=lambda d: int(d.rsplit('_', 1)[-1]))

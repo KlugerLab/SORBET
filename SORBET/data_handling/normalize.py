@@ -1,24 +1,42 @@
-"""Normalizations of an OmicsGraph's node data, stored as new node data keys (OmicsGraph.set_node_data).
+"""Normalize the node data of OmicsGraph objects.
 
-normalize_graph applies a method to one graph (per-graph statistics); normalize_dataset to the cells of several graphs
-at once (statistics over all of them, e.g. the intensity correction). Methods (normalization_method_fns):
-    'total_count'         scale each cell to target_sum total counts, then log1p (scanpy normalize_total + log1p)
-    'log_normalize'       log(x + pseudocount)
-    'asinh'               arcsinh(x / cofactor) (imaging / mass cytometry)
-    'pearson-residuals'   analytic Pearson residuals of counts (per graph; RNA; Lause et al. 2021), optionally clipped
-    'z-normalize'         per-marker zero mean / unit variance, optionally clipped
-    'to-range'            per-marker scaling to [0, 1], optionally after clipping to percentiles
-    'pca'                 projection on the principal components explaining a fraction of the variance
-    'intensity-correct'   removes a per-cell intensity factor shared by all markers (use with normalize_dataset)
-Keys of the current analysis (written by the 0_preprocess_* scripts): IMC asinh_c5_rq995 (asinh, cofactor 5, then
-to-range at the 99.5 percentile; the fit adds --correct total = 'intensity-correct', also stored as
-asinh_c5_rq995_ctot), CosMx pearson_c5 (Pearson residuals, theta 100, clipped to +-5), CODEX log_p100_zc4
-(log(max(x, 0) + 100): negative values clipped to 0 first; then z-normalize clipped to +-4).
-Also: normalize_graph_spatial_neighbor_median (graph-smoothed size factors; the legacy spanorm key).
+Each normalization is stored as a new node data key (see
+OmicsGraph.set_node_data). normalize_graph applies a method to one graph, so
+its statistics are computed per graph. normalize_dataset applies a method to
+the stacked cells of several graphs, so its statistics are computed over all of
+them (for example, the intensity correction).
 
-Most methods are plain numpy; total_count and log_normalize follow scanpy.pp.normalize_total / log1p.
+Methods (the keys of normalization_method_fns):
+
+- 'total_count': Scale each cell by its total count, then apply log1p
+  (scanpy.pp.normalize_total and scanpy.pp.log1p). By default the total
+  excludes highly expressed markers (see _normalize_by_total_count).
+- 'log_normalize': log(x + pseudocount). A pseudocount of 1 uses
+  scanpy.pp.log1p.
+- 'asinh': arcsinh(x / cofactor), for imaging and mass cytometry.
+- 'pearson-residuals': Analytic Pearson residuals of counts (RNA; Lause et al.
+  2021), optionally clipped. Use normalize_graph for residuals per graph.
+- 'z-normalize': Zero mean and unit variance per marker, optionally clipped
+  (scanpy.pp.scale).
+- 'to-range': Scaling of each marker to [0, 1], optionally after clipping to
+  percentiles.
+- 'pca': Projection on the principal components that explain a given fraction
+  of the variance (scanpy.pp.pca).
+- 'intensity-correct': Removal of a per-cell intensity factor shared by all
+  markers. Use with normalize_dataset.
+
+Methods without a scanpy function named above are plain NumPy.
+
+Methods can be chained by using the output key of one step as the
+input_data_key of the next. Examples are arcsinh followed by 'to-range' with a
+quantile, optionally followed by 'intensity-correct', and 'log_normalize' with
+min_value 0 (negative values are set to 0 before the log) followed by
+'z-normalize' with max_value.
+
+normalize_graph_spatial_neighbor_median is a separate normalization with size
+factors smoothed over the graph.
 """
-from typing import List
+from typing import List, Optional
 
 import numpy as np
 from anndata import AnnData
@@ -26,146 +44,162 @@ import scanpy as sc
 
 from .graph_model import OmicsGraph
 
-def normalize_graph(tissue_graph: OmicsGraph, normalize_method: str, normalize_args: dict = dict(), 
-        input_data_key: str = None, output_data_key: str = None) -> None:
-    """Normalize a single sample. OmicsGraph objects are modified in place. 
+def normalize_graph(tissue_graph: OmicsGraph, normalize_method: str, normalize_args: Optional[dict] = None,
+        input_data_key: Optional[str] = None, output_data_key: Optional[str] = None) -> None:
+    """Normalize the node data of one graph in place.
 
-    Shallow wrapper around _normalize_[x] methods. Multiple normalization methods included including: 
-        'total_count': _normalize_by_total_count
-        'log_normalize': _normalize_by_log,
-        'pca': _normalize_by_pca,
-        'z-normalize': _normalize_by_variance,
-        'to-range': _normalize_to_range,
-        'asinh': _normalize_by_asinh,
-        'pearson-residuals': _normalize_by_pearson_residuals,
-        'intensity-correct': _normalize_by_intensity_factor (use with normalize_dataset)
+    The method is applied to the cells of this graph only. See the module
+    docstring for the methods and the _normalize_* functions for their options.
+    The output keeps the input markers when the number of columns is unchanged.
+    Otherwise its columns are named <method>_<i>, counting from 1.
 
-    Additional args may be passed in the normalize_args dictionary. See specific functions for options.
-    
     Args:
-        tissue_graph: an OmicsGraph object to normalize
-        normalize_method: the chosen method to normalize a graph
-        normalize_args: dictionary including additional arguments, specific to each method.
-        input_data_key: key used to specify inputs to normalization. Default: raw data
-        output_data_key: key used to label data post-normalization. Default: normalize_method 
+        tissue_graph: OmicsGraph to normalize.
+        normalize_method: Method name, a key of normalization_method_fns.
+        normalize_args: Keyword arguments of the method function, which is
+            called as fn(data, normalize_method, **normalize_args). Scalar
+            options are passed directly, for example {'cofactor': 5.0} for
+            'asinh'. Options that a method takes as a dictionary must be nested
+            under the name of that argument, for example
+            normalize_args={'normalize_total_args': {...}}, and likewise
+            'pca_args' and 'normalize_log_args'.
+        input_data_key: Node data key of the input. By default, the
+            unnormalized data.
+        output_data_key: Node data key of the output. By default,
+            normalize_method.
+
+    Raises:
+        AssertionError: If normalize_method or input_data_key is unknown.
+        TypeError: If normalize_args names an argument that the method function
+            does not accept.
     """
     assert normalize_method in normalization_method_fns
-  
+
     markers, data = tissue_graph.get_node_data(input_data_key)
-    normed_data = normalization_method_fns[normalize_method](data, normalize_method, **normalize_args) 
-    
+    normed_data = normalization_method_fns[normalize_method](data, normalize_method, **(normalize_args or {}))
+
     _normalization_label = output_data_key if output_data_key is not None else normalize_method
     tissue_graph.set_node_data(normed_data, _normalization_label, _output_markers(markers, normed_data, normalize_method))
 
 def _output_markers(markers: list, normed_data: np.ndarray, normalize_method: str) -> list:
-    """The column names of a normalization's output: the input markers when the column count is kept (e.g. a key
-    derived from a key with another marker set), else <method>_<i> (e.g. pca components)
+    """Return the column names of the output of a normalization.
+
+    The input markers are kept when the number of columns is unchanged (for
+    example, a key derived from a key with another marker set). Otherwise the
+    columns are named <method>_<i>, counting from 1 (for example, pca
+    components).
     """
     if normed_data.shape[1] == len(markers): return list(markers)
     return [f'{normalize_method}_{i + 1}' for i in range(normed_data.shape[1])]
 
-def normalize_dataset(tissue_graphs: List[OmicsGraph], normalize_method: str, normalize_args: dict = dict(),
-        input_data_key: str = None, output_data_key: str = None) -> None:
-    """Normalizes across multiple samples. Shallow wrapper around _normalize_[x] methods.
-    
-    Can be helpful for methods that normalize across cells (e.g., PCA).
+def normalize_dataset(tissue_graphs: List[OmicsGraph], normalize_method: str, normalize_args: Optional[dict] = None,
+        input_data_key: Optional[str] = None, output_data_key: Optional[str] = None) -> None:
+    """Normalize the node data of several graphs together, in place.
 
-    Shallow wrapper around _normalize_[x] methods. Multiple normalization methods included including: 
-        'total_count': _normalize_by_total_count
-        'log_normalize': _normalize_by_log,
-        'pca': _normalize_by_pca,
-        'z-normalize': _normalize_by_variance,
-        'to-range': _normalize_to_range,
-        'asinh': _normalize_by_asinh,
-        'pearson-residuals': _normalize_by_pearson_residuals,
-        'intensity-correct': _normalize_by_intensity_factor (use with normalize_dataset)
+    The cells of all graphs are stacked into one matrix, the method is applied
+    once, and the result is split back per graph. This helps for methods whose
+    statistics should be computed across the cells of all graphs (for example
+    'pca' or 'intensity-correct'). See the module docstring for the methods.
 
-    Additional args may be passed in the normalize_args dictionary. See specific functions for options.
-    
     Args:
-        tissue_graphs: the OmicsGraph objects to normalize together (same markers, same order)
-        normalize_method: the chosen method to normalize a graph
-        normalize_args: dictionary including additional arguments, specific to each method.
-        input_data_key: key used to specify inputs to normalization. Default: raw data
-        output_data_key: key used to label data post-normalization. Default: normalize_method 
+        tissue_graphs: OmicsGraph objects to normalize together. Their input
+            data must have the same markers in the same order.
+        normalize_method: Method name, a key of normalization_method_fns.
+        normalize_args: Keyword arguments of the method function. Dictionary
+            options must be nested (see normalize_graph).
+        input_data_key: Node data key of the input. By default, the
+            unnormalized data.
+        output_data_key: Node data key of the output. By default,
+            normalize_method.
+
+    Raises:
+        AssertionError: If normalize_method or input_data_key is unknown, or if
+            a graph has other markers or another marker order than the first.
+        TypeError: If normalize_args names an argument that the method function
+            does not accept.
     """
     assert normalize_method in normalization_method_fns
 
-    # Serialize data into single matrix:
+    # Stack the data of all graphs into one matrix.
     data, data_indices = list(), list()
-    last_index = 0 
+    last_index = 0
     markers = None
     for graph in tissue_graphs:
         graph_markers, graph_data = graph.get_node_data(input_data_key)
         if markers is None: markers = list(graph_markers)
         assert list(graph_markers) == markers, f'normalize_dataset: a graph has other markers / marker order than the first ({input_data_key})'
-        
+
         sidx = last_index
         last_index = sidx + graph_data.shape[0]
 
         data_indices.append((sidx, last_index))
         data.append(graph_data)
-    
+
     data = np.vstack(data)
-    normed_data = normalization_method_fns[normalize_method](data, normalize_method, **normalize_args)
-    
+    normed_data = normalization_method_fns[normalize_method](data, normalize_method, **(normalize_args or {}))
+
     _normalization_label = output_data_key if output_data_key is not None else normalize_method
-    # De-serialize data matrix:
+    # Split the normalized matrix back into the graphs.
     for tissue_graph, (sidx, eidx) in zip(tissue_graphs, data_indices):
         sample_normed_data = normed_data[sidx:eidx]
         tissue_graph.set_node_data(sample_normed_data, _normalization_label, _output_markers(markers, sample_normed_data, normalize_method))
 
-# TODO: Remove normalize_method argument from _normalize_[x] sub-routines. Argument not used by methods.
-def _normalize_by_total_count(data: np.ndarray, normalize_method: str, normalize_total_args: dict = dict()) -> np.ndarray:
-    """Normalize each cell by total count, then log1p (always: the 'total_count' key holds log-normalized data).
-    Wraps scanpy.pp.normalize_total and scanpy.pp.log1p.
+def _normalize_by_total_count(data: np.ndarray, normalize_method: str, normalize_total_args: Optional[dict] = None) -> np.ndarray:
+    """Scale each cell by its total count, then apply log1p.
+
+    Wraps scanpy.pp.normalize_total and scanpy.pp.log1p. The log is always
+    applied, so the 'total_count' key holds log-normalized data.
 
     Args:
-        data: node data as a NumPy array (counts)
-        normalize_method: 'total_count'. Not used.
-        normalize_total_args: additional arguments passed as a dictionary. Options include:
-                'exclude_highly_expressed', 'max_fraction', 'target_sum' 
-            corresponding to scanpy.pp.normalize_total inputs. 
+        data: Counts of shape (n_cells, n_markers).
+        normalize_method: Unused ('total_count').
+        normalize_total_args: Options of scanpy.pp.normalize_total, such as
+            'exclude_highly_expressed', 'max_fraction' and 'target_sum'. They
+            update the defaults used here: exclude_highly_expressed True,
+            max_fraction 0.05, target_sum 1.0. With these defaults, markers
+            above 5 % of a cell's counts are left out of the size factor, so a
+            cell that has such a marker does not sum to target_sum. From
+            normalize_graph or normalize_dataset, pass the options nested:
+            normalize_args={'normalize_total_args': {...}}.
 
     Returns:
-        Returns the data matrix with applied normalization.
+        Normalized array of shape (n_cells, n_markers).
     """
 
-    #if normalize_method ==  'log_normalize':
-    #    data = sc.pp.log1p(data, copy=True)
-
     adata = AnnData(data)
-    
+
     default_args = {
             'exclude_highly_expressed': True,
             'max_fraction': 0.05,
             'target_sum': 1.0
             }
-    default_args.update(normalize_total_args)
-    default_args['inplace'] = False 
-   
+    default_args.update(normalize_total_args or {})
+    default_args['inplace'] = False
+
     normed_data = sc.pp.normalize_total(adata, **default_args)['X']
     normed_data = sc.pp.log1p(normed_data, copy=True)
     return normed_data
 
-def _normalize_by_log(data: np.ndarray, normalize_method: str, normalize_log_args: dict = dict(), pseudocount: float = 1.0,
-        min_value: float = None):
-    """Normalize each cell by log(x + pseudocount) (values below min_value set to it first), optionally divided by a constant
-    (rescale)
-    
-    NOTE: Can also normalize by log prior to counts normalization. See normalize_method passed to _normalize_by_total_count
+def _normalize_by_log(data: np.ndarray, normalize_method: str, normalize_log_args: Optional[dict] = None, pseudocount: float = 1.0,
+        min_value: Optional[float] = None):
+    """Apply log(x + pseudocount) to each value.
+
+    Values below min_value are first set to it, and the result is optionally
+    divided by a constant.
 
     Args:
-        data: node data as a NumPy array
-        normalize_method: 'log_normalize'. Not used.
-        normalize_log_args: additional arguments passed as a dictionary.
-            'rescale': if included in dictionary, normalize by total count.
-        pseudocount: if not 1.0, normalize by different normalization factor
-        min_value: if not None, values are first clipped below at min_value (e.g., 0.0 for background-subtracted data,
-            where values below -pseudocount would otherwise give NaN)
+        data: Node data of shape (n_cells, n_markers).
+        normalize_method: Unused ('log_normalize').
+        normalize_log_args: Dictionary of further options. With the key
+            'rescale', the logged data are divided by that constant.
+        pseudocount: Constant added before the log. The value 1.0 uses
+            scanpy.pp.log1p.
+        min_value: If not None, values are first clipped below at min_value
+            (for example 0.0 for background-subtracted data, where values below
+            -pseudocount would otherwise give NaN).
 
     Returns:
-        Returns the data matrix with applied normalization.
+        Normalized array of shape (n_cells, n_markers).
     """
     if min_value is not None:
         data = np.maximum(data, min_value)
@@ -176,67 +210,85 @@ def _normalize_by_log(data: np.ndarray, normalize_method: str, normalize_log_arg
         data_cp = np.copy(data)
         normed_data = np.log(data_cp + pseudocount)
 
-    if 'rescale' in normalize_log_args:
+    if normalize_log_args and 'rescale' in normalize_log_args:
         normed_data = normed_data / normalize_log_args['rescale']
-    
+
     return normed_data
 
 def _normalize_by_asinh(data: np.ndarray, normalize_method: str, cofactor: float = 5.0):
-    """Applies arcsinh(x / cofactor) to each value. Standard variance-stabilizing transform for mass / imaging cytometry.
+    """Apply arcsinh(x / cofactor) to each value.
 
-    Approximately linear for |x| << cofactor and logarithmic for |x| >> cofactor. Common cofactors are 5 for IMC / CyTOF
-    counts and ~150 or more for fluorescence intensities (e.g., CODEX). Usually followed by 'to-range' with a quantile.
+    This is the standard variance-stabilizing transform for mass and imaging
+    cytometry. It is approximately linear for |x| << cofactor and logarithmic
+    for |x| >> cofactor. Common cofactors are 5 for mass cytometry counts and
+    about 150 or more for fluorescence intensities. It is usually followed by
+    'to-range' with a quantile.
 
     Args:
-        data: node data as a NumPy array
-        normalize_method: 'asinh'. Not used.
-        cofactor: scale dividing the data before the transform.
+        data: Node data of shape (n_cells, n_markers).
+        normalize_method: Unused ('asinh').
+        cofactor: Scale dividing the data before the transform.
 
     Returns:
-        Returns the data matrix with applied normalization.
+        Normalized array of shape (n_cells, n_markers).
     """
     return np.arcsinh(np.asarray(data, dtype=np.float64) / cofactor)
 
-def _normalize_by_pca(data: np.ndarray, normalize_method: str, pca_args: dict = dict(), fraction_variance_explained: float = 0.9): 
-    """Normalize each cell by projecting onto principle components. Wraps scanpy.pp.pca
+def _normalize_by_pca(data: np.ndarray, normalize_method: str, pca_args: Optional[dict] = None, fraction_variance_explained: float = 0.9):
+    """Project cells onto their leading principal components.
+
+    Wraps scanpy.pp.pca. The components up to and including the first one at
+    which the cumulative explained variance ratio reaches
+    fraction_variance_explained are kept. All computed components are kept if
+    the fraction is never reached.
 
     Args:
-        data: node data as a NumPy array
-        normalize_method: 'pca'. Not used.
-        pca_args: additional arguments passed to scanpy.pp.pca. See ScanPy for documentation. 
-        fraction_variance_explained: ratio of explained variance to cut-off included principle components.
+        data: Node data of shape (n_cells, n_markers).
+        normalize_method: Unused ('pca').
+        pca_args: Options passed to scanpy.pp.pca (see the scanpy
+            documentation). 'inplace' is ignored and 'copy' is set to False.
+            From normalize_graph or normalize_dataset, pass the options nested:
+            normalize_args={'pca_args': {...}}.
+        fraction_variance_explained: Cumulative explained variance ratio at
+            which the components are cut off.
 
     Returns:
-        Returns the data matrix with applied normalization.
+        Array of shape (n_cells, n_components).
     """
 
     adata = AnnData(data)
 
-    default_args = {}
-    default_args.update(pca_args)
-    default_args['inplace'] = False
+    options = dict(pca_args or {})
+    options.pop('inplace', None)
+    options['copy'] = False
 
-    pca_results = sc.pp.pca(adata, **default_args)
-    var = pca_results.uns['pca']['variance_ratio']
-    
+    sc.pp.pca(adata, **options)
+    var = adata.uns['pca']['variance_ratio']
+
     reached = np.argwhere(np.cumsum(var) >= fraction_variance_explained).ravel()
-    idx = int(reached.min()) + 1 if len(reached) else len(var) # the components up to the one reaching the fraction (all if never reached)
-    normed_data = pca_results.obsm['X_pca'][:,:idx]
+    # The components up to the one reaching the fraction (all if it is
+    # never reached).
+    idx = int(reached.min()) + 1 if len(reached) else len(var)
+    normed_data = adata.obsm['X_pca'][:, :idx]
 
     return normed_data
 
-def _normalize_by_variance(data: np.ndarray, normalize_method: str, zero_center: bool = True, max_value: float = None):
-    """Scales data to unit variance and zero mean. Wraps scanpy.pp.scale
+def _normalize_by_variance(data: np.ndarray, normalize_method: str, zero_center: bool = True, max_value: Optional[float] = None):
+    """Scale each marker to unit variance and, by default, zero mean.
+
+    Wraps scanpy.pp.scale.
 
     Args:
-        data: node data as a NumPy array
-        normalize_method: 'z-normalize'. Not used.
-        zero_center: boolean encoding whether data are centered.
-        max_value: if not None, scaled values are clipped to [-max_value, max_value].
-            Clipped here (rather than via scanpy) since scanpy versions differ in whether the lower bound is clipped.
+        data: Node data of shape (n_cells, n_markers).
+        normalize_method: Unused ('z-normalize').
+        zero_center: Whether the markers are centered.
+        max_value: If not None, scaled values are clipped to [-max_value,
+            max_value]. The clipping is done here rather than by scanpy,
+            because scanpy versions differ in whether the lower bound is
+            clipped.
 
     Returns:
-        Returns the data matrix with applied normalization.
+        Normalized array of shape (n_cells, n_markers).
     """
 
     scaled = sc.pp.scale(data, zero_center = zero_center, copy = True)
@@ -245,24 +297,29 @@ def _normalize_by_variance(data: np.ndarray, normalize_method: str, zero_center:
     return scaled
 
 def _normalize_to_range(data: np.ndarray, normalize_method: str, robust: bool = False, alternate_max: float = 5.0,
-        quantile: float = None):
-    """Scales data to [0,1] range. Applied on each marker.
+        quantile: Optional[float] = None):
+    """Scale each marker to the range [0, 1].
 
-    For example, a measured marker, x_i would receive:
-        (x_i - x_min) / (x_max - x_min)
+    A value x of a marker becomes
 
-    Markers that are constant (x_max == x_min) are mapped to 0.
+        (x - x_min) / (x_max - x_min)
+
+    with the minimum and maximum of that marker over the cells passed. Constant
+    markers (x_max == x_min) are mapped to 0.
 
     Args:
-        data: node data as a NumPy array
-        normalize_method: 'to-range'. Not used.
-        robust: if True, caps x_max at alternate_max (a single value shared by all markers).
-        alternate_max: cap used when robust is True.
-        quantile: if not None (e.g., 99.5), each marker is first clipped to its [100 - quantile, quantile] percentiles,
-            so that x_min and x_max are set by those percentiles rather than the most extreme cells.
+        data: Node data of shape (n_cells, n_markers).
+        normalize_method: Unused ('to-range').
+        robust: If True, x_max is capped at alternate_max (a single value
+            shared by all markers) and results above 1 are set to 1.
+        alternate_max: Cap used when robust is True.
+        quantile: If not None (for example 99.5), each marker is first clipped
+            to its [100 - quantile, quantile] percentiles, so that x_min and
+            x_max are set by those percentiles rather than by the most extreme
+            cells.
 
     Returns:
-        Returns the data matrix with applied normalization.
+        Normalized array of shape (n_cells, n_markers).
     """
     if quantile is not None:
         lo, hi = np.percentile(data, 100 - quantile, axis=0), np.percentile(data, quantile, axis=0)
@@ -279,43 +336,74 @@ def _normalize_to_range(data: np.ndarray, normalize_method: str, robust: bool = 
 
 def _normalize_by_intensity_factor(data: np.ndarray, normalize_method: str, factor: str = 'total',
         max_pca_cells: int = 200000, seed: int = 0):
-    """Removes a per-cell intensity factor shared by all markers (e.g., isotope spillover, nonspecific binding,
-    segmentation / cell size effects) from each marker. Use with normalize_dataset, so the factor is fit on all cells.
+    """Remove a per-cell intensity factor shared by all markers.
 
-    Each marker is standardized over all cells (z = (x - mean) / sd), and a per-cell score s is computed:
-        'total': the mean of the standardized markers (overall brightness of the cell)
-        'pcK':   the first K principal components of the standardized cells (e.g., 'pc1')
-    Each marker is regressed on s over all cells (least squares, slope beta) and the fitted part is removed:
+    Such a factor can come from, for example, isotope spillover, nonspecific
+    binding, or segmentation and cell size effects. Use with normalize_dataset,
+    so that the factor is fit on the cells of all graphs.
+
+    Each marker is standardized over all cells, z = (x - mean) / sd, and a
+    per-cell score s is computed:
+
+    - 'total': The mean of the standardized markers (the overall brightness of
+      the cell).
+    - 'pcK': The first K principal components of the standardized cells (for
+      example 'pc1').
+
+    Each marker is regressed on s over all cells (least squares, slope beta)
+    and the fitted part is removed:
+
         x_corrected = x - sd * (s @ beta)
-    Labels are not used. Markers keep their scale and mean; constant markers are unchanged.
+
+    Labels are not used. Markers keep their units and their mean, but not their
+    standard deviation. Constant markers are unchanged.
 
     Args:
-        data: node data as a NumPy array (cells x markers), e.g., asinh_c5_rq995 of all graphs
-        normalize_method: 'intensity-correct'. Not used.
-        factor: 'total' or 'pcK'
-        max_pca_cells: cells subsampled to fit the principal components ('pcK' only)
-        seed: seed of that subsample
+        data: Node data of shape (n_cells, n_markers), for example an arcsinh
+            key of all graphs.
+        normalize_method: Unused ('intensity-correct').
+        factor: 'total' or 'pcK' with an integer K.
+        max_pca_cells: Number of cells subsampled to fit the principal
+            components ('pcK' only).
+        seed: Seed of that subsample.
 
     Returns:
-        Returns the data matrix with applied normalization.
+        Normalized array of shape (n_cells, n_markers).
+
+    Raises:
+        ValueError: If factor is neither 'total' nor 'pcK' with an integer K.
     """
     data = np.asarray(data, dtype=np.float64)
     return fit_intensity_factor(data, factor, max_pca_cells=max_pca_cells, seed=seed)[0](data)
 
-def fit_intensity_factor(data: np.ndarray, factor: str = 'total', factor_idx: list = None, max_pca_cells: int = 200000,
+def fit_intensity_factor(data: np.ndarray, factor: str = 'total', factor_idx: Optional[list] = None, max_pca_cells: int = 200000,
         seed: int = 0):
-    """The fit of the 'intensity-correct' normalization (see _normalize_by_intensity_factor), returned as a transform so
-    the factor can be fit on all cells and applied per graph (the fits' --correct)
+    """Fit the 'intensity-correct' normalization as a reusable transform.
+
+    See _normalize_by_intensity_factor for the model. Returning a transform
+    allows the factor to be fit on the cells of all graphs and then applied to
+    each graph separately.
 
     Args:
-        data: cells x markers of all graphs
-        factor: 'total' or 'pcK'
-        factor_idx: 'total' only: the factor is the mean of these markers (standardized) instead of all markers
-        max_pca_cells, seed: the subsample of the principal components ('pcK' only)
+        data: Array of shape (n_cells, n_markers) with the cells of all graphs.
+        factor: 'total' or 'pcK' with an integer K.
+        factor_idx: Column indices of the markers whose standardized mean
+            defines the factor, instead of all markers. Only allowed with
+            factor 'total'.
+        max_pca_cells: Number of cells subsampled to fit the principal
+            components ('pcK' only).
+        seed: Seed of that subsample.
 
     Returns:
-        transform (x -> corrected x, any cells x markers) and r2 (per marker, the share of its standardized variance
-        removed; 0 for constant markers)
+        A pair (transform, r2). transform maps an array of shape (n,
+        n_markers), with any number of cells n, to its corrected values. r2 has
+        shape (n_markers,) and holds, per marker, the share of its standardized
+        variance removed by the fit (0 for constant markers).
+
+    Raises:
+        AssertionError: If factor_idx is given with a factor other than
+            'total'.
+        ValueError: If factor is neither 'total' nor 'pcK' with an integer K.
     """
     data = np.asarray(data, dtype=np.float64)
     mu, sd = data.mean(axis=0), data.std(axis=0)
@@ -335,23 +423,31 @@ def fit_intensity_factor(data: np.ndarray, factor: str = 'total', factor_idx: li
     S = Z @ W
     beta = np.linalg.lstsq(S, Z, rcond=None)[0]
     ss = (Z ** 2).sum(axis=0)
-    r2 = np.where(ss > 0, 1 - ((Z - S @ beta) ** 2).sum(axis=0) / np.where(ss > 0, ss, 1), 0) # constant markers: 0
+    # Constant markers get an r2 of 0.
+    r2 = np.where(ss > 0, 1 - ((Z - S @ beta) ** 2).sum(axis=0) / np.where(ss > 0, ss, 1), 0)
     return (lambda x: x - (((x - mu) / sd) @ W @ beta) * sd), r2
 
-def _normalize_by_pearson_residuals(data: np.ndarray, normalize_method: str, theta: float = 100.0, clip: float = None):
-    """Analytic Pearson residuals of counts (Lause, Berens & Kobak 2021; scanpy normalize_pearson_residuals): with
-    expected counts mu_cg = total_c * p_g (p_g the gene's share of all counts of the data passed: per graph with
-    normalize_graph), residual (x - mu) / sqrt(mu + mu^2 / theta) (negative binomial, overdispersion theta); genes
-    without counts give 0. CosMx key pearson_c5: theta 100, clip 5.
+def _normalize_by_pearson_residuals(data: np.ndarray, normalize_method: str, theta: float = 100.0, clip: Optional[float] = None):
+    """Compute analytic Pearson residuals of counts.
+
+    Follows Lause, Berens & Kobak (2021), as in scanpy's
+    normalize_pearson_residuals. The expected count is mu_cg = total_c * p_g,
+    where p_g is the share of gene g in all counts of the data passed (per
+    graph with normalize_graph). The residual is
+
+        (x - mu) / sqrt(mu + mu^2 / theta)
+
+    from a negative binomial model with overdispersion theta. Genes without
+    counts give 0.
 
     Args:
-        data: node data as a NumPy array (raw counts, cells x genes)
-        normalize_method: 'pearson-residuals'. Not used.
-        theta: overdispersion
-        clip: if not None, residuals are clipped to [-clip, clip]
+        data: Raw counts of shape (n_cells, n_genes).
+        normalize_method: Unused ('pearson-residuals').
+        theta: Overdispersion of the negative binomial model.
+        clip: If not None, residuals are clipped to [-clip, clip].
 
     Returns:
-        Returns the data matrix with applied normalization.
+        Residuals of shape (n_cells, n_genes).
     """
     x = np.asarray(data, dtype=np.float64)
     props = x.sum(axis=0) / max(x.sum(), 1e-8)
@@ -359,15 +455,32 @@ def _normalize_by_pearson_residuals(data: np.ndarray, normalize_method: str, the
     r = np.divide(x - mu, np.sqrt(mu + mu ** 2 / theta), out=np.zeros_like(mu), where=mu > 0)
     return np.clip(r, -clip, clip) if clip is not None else r
 
-def normalize_graph_spatial_neighbor_median(tissue_graph: OmicsGraph, k_hop: int = 1, use_log: bool = True,  
-        input_data_key: str = None, output_data_key: str = 'spanorm') -> None:
-    """Spatially-aware normalization using graph neighborhood (proxy for spatial proximity).
+def normalize_graph_spatial_neighbor_median(tissue_graph: OmicsGraph, k_hop: int = 1, use_log: bool = True,
+        input_data_key: Optional[str] = None, output_data_key: str = 'spanorm') -> None:
+    """Normalize counts by neighborhood-smoothed size factors, in place.
 
-    Per cell: size factor = median total count over k-hop neighbors; normalized = count / size_factor.
-    Optional log1p. Modifies the graph in place and sets node_data under output_data_key.
+    The size factor of a cell is the median total count over its k-hop
+    neighbors on the graph, which serves as a proxy for spatial proximity. Each
+    cell is divided by its size factor (at least 1e-8), optionally followed by
+    log1p. The approach is inspired by SpaNorm (spatially aware size factors):
+    the library size is smoothed over the neighborhood before normalization.
 
-    Inspired by SpaNorm (spatially-aware size factors). Uses the spatial graph structure
-    so that library size is smoothed by neighborhood before normalization.
+    For k_hop == 1 the neighborhood excludes the cell itself. For k_hop >= 2 it
+    includes the cell (see OmicsGraph.get_khop_neighborhood).
+
+    Args:
+        tissue_graph: OmicsGraph to normalize.
+        k_hop: Neighborhood radius in graph hops.
+        use_log: Whether log1p is applied after the scaling.
+        input_data_key: Node data key of the input. By default, the
+            unnormalized data. The key must hold the raw marker set, because
+            the output is stored with the marker names of the unnormalized
+            data.
+        output_data_key: Node data key of the output.
+
+    Raises:
+        AssertionError: If input_data_key is unknown, or if its number of
+            columns differs from the number of raw markers.
     """
     _, data = tissue_graph.get_node_data(input_data_key)
     vertices = tissue_graph.vertices
@@ -392,7 +505,7 @@ def normalize_graph_spatial_neighbor_median(tissue_graph: OmicsGraph, k_hop: int
         normed = np.log1p(normed)
     tissue_graph.set_node_data(normed, output_data_key)
 
-# TODO: Use consistent style for global variables (convert to CAPITALS).  
+# Method name -> function. The module docstring describes the methods.
 normalization_method_fns = {
         'total_count': _normalize_by_total_count,
         'log_normalize': _normalize_by_log,

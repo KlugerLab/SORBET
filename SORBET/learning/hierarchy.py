@@ -1,16 +1,27 @@
-"""Hierarchical partitions of a cell graph (cells -> patches -> regions -> ...), computed from the cell graph alone.
+"""Build hierarchical partitions of a cell graph.
 
-Each level is a graph Voronoi partition of the level below:
-    1. anchors: nodes visited in a (optionally marker-weighted) random order; a node becomes an anchor unless it lies
-       within `spacing` (graph distance, edge lengths in um) of an accepted anchor (Poisson-disk sampling on the graph;
-       every connected component gets at least one anchor)
-    2. assignment: every node joins its nearest anchor (multi-source Dijkstra), so the partition covers all nodes
-    3. fragments: disconnected components lighter than a minimum weight (e.g., isolated cells) join the patch of the
-       spatially nearest node outside them
-The next level is built on the coarsened graph: patches are adjacent when any of their nodes are, with edge lengths
-between patch centroids, and anchor weights summed over the patch.
+The levels are cells -> patches -> regions -> ..., computed from the cell
+graph and the cell coordinates alone. A node is a cell at level 0 and a
+group of cells at every higher level. Each level is a graph Voronoi
+partition of the level below:
 
-Used by the hierarchical datasets (dataset_hierarchical.py) of the patch models. Only numpy / scipy.
+1. Anchors. The nodes are visited in a random order, optionally weighted by
+   their anchor weight. A node becomes an anchor unless it lies within
+   spacing (graph distance, edge lengths in micrometers) of an accepted
+   anchor. This is Poisson-disk sampling on the graph. Every connected
+   component gets at least one anchor.
+2. Assignment. Every node joins its nearest anchor (multi-source Dijkstra),
+   so the partition covers all nodes.
+3. Fragments. Disconnected components lighter than a minimum weight (for
+   example isolated cells) join the patch of the spatially nearest node
+   outside them.
+
+The next level is built on the coarsened graph. Patches are adjacent when
+any of their nodes are, the edge lengths are the distances between patch
+centroids, and the anchor weights are summed over each patch.
+
+SORBET.learning.dataset_hierarchical stores these partitions as banks of
+draws for the patch models. This module needs only numpy and scipy.
 """
 from dataclasses import dataclass
 from typing import List, Optional
@@ -21,7 +32,16 @@ from scipy.sparse import csgraph
 from scipy.spatial import cKDTree
 
 def cell_center(p) -> np.ndarray:
-    """(x, y) of a point, or the area centroid of a polygon (vertex mean when degenerate); nan when missing
+    """Return the center of a cell location.
+
+    Args:
+        p: A point (x, y) or the vertices of a polygon, shape (n, 2).
+
+    Returns:
+        Array of shape (2,). A point is returned as is. A polygon gives its
+        area centroid, or the mean of its vertices when it is degenerate
+        (fewer than three vertices or zero area). An empty input gives
+        (nan, nan).
     """
     p = np.asarray(p, dtype=np.float64).reshape(-1, 2)
     if len(p) == 0: return np.full(2, np.nan)
@@ -34,7 +54,16 @@ def cell_center(p) -> np.ndarray:
     return p.mean(axis=0)
 
 def undirected_edges(edge_index: np.ndarray) -> np.ndarray:
-    """(E x 2) unique undirected edges, i < j, from a (2 x E) edge_index or (E x 2) array; self-loops dropped
+    """Return the unique undirected edges of an edge array.
+
+    Args:
+        edge_index: Integer array of shape (2, E) or (E, 2). A (2, 2) array
+            is ambiguous and is always read as (E, 2), that is, each row is
+            one edge. Transpose a (2, E) array with E = 2 before the call.
+
+    Returns:
+        Integer array of shape (n_edges, 2) with one row (i, j), i < j, per
+        edge, in lexicographic order. Self-loops are dropped.
     """
     e = np.asarray(edge_index)
     if e.ndim == 2 and e.shape[0] == 2 and e.shape[1] != 2: e = e.T
@@ -42,19 +71,45 @@ def undirected_edges(edge_index: np.ndarray) -> np.ndarray:
     e = e[e[:, 0] != e[:, 1]]
     return np.unique(e, axis=0).reshape(-1, 2)
 
-def adjacency(n: int, edges: np.ndarray, coords: np.ndarray = None) -> sp.csr_matrix:
-    """Symmetric adjacency from (E x 2) edges; weights are edge lengths with coords (floored at 1e-6, since zero
-    weights are not edges), else 1
+def adjacency(n: int, edges: np.ndarray, coords: Optional[np.ndarray] = None) -> sp.csr_matrix:
+    """Return the symmetric adjacency matrix of undirected edges.
+
+    Args:
+        n: Number of nodes.
+        edges: Integer array of shape (E, 2), one row per undirected edge.
+        coords: Optional node coordinates of shape (n, 2).
+
+    Returns:
+        Sparse matrix of shape (n, n). With coords the weights are the edge
+        lengths, floored at 1e-6 because zero weights are not edges. Without
+        coords the weights are 1.
     """
     w = np.ones(len(edges)) if coords is None else \
         np.maximum(np.linalg.norm(coords[edges[:, 0]] - coords[edges[:, 1]], axis=1), 1e-6)
     return sp.csr_matrix((np.r_[w, w], (np.r_[edges[:, 0], edges[:, 1]], np.r_[edges[:, 1], edges[:, 0]])), shape=(n, n))
 
-def weighted_order(rng: np.random.Generator, n: int, weights: np.ndarray = None, floor: float = 0.0) -> np.ndarray:
-    """Random order of n nodes; with weights, a weighted permutation (sampling without replacement, Efraimidis-Spirakis)
-    with probabilities (1 - floor) * w / sum(w) + floor / n (uniform when the weights sum to 0). Nodes of probability 0
-    (floor 0, weight 0) come last in a random order (drawn after the others: with all probabilities > 0, the default,
-    the draws and the order are those of the plain permutation)
+def weighted_order(rng: np.random.Generator, n: int, weights: Optional[np.ndarray] = None, floor: float = 0.0) -> np.ndarray:
+    """Return a random order of n nodes, optionally weighted.
+
+    With weights the order is a weighted permutation (sampling without
+    replacement, Efraimidis-Spirakis) with probabilities
+    (1 - floor) * w / sum(w) + floor / n. Negative weights count as 0, and
+    the probabilities are uniform when the weights sum to 0.
+
+    Nodes of probability 0 (floor 0 and weight 0) come last, in a random
+    order. They are drawn after the others. With all probabilities > 0 no
+    extra draw is made and the order is that of the weighted permutation
+    alone.
+
+    Args:
+        rng: Generator of the order.
+        n: Number of nodes.
+        weights: Optional anchor weights of shape (n,). None returns
+            rng.permutation(n).
+        floor: Uniform share of the probabilities, between 0 and 1.
+
+    Returns:
+        Integer array of shape (n,) with the node indices in visiting order.
     """
     if weights is None: return rng.permutation(n)
     w = np.maximum(np.asarray(weights, dtype=np.float64), 0)
@@ -67,12 +122,43 @@ def weighted_order(rng: np.random.Generator, n: int, weights: np.ndarray = None,
     first, zero = order[:pos.sum()], order[pos.sum():]
     return np.concatenate([first, zero[rng.permutation(len(zero))]])
 
-def poisson_voronoi(G: sp.csr_matrix, spacing: float, order: np.ndarray, coords: np.ndarray = None,
-        weights: np.ndarray = None, min_fragment: float = 0) -> tuple:
-    """Graph Voronoi partition (see module docstring). G: weighted adjacency (edge lengths). Disconnected components
-    whose total weight (default: node count) is below min_fragment are merged into the patch of the nearest node
-    (coordinates) outside them. Returns patch index per node (consecutive), distance to its anchor (Euclidean for merged
-    nodes), anchors (node index per patch), and the merged-node mask
+def poisson_voronoi(G: sp.csr_matrix, spacing: float, order: np.ndarray, coords: Optional[np.ndarray] = None,
+        weights: Optional[np.ndarray] = None, min_fragment: float = 0) -> tuple:
+    """Partition a graph into Voronoi patches around Poisson-disk anchors.
+
+    The nodes are visited in the given order, and a node becomes an anchor
+    unless it lies within spacing of an accepted anchor. Every node then
+    joins its nearest anchor (see the module docstring).
+
+    With min_fragment > 0 and coords, the disconnected components whose
+    total weight is below min_fragment are merged into the patch of the
+    nearest node (by coordinates) outside them. Nothing is merged when every
+    node lies in such a component. Patches emptied by the merge are removed
+    and the remaining patches are renumbered.
+
+    Args:
+        G: Symmetric adjacency of shape (n, n), weighted by edge length.
+        spacing: Graph distance within which an anchor blocks other anchors,
+            in the units of the edge lengths.
+        order: Node indices in visiting order (see weighted_order). It must
+            contain every node.
+        coords: Optional node coordinates of shape (n, 2). Needed for the
+            merge.
+        weights: Optional node weights of shape (n,) for the component
+            weight. Defaults to 1 per node, so the weight is the node count.
+        min_fragment: Minimum component weight. 0 disables the merge.
+
+    Returns:
+        A tuple (patch, dist, anchors, merged). patch, shape (n,), is the
+        patch index per node, consecutive from 0. dist, shape (n,), is the
+        graph distance of each node to its anchor, or the Euclidean distance
+        for merged nodes. anchors, shape (n_patches,), is the anchor node of
+        each patch. merged, shape (n,), is the boolean mask of the merged
+        nodes.
+
+    Raises:
+        AssertionError: If a node is left without a patch, which happens
+            when order omits all nodes of a connected component.
     """
     blocked, anchors = np.zeros(G.shape[0], dtype=bool), list()
     for c in order:
@@ -89,7 +175,8 @@ def poisson_voronoi(G: sp.csr_matrix, spacing: float, order: np.ndarray, coords:
     if min_fragment > 0 and coords is not None:
         w = np.ones(len(patch)) if weights is None else weights
         _, comp = csgraph.connected_components(G, directed=False)
-        merged = np.bincount(comp, weights=w)[comp] < min_fragment # nodes of small disconnected components
+        # Nodes of small disconnected components.
+        merged = np.bincount(comp, weights=w)[comp] < min_fragment
         if merged.any() and not merged.all():
             keep = np.where(~merged)[0]
             _, nearest = cKDTree(coords[keep]).query(coords[merged])
@@ -105,9 +192,26 @@ def poisson_voronoi(G: sp.csr_matrix, spacing: float, order: np.ndarray, coords:
         patch, anchors = relabel[patch], anchors[used]
     return patch, dist, anchors, merged
 
-def coarsen(A: sp.csr_matrix, patch: np.ndarray, coords: np.ndarray, weights: np.ndarray = None) -> tuple:
-    """Patch graph: patches adjacent when any of their nodes are; edge weights = distance between patch centroids
-    (weighted by node weights, e.g., cell counts). Returns adjacency, centroids, summed weights, (E x 2) edges
+def coarsen(A: sp.csr_matrix, patch: np.ndarray, coords: np.ndarray, weights: Optional[np.ndarray] = None) -> tuple:
+    """Return the patch graph of a partition.
+
+    Patches are adjacent when any of their nodes are. The edge weights are
+    the distances between the patch centroids, which are weighted means of
+    the node coordinates.
+
+    Args:
+        A: Adjacency of the nodes, shape (n, n).
+        patch: Patch index per node, shape (n,), consecutive from 0.
+        coords: Node coordinates of shape (n, 2).
+        weights: Optional node weights of shape (n,), for example the cells
+            per node. Defaults to 1 per node.
+
+    Returns:
+        A tuple (adjacency, centroids, sizes, edges). adjacency is the
+        sparse patch adjacency of shape (n_patches, n_patches). centroids
+        has shape (n_patches, 2). sizes, shape (n_patches,), is the summed
+        weight per patch. edges, shape (E, 2), are the undirected patch
+        edges.
     """
     P = patch.max() + 1
     w = np.ones(len(patch)) if weights is None else weights
@@ -119,10 +223,22 @@ def coarsen(A: sp.csr_matrix, patch: np.ndarray, coords: np.ndarray, weights: np
 
 @dataclass
 class Hierarchy:
-    """Levels 1..L above the cells. For level l (index l - 1): parent[l - 1] maps each level-(l - 1) node to its level-l
-    node (level 0 = cells); edges[l - 1] are the level-l (E x 2) edges; sizes[l - 1] the cells per node; centroids[l - 1]
-    their cell-weighted centroids; merged[l - 1] the level-(l - 1) nodes merged as fragments; anchors[l - 1] the
-    level-(l - 1) node anchoring each level-l node
+    """Hold the levels 1..L of a partition above the cells.
+
+    Every field is a list with one entry per level. Entry l - 1 belongs to
+    level l, and level 0 is the cells.
+
+    Args:
+        parent: parent[l - 1] maps each level-(l - 1) node to its level-l
+            node.
+        edges: edges[l - 1] are the undirected level-l edges, shape (E, 2).
+        sizes: sizes[l - 1] is the number of cells per level-l node.
+        centroids: centroids[l - 1] are the cell-weighted centroids of the
+            level-l nodes, shape (n_nodes, 2).
+        merged: merged[l - 1] is the boolean mask of the level-(l - 1) nodes
+            merged as fragments.
+        anchors: anchors[l - 1] is the level-(l - 1) node that anchors each
+            level-l node.
     """
     parent: List[np.ndarray]
     edges: List[np.ndarray]
@@ -132,7 +248,13 @@ class Hierarchy:
     anchors: List[np.ndarray]
 
     def cell_groups(self, level: int) -> np.ndarray:
-        """Node index of each cell at a level (1 = patches)
+        """Return the node of each cell at a level.
+
+        Args:
+            level: Level of the nodes. 1 gives the patches.
+
+        Returns:
+            Integer array of shape (n_cells,).
         """
         g = self.parent[0]
         for l in range(1, level): g = self.parent[l][g]
@@ -140,14 +262,40 @@ class Hierarchy:
 
     @property
     def n_levels(self) -> int:
+        """Return the number of partition levels above the cells."""
         return len(self.parent)
 
 def build_hierarchy(coords: np.ndarray, edges: np.ndarray, spacings: List[float], rng: np.random.Generator,
         anchor_weights: Optional[np.ndarray] = None, anchor_floor: float = 0.0, min_fragment: float = 5,
         min_region_cells: float = 20) -> Hierarchy:
-    """Nested partitions, one per spacing (um, increasing). coords: cells x 2 (um); edges: the cell graph (E x 2 or
-    2 x E). Level 1 merges fragments below min_fragment cells, higher levels below min_region_cells cells. Anchor
-    weights (e.g., a tumor marker; per cell) order the anchors of level 1 and, summed per node, of higher levels
+    """Build nested partitions of a cell graph, one per spacing.
+
+    Level 1 partitions the cells. Every higher level partitions the
+    coarsened graph of the level below (see the module docstring). The
+    anchor weights order the anchors of level 1 and, summed per node, those
+    of the higher levels.
+
+    Args:
+        coords: Cell coordinates in micrometers, shape (n_cells, 2).
+        edges: Edges of the cell graph, shape (E, 2) or (2, E). A (2, 2)
+            array is always read as (E, 2) (see undirected_edges).
+        spacings: Anchor spacing of each level in micrometers, strictly
+            increasing.
+        rng: Generator of the anchor orders.
+        anchor_weights: Optional anchor weight per cell, shape (n_cells,),
+            for example a tumor marker. None gives uniform anchors.
+        anchor_floor: Uniform share of the anchor probabilities (see
+            weighted_order).
+        min_fragment: Level 1 merges the disconnected components with fewer
+            cells than this.
+        min_region_cells: The higher levels merge the disconnected
+            components with fewer cells than this.
+
+    Returns:
+        Hierarchy with one level per spacing.
+
+    Raises:
+        AssertionError: If the spacings do not increase strictly.
     """
     assert all(a < b for a, b in zip(spacings, spacings[1:])), 'spacings must increase'
     n = len(coords)

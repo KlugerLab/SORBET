@@ -1,35 +1,72 @@
-"""Cell and patch representations of the patch models (SORBET.learning SGCSorbet, KernelSorbet, ConvSorbet and their fast
-versions) for the interpretability analyses: embeddings/cell_embeddings.npz and sg_embeddings.npz of a reasoning
-directory (experiment_management.py), read by the dimension reduction, IDWS, niche and sCCA scripts:
+"""Compute cell and patch representations of a fitted patch model.
 
-    patches (sg_embeddings.npz; the subgraphs' rows), per partition draw:
-        embeddings      the head-weighted representation rn * w (rn: the patch's standardized mixed statistics, the
-                        head's input; its coordinates sum to the patch logit minus the bias): distances in what the
-                        model uses
-        standardized    rn
-        labels, predictions (sigmoid of the patch logit), subgraphs ("<graph>_d<draw>_sg_<patch>"), graphs, draws,
-        mass (the readout weight), centroids (um)
-    cells (cell_embeddings.npz), one row per cell:
-        embeddings      the head-weighted representation of the cell's input to the patches, h_i (the model's cell
-                        columns: SGCSorbet [x | Sx | S^2 x], x the standardized profile, S the neighbour mean; the
-                        kernel / conv models' columns likewise), in the patch space: h_i as a one-cell patch (every
-                        statistic of the presets, max / mean / quantiles, equals h_i; the mixture returns it), so rn = the patch standardization of h_i (a per-
-                        column affine map, clipped at head_clip) and the row compares a cell's input with the patches
-                        (niche_hops 0); niche_hops k > 0 (default 2): the cells within k hops, the cell included, pooled
-                        as a patch instead, which keeps the rows in the patch distribution (a one-cell patch's upper
-                        statistics are its own values, below those of a ~25-cell patch: scripts/2_2's docstring)
-        standardized    its rn
-        predictions     the sigmoid of its logit (w . rn + b: the model's score of the cell as a one-cell patch)
-        neighbourhood   (neighbourhood_hops > 0; default 0: not written) the standardized graph-derived columns of the
-                        cell's neighbourhood within neighbourhood_hops hops, without the cell itself, pooled as a patch
-        neighbourhood_logit   the logit of that neighbourhood
-        neighbourhood_empty   cells without neighbours (their neighbourhood rows are 0)
-        labels, subgraphs ("<graph>_vertex_<cell index>"), vertices (OmicsGraph vertex ids), graphs, positions (um)
-    both: columns (the representation's column names, "<marker>|<block>"), head_weight, head_bias, mixture (columns x
-    statistics softmax weights), stats, graph_mask (graph-derived columns), niche_hops, neighbourhood_hops,
-    draws_written (the partition draws of the patch file); the cell file also graph_derived_columns (its names)
+compute_patch_model_embeddings supports the patch models of
+SORBET.learning (SGCSorbet, KernelSorbet, ConvSorbet, SGCProjSorbet,
+SGCSorbetFast and KernelSorbetFast). It writes two files of a
+reasoning directory (see SORBET.reasoning.experiment_management),
+embeddings/cell_embeddings.npz and embeddings/sg_embeddings.npz. The
+files support dimension reduction, IDWS, niche analysis and sparse CCA.
+Stored file and key names say "subgraph" (sg_embeddings.npz, subgraphs)
+where the prose says patch, and the stored keys spell "neighbourhood".
 
-graph_of(name) gives the graph id of any cell / patch / subgraph name of either pipeline.
+Below, rn is the standardized mixed statistics of a patch, which is
+the input of the model's head, w is the head weight and b the head
+bias. The patch logit is w . rn + b.
+
+Patch file (sg_embeddings.npz), one row per patch and partition draw:
+    embeddings      The head-weighted representation rn * w. Its
+                    coordinates sum to the patch logit minus the
+                    bias, so distances are in what the model uses.
+    standardized    rn.
+    predictions     The sigmoid of the patch logit.
+    subgraphs       The patch names, "<graph>_d<draw>_sg_<patch>".
+    mass            The readout weight of the patch.
+    centroids       The mean position of the patch's cells
+                    (micrometers).
+    labels, graphs, draws
+                    The graph label, graph ID and partition draw.
+
+Cell file (cell_embeddings.npz), one row per cell:
+    embeddings      The head-weighted representation of the cell in
+                    the patch space (see below).
+    standardized    Its rn.
+    predictions     The sigmoid of its patch logit, w . rn + b.
+    neighbourhood   The standardized graph-derived columns of the
+                    cell's neighborhood within neighbourhood_hops
+                    hops, without the cell itself, pooled as a
+                    patch. Written only for neighbourhood_hops > 0.
+    neighbourhood_logit
+                    The logit of that neighborhood.
+    neighbourhood_empty
+                    True for cells without neighbors. Their
+                    neighbourhood rows are 0.
+    subgraphs       The cell names, "<graph>_vertex_<cell index>".
+    vertices        The OmicsGraph IDs of the cells.
+    positions       The cell positions (micrometers).
+    labels, graphs  The graph label and graph ID.
+
+Both files:
+    columns         The column names of the representation,
+                    "<marker>|<block>".
+    mixture         Softmax weights of shape (columns, statistics).
+    graph_mask      Marks the graph-derived columns. The cell file
+                    also stores their names, graph_derived_columns.
+    head_weight, head_bias, stats, niche_hops, neighbourhood_hops
+    draws_written   The partition draws of the patch file.
+
+Cell rows. With niche_hops = 0, the row is the cell's own columns h_i
+taken as a one-cell patch. For SGCSorbet, h_i = [x | Sx | S^2 x], with
+x the standardized profile and S the neighbor mean, and likewise for
+the kernel and conv models. Every pooled statistic of a one-cell patch
+(max, mean, quantiles) equals h_i, so the mixture returns h_i and rn
+is the patch standardization of h_i, a per-column affine map clipped
+at head_clip. The row then compares the cell's input with the patches.
+With niche_hops = k > 0 (default 2), the cells within k hops, the cell
+included, are pooled as a patch instead. This is more comparable to
+pooling over a tissue patch, because the upper statistics of one cell
+are just that cell's own values.
+
+graph_of gives the graph ID of any cell or patch name.
 """
 import os, re
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -40,15 +77,27 @@ import torch
 _NAME = re.compile(r'^(.*?)(?:_d\d+_sg_\d+|_sg_\d+|_vertex_?\d*)$')
 
 def graph_of(name: str) -> str:
-    """The graph id of a cell, patch or subgraph name ("<graph>_vertex_<i>", "<graph>_d<draw>_sg_<k>", "<graph>_sg_<k>")
+    """Return the graph ID of a cell or patch name.
+
+    Recognized names are "<graph>_vertex_<i>", "<graph>_d<draw>_sg_<k>"
+    and "<graph>_sg_<k>". Any other name is returned unchanged.
     """
     m = _NAME.match(str(name))
     return m.group(1) if m else str(name)
 
 def column_blocks(model) -> List[str]:
-    """Names of the model's column blocks in order: own (the input), then the graph-derived blocks (SGC hops hop1..hopK,
-    ppr, nbr_max / nbr_min / nbr_std; kernel k<b>um; conv layer<l>; sgcproj: own, then proj1..projK for S X T_1 .. S^K X T_K,
-    with project_input proj0 (X T_0) in place of own)
+    """Return the names of the model's column blocks in order.
+
+    The first block is own, the input. The graph-derived blocks follow.
+    SGC models have hop1..hopK, then ppr if enabled, then one block
+    nbr_<aggregator> per aggregator (e.g. nbr_max, nbr_min). Kernel
+    models have one block k<b>um per bandwidth b. Conv models have one
+    block layer<l> per layer. Models of kind sgcproj have own, then
+    proj1..projK for S X T_1 .. S^K X T_K. With project_input, proj0
+    (X T_0) takes the place of own.
+
+    Raises:
+        ValueError: If the model kind is unknown.
     """
     kind = model.config()[0]
     if kind == 'sgc':
@@ -62,7 +111,14 @@ def column_blocks(model) -> List[str]:
     raise ValueError(f'Unknown model kind {kind}')
 
 def column_names(model, markers: Sequence[str]) -> List[str]:
-    """"<marker>|<block>" per representation column (learned layers and projections: "<block>|<unit>")
+    """Return one name per representation column.
+
+    Names are "<marker>|<block>". The columns of learned layers and
+    projections are named "<block>|<unit>".
+
+    Raises:
+        AssertionError: If the number of markers differs from the
+            model's in_channel, or the number of names from model.F.
     """
     markers = [m.decode() if isinstance(m, bytes) else str(m) for m in markers]
     assert len(markers) == model.in_channel, f'{len(markers)} marker names for {model.in_channel} input columns'
@@ -74,7 +130,10 @@ def column_names(model, markers: Sequence[str]) -> List[str]:
     return out
 
 def model_summary(model, markers: Sequence[str]) -> Dict[str, np.ndarray]:
-    """The arrays shared by both files (see module docstring)
+    """Return the model arrays stored in both embedding files.
+
+    The keys are columns, head_weight, head_bias, mixture, stats and
+    graph_mask (see the module docstring).
     """
     return {"columns": np.array(column_names(model, markers)), "head_weight": model.head.weight[0].detach().cpu().numpy(),
             "head_bias": np.array(float(model.head.bias[0])), "mixture": torch.softmax(model.theta, 1).detach().cpu().numpy(),
@@ -84,22 +143,47 @@ def model_summary(model, markers: Sequence[str]) -> Dict[str, np.ndarray]:
 def compute_patch_model_embeddings(model, graphs, vertex_ids: Dict[str, Sequence], markers: Sequence[str], ids: Optional[List[str]] = None,
         draws: Sequence[int] = range(5), niche_hops: int = 2, neighbourhood_hops: int = 0, device: torch.device = torch.device("cuda" if torch.cuda.is_available() else "cpu"),
         cell_ofpath: Optional[str] = None, sg_ofpath: Optional[str] = None, dtype=np.float32, chunk: int = 512) -> Tuple[dict, dict]:
-    """Cell and patch representations (see module docstring) of the graphs ids (default: all)
+    """Compute the cell and patch representations of graphs.
+
+    The arrays are described in the module docstring.
 
     Args:
-        model: a fitted patch model (moved to device, eval mode)
-        graphs: its HierarchicalGraphs dataset (the seed of its partition banks set; with_positions for KernelSorbet)
-        vertex_ids: graph file name -> the OmicsGraph vertex id of each cell, in the order of the graph's nodes
-        markers: the input feature names (column names)
-        draws: the partition draws (bank entries) whose patches are written
-        niche_hops: the cell rows' radius in hops (default 2: its 2-hop niche pooled as a patch; 0: each cell's own columns h_i)
-        neighbourhood_hops: the radius of the neighbourhood without the cell (default 0: not computed; it costs a pooling
-            of every cell's neighbourhood, e.g. 2: SGCSorbet's receptive field)
-        cell_ofpath, sg_ofpath: output .npz files (None: not written)
-        dtype: of the saved representations (e.g. np.float16 for large panels)
+        model: Fitted patch model. It is moved to device and set to
+            eval mode.
+        graphs: The model's HierarchicalGraphs dataset, with the seed
+            of its partition banks set and with_positions enabled for
+            KernelSorbet.
+        vertex_ids: Mapping from dataset graph key (the graph file
+            name) to the OmicsGraph ID of each cell, in the graph's
+            cell order.
+        markers: Names of the input features, used for column names.
+        ids: Dataset graph keys to process. None processes all graphs
+            in sorted order.
+        draws: Partition draws (bank entries) whose patches are
+            written.
+        niche_hops: Radius in hops of the niche pooled for each cell
+            row. 0 uses each cell's own columns h_i.
+        neighbourhood_hops: Radius in hops of the neighborhood without
+            the cell. 0 computes none. A positive value costs one more
+            pooling of every cell's neighborhood. For example, 2
+            covers the receptive field of a two-hop SGCSorbet.
+        device: Device for computing representations.
+        cell_ofpath: Output .npz file of the cell arrays. None writes
+            no file.
+        sg_ofpath: Output .npz file of the patch arrays. None writes no
+            file.
+        dtype: Data type of the saved representations, for example
+            np.float16 for large panels.
+        chunk: Number of representation columns pooled at a time for
+            the cell rows, which bounds the pooling memory.
 
     Returns:
-        The cell and patch dictionaries (as saved)
+        The cell dictionary and the patch dictionary, with the keys of
+        the saved files.
+
+    Raises:
+        AssertionError: If vertex_ids of a graph does not have one ID
+            per cell.
     """
     model = model.to(device).eval()
     ids = sorted(graphs.graphs) if ids is None else ids
@@ -155,7 +239,13 @@ def compute_patch_model_embeddings(model, graphs, vertex_ids: Dict[str, Sequence
     return cells, patches
 
 def load_embeddings(fpath: str) -> Dict[str, np.ndarray]:
-    """All arrays of a cell / patch (or subgraph) embedding file
+    """Return every array stored in a cell or patch embedding file.
+
+    Args:
+        fpath: Path of the .npz file.
+
+    Returns:
+        A dictionary from stored key to array.
     """
     with np.load(fpath, allow_pickle=True) as f:
         return {k: f[k] for k in f.files}

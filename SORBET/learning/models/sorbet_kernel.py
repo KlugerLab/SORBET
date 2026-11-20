@@ -1,15 +1,25 @@
-"""Distance-kernel patch model (KernelSorbet): SGCSorbet (sorbet_sgc.py) with the neighbour propagation replaced by
-Gaussian distance-kernel means of the cells at fixed bandwidths. The screens' kern model (bandwidths 10 /
-25 / 60 um).
+"""Define the distance-kernel patch model.
 
-Cell embedding: [x | K_1 x | ... | K_k x] of the standardized cells, K_b the row-normalized weights exp(-d^2 / 2 b^2)
-over the other cells within `radius` um (default 2 x the largest bandwidth) of the same graph; a cell without any keeps
-its value. The neighbours come from the coordinates, not the cell graph: the HierarchicalGraphs dataset must carry them
-(graphs.with_positions = True; hierarchy["pos"]). Everything after the cell embedding is the shared PatchSorbet's (sorbet_sgc.py; the kernel
-columns are the graph-derived, ablated ones).
+KernelSorbet is SGCSorbet (sorbet_sgc.py) with the neighbor propagation
+replaced by Gaussian distance-kernel means of the cells at fixed
+bandwidths.
 
-The neighbour search runs on the CPU (scipy) for every batch; KernelSorbet is the reference (and inference) model, and
-KernelSorbetFast (sorbet_kernel_fast.py) computes each graph's statistics once.
+Cell embedding:
+    The embedding is [x | K_1 x | ... | K_k x] of the standardized cells.
+    K_b holds the row-normalized weights exp(-d^2 / (2 b^2)) over the other
+    cells of the same graph within radius micrometers (default: twice the
+    largest bandwidth). A cell without such cells keeps its value. The
+    neighbors come from the coordinates, not from the cell graph, so the
+    HierarchicalGraphs dataset must carry them (with_positions = True,
+    hierarchy["pos"]).
+
+    Everything after the cell embedding is that of the shared PatchSorbet
+    (sorbet_sgc.py). The kernel columns are the graph-derived ones, ablated
+    by forward_full(..., ablate=True).
+
+The neighbor search runs on the CPU (scipy) for every batch. KernelSorbet
+is the reference and inference model. KernelSorbetFast
+(sorbet_kernel_fast.py) computes the statistics of each graph once.
 """
 from typing import List, Optional, Sequence
 
@@ -20,7 +30,20 @@ from torch import Tensor
 from .sorbet_sgc import PatchSorbet
 
 def kernel_columns(z: Tensor, pos: Tensor, batch: Optional[Tensor], bandwidths: List[float], radius: float) -> Tensor:
-    """[z | K_1 z | ... | K_k z] (see module docstring); pos: cells x 2 (um); batch: cell -> graph (None: one graph)
+    """Return [z | K_1 z | ... | K_k z] (see the module docstring).
+
+    Args:
+        z: Standardized cell features, shape (n_cells, n_features).
+        pos: Cell coordinates in micrometers, shape (n_cells, 2).
+        batch: Graph index of each cell, shape (n_cells,). None treats all
+            cells as one graph.
+        bandwidths: Gaussian bandwidths in micrometers.
+        radius: Neighbor radius in micrometers.
+
+    Returns:
+        Tensor of shape (n_cells, n_features * (1 + len(bandwidths))) on
+        the device of z. A cell whose kernel weights sum to 0 keeps its
+        value in that block.
     """
     from scipy.spatial import cKDTree
     P = pos.detach().cpu().double().numpy()
@@ -44,9 +67,27 @@ def kernel_columns(z: Tensor, pos: Tensor, batch: Optional[Tensor], bandwidths: 
     return torch.cat(hs, 1)
 
 class KernelSorbet(PatchSorbet):
-    """See module docstring
+    """Score tissue patches with Gaussian distance-kernel means of the cells.
+
+    The module docstring describes the model.
+
+    Args:
+        in_channel: Number of input features per cell.
+        bandwidths: Gaussian bandwidths in micrometers. Each gives one
+            block of kernel means.
+        radius: Neighbor radius in micrometers. None uses twice the largest
+            bandwidth.
+        stats, learn_mixture, pool_stats, readout, instance_weight,
+            head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
+            random_seed: As SGCSorbet.
+
+    Raises:
+        AssertionError: If bandwidths is empty or has a value <= 0, or an
+            argument shared with SGCSorbet is invalid.
     """
-    cache_cells = True # SGCStatisticsCache keeps the cell embedding per graph (the neighbour search once per graph)
+    # SGCStatisticsCache keeps the cell embedding per graph, so the neighbor
+    # search runs once per graph.
+    cache_cells = True
 
     def __init__(self,
             in_channel: int,
@@ -64,13 +105,6 @@ class KernelSorbet(PatchSorbet):
             input_sd: Optional[Sequence[float]] = None,
             random_seed: Optional[int] = None
             ):
-        """
-        Args:
-            in_channel: number of input features per cell
-            bandwidths: Gaussian bandwidths (um), one block of kernel means each
-            radius: neighbour radius (um; None: 2 x the largest bandwidth)
-            others: as SGCSorbet
-        """
         super().__init__()
         if random_seed is not None: torch.manual_seed(random_seed)
         assert len(bandwidths) > 0 and min(bandwidths) > 0, 'bandwidths: at least one, positive'
@@ -81,15 +115,23 @@ class KernelSorbet(PatchSorbet):
                 learn_mixture=learn_mixture, pool_stats=pool_stats)
 
     def config(self) -> tuple:
+        """Return the kernel family, input width, bandwidths and radius."""
         return ("kernel", self.in_channel, tuple(self.bandwidths), self.radius)
 
     def cell_columns(self, x: Tensor, edge_index: Tensor, batch: Optional[Tensor] = None, pos: Optional[Tensor] = None) -> Tensor:
-        """[x | K_1 x | ... | K_k x] of the standardized cells (edge_index unused)
+        """Return [x | K_1 x | ... | K_k x] of the standardized cells.
+
+        Args:
+            x: Cell features, shape (n_cells, in_channel).
+            edge_index: Unused.
+            batch: Optional graph index of each cell, shape (n_cells,).
+            pos: Cell coordinates in micrometers, shape (n_cells, 2).
+
+        Returns:
+            Tensor of shape (n_cells, self.F).
+
+        Raises:
+            AssertionError: If pos is None.
         """
         assert pos is not None, 'KernelSorbet: needs the cell coordinates (HierarchicalGraphs.with_positions = True)'
         return kernel_columns((x - self.input_mean) / self.input_sd, pos, batch, self.bandwidths, self.radius)
-
-    def get_cell_embedding(self, x, edge_index, batch, pos=None):
-        """See base.py for specification; needs pos (cells x 2, um)
-        """
-        return self.cell_columns(x, edge_index, batch, pos)

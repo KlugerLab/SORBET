@@ -1,16 +1,41 @@
-"""Per-group pooling of row features (cells -> patches / niches): mean, max, sd, q<percent> (linear interpolation, as
-numpy's default) and lse (log-mean-exp). Used by the patch models (sorbet_sgc.py) for the per-patch statistics; the
-groups must be non-empty and indexed 0 .. n - 1.
+"""Pool row features per group.
+
+The groups are patches or niches of cells. The reductions are mean, max,
+sd, q<percent> (linear interpolation, numpy's default) and lse
+(log-mean-exp). The patch models (sorbet_sgc.py) use all but lse for the
+per-patch statistics. lse needs a temperature beta, which they do not pass.
+The groups must be non-empty and indexed 0 .. n - 1.
 """
 from typing import List, Optional
 
 import torch
 from torch import Tensor
 
-def group_quantile(x: Tensor, index: Tensor, n: int, q: float) -> Tensor:
-    """Per group and column, the q-quantile of the rows of x (linear interpolation, as numpy's default); n x features
+def group_quantile(x: Tensor, index: Tensor, n: int, q: float, column_block: int = 128) -> Tensor:
+    """Return the q-quantile of every column within every group.
+
+    The quantile uses linear interpolation, numpy's default. The columns are
+    independent, so they are sorted in blocks of column_block columns. This
+    gives the same values and bounds the peak memory of the sort, which
+    holds x plus three int64 index arrays of its size. Sorting 10^5 cells x
+    10^3 columns at once would need about 6-8 GB.
+
+    Args:
+        x: Row features, shape (n_rows, n_features).
+        index: Group index of each row, shape (n_rows,).
+        n: Number of groups.
+        q: Quantile between 0 and 1.
+        column_block: Number of columns sorted at a time.
+
+    Returns:
+        Tensor of shape (n, n_features).
     """
-    order = torch.argsort(x, dim=0) # by value, then (stably) by group: sorted within groups
+    if x.size(1) > column_block:
+        return torch.cat([group_quantile(x[:, a:a + column_block], index, n, q, column_block)
+                          for a in range(0, x.size(1), column_block)], dim=1)
+    # Sort by value, then stably by group. The values are then sorted within
+    # their groups.
+    order = torch.argsort(x, dim=0)
     groups = index[order]
     regroup = torch.argsort(groups, dim=0, stable=True)
     xs = torch.gather(torch.gather(x, 0, order), 0, regroup)
@@ -22,8 +47,25 @@ def group_quantile(x: Tensor, index: Tensor, n: int, q: float) -> Tensor:
     return xs[starts + lo] * (1 - frac) + xs[starts + hi] * frac
 
 def group_pool(x: Tensor, index: Tensor, n: int, names: List[str], beta: Optional[Tensor] = None) -> Tensor:
-    """Pooled rows of x per group (n x len(names) * features); mean, max, sd, q<percent> (e.g. q90), lse (log-mean-exp
-    with temperature beta per column; see module docstring)
+    """Return the pooled rows of x per group.
+
+    Args:
+        x: Row features, shape (n_rows, n_features).
+        index: Group index of each row, shape (n_rows,).
+        n: Number of groups.
+        names: Reductions, among "mean", "max", "sd", "q<percent>" (for
+            example "q90") and "lse". sd is the population sd with 1e-8
+            added to the variance. lse is the log-mean-exp
+            log(mean(exp(beta * x))) / beta.
+        beta: Temperature of lse per column. Required for lse.
+
+    Returns:
+        Tensor of shape (n, len(names) * n_features), with one block of
+        n_features columns per reduction in the order of names.
+
+    Raises:
+        AssertionError: If names has "lse" and beta is None.
+        ValueError: If a reduction is unknown.
     """
     counts = torch.zeros(n, device=x.device, dtype=x.dtype).index_add_(0, index, torch.ones_like(index, dtype=x.dtype))[:, None]
     mean = torch.zeros(n, x.size(1), device=x.device, dtype=x.dtype).index_add_(0, index, x) / counts

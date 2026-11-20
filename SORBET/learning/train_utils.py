@@ -1,30 +1,39 @@
-"""Cross-validation splits of graphs: stratified K-fold over the graph labels (1_0_setup_model.py writes them as the
-repeat_* split records that every fit and baseline reads). The paper pipeline's other helpers (repeated / inner splits,
-model saving, global seeding) are in archive/sorbet_legacy/.
+"""Create stratified cross-validation splits from graph labels.
 
-Importing this module sets CUBLAS_WORKSPACE_CONFIG (a fixed cuBLAS workspace, needed for deterministic cuBLAS results
-when deterministic algorithms are enabled); kept as before so GPU numerics do not change.
+A graph key is the string that identifies a graph. Here it is a key of the
+labels mapping.
+
+Importing this module sets CUBLAS_WORKSPACE_CONFIG for deterministic
+cuBLAS results when deterministic algorithms are enabled.
 """
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 import os
 os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
 
 import numpy as np
 
 def stratified_kfold_split(labels: Dict[str, int], k: int, include_validation: bool = False,
-        rng: Optional[np.random.Generator] = None) -> Iterable[List[list]]:
-    """Stratified K-fold split (a generator over the folds): the graphs of each class (label != 0 / == 0) shuffled and
-    cut into k near-equal parts (np.array_split: the first parts get the extra graphs); fold i tests part i
+        rng: Optional[np.random.Generator] = None) -> Iterable[Tuple[list, ...]]:
+    """Generate stratified K-fold splits of labeled graphs.
+
+    The graphs of each class (label != 0 and label == 0) are shuffled and cut
+    into k near-equal parts with np.array_split, so the first parts get the
+    extra graphs. Fold i tests part i.
 
     Args:
-        labels: graph id -> label
-        k: number of folds
-        include_validation: also a validation set per fold (part i + 1; the fits merge it into training)
-        rng: generator of the shuffles (reproducible splits; graph ids sorted first); None: the global numpy generator
-            on the given order (the original, unseeded behaviour)
+        labels: Mapping from graph key to label.
+        k: Number of folds.
+        include_validation: Also return a validation set per fold, which is
+            part (i + 1) % k. A caller that needs no validation set can
+            merge it into the training set.
+        rng: Generator of the shuffles. With a generator the graph keys are
+            sorted first, so the splits are reproducible. None shuffles the
+            keys in the order of labels with the global numpy generator.
 
     Returns:
-        Per fold (train, test) or (train, val, test) lists of graph ids (str)
+        A generator over the k folds. Each item is (train, test), or
+        (train, val, test) with include_validation, as lists of graph keys
+        converted to str.
     """
     ids = sorted(labels) if rng is not None else list(labels)
     positives = [g for g in ids if labels[g] != 0]

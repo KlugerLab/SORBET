@@ -1,7 +1,16 @@
-"""The patch models: SGCSorbet (fixed neighbour propagation), KernelSorbet (Gaussian distance kernels), ConvSorbet (learned
-message passing), SGCProjSorbet (learned per-hop projections) and the cached fast versions (SGCSorbetFast, KernelSorbetFast; CachedStatistics, SGCStatisticsCache).
+"""Provide the patch models.
+
+    SGCSorbet      Fixed neighbor propagation.
+    KernelSorbet   Gaussian distance kernels.
+    ConvSorbet     Learned message passing. SAGEPatchSorbet, GCNPatchSorbet,
+                   GINPatchSorbet, GATPatchSorbet and GATv2PatchSorbet fix
+                   the layer type.
+    SGCProjSorbet  Learned per-hop projections.
+
+SGCSorbetFast and KernelSorbetFast are the cached versions of SGCSorbet and
+KernelSorbet. They run from an SGCStatisticsCache through the
+CachedStatistics mixin. PatchSorbet is the base class of all patch models.
 """
-from .base import BaseGraphModel
 from .sorbet_sgc import PatchSorbet, SGCSorbet
 from .sorbet_sgc_fast import SGCSorbetFast, SGCStatisticsCache, CachedStatistics
 from .sorbet_kernel import KernelSorbet

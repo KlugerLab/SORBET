@@ -1,10 +1,13 @@
-"""Streaming sufficient statistics for (sparse) CCA.
+"""Accumulate sufficient statistics for (sparse) CCA.
 
-The L0-sparse CCA objective only depends on the data through the (cross-)covariance matrices Cxx, Cyy and Cxy.
-These are accumulated chunk-by-chunk (e.g., graph-by-graph) so the paired (n x d1), (n x d2) arrays never need to be
-materialized. Chunks are combined with the pairwise update of Chan, Golub & LeVeque (1979), which is numerically stable.
+The L0-sparse CCA objective depends on the data only through the
+covariance and cross-covariance matrices Cxx, Cyy and Cxy. These are
+accumulated chunk by chunk (e.g. graph by graph), so the paired
+(n x d1) and (n x d2) arrays never need to be materialized. Chunks are
+combined with the pairwise update of Chan, Golub & LeVeque (1979),
+which is numerically stable.
 
-For documentation, we consider CCA between two datasets, X and Y, of shared first dimension, (n x d1) and (n x d2), respectively.
+The notation (X, Y, d1, d2) is defined in SORBET.reasoning.cca_model.
 """
 from typing import Optional, Tuple, List
 from dataclasses import dataclass
@@ -14,10 +17,17 @@ import scipy.sparse as sp
 
 @dataclass
 class CCASufficientStatistics:
-    """Centered sufficient statistics over (weighted) paired observations. Includes attributes:
-    - n: total (weighted) number of paired observations
-    - mean_x, mean_y: length d1 / d2 means
-    - Mxx, Myy, Mxy: centered co-moment matrices, i.e. sum_i (x_i - mean_x)(y_i - mean_y)^T. Sizes (d1 x d1), (d2 x d2), (d1 x d2)
+    """Centered sufficient statistics of (weighted) paired observations.
+
+    Attributes:
+        n: Total number (weight) of paired observations.
+        mean_x: Mean of X, of length d1.
+        mean_y: Mean of Y, of length d2.
+        Mxx: Centered co-moment matrix of shape (d1, d1).
+        Myy: Centered co-moment matrix of shape (d2, d2).
+        Mxy: Centered co-moment matrix of shape (d1, d2), i.e.
+            sum_i (x_i - mean_x)(y_i - mean_y)^T. Mxx and Myy are
+            defined likewise.
     """
     n: float
     mean_x: np.ndarray
@@ -28,26 +38,34 @@ class CCASufficientStatistics:
 
     @classmethod
     def empty(cls, d1: int, d2: int) -> 'CCASufficientStatistics':
-        """
-        Args:
-            d1, d2: dimensions of the X and Y data, respectively.
+        """Return statistics over zero observations.
 
-        Returns:
-            Statistics over zero observations. Identity element of merge.
+        This is the identity element of merge.
+
+        Args:
+            d1: Number of columns of X.
+            d2: Number of columns of Y.
         """
         return cls(0.0, np.zeros(d1), np.zeros(d2), np.zeros((d1, d1)), np.zeros((d2, d2)), np.zeros((d1, d2)))
 
     @classmethod
     def from_pairs(cls, X: np.ndarray, Y: np.ndarray, M: sp.spmatrix) -> 'CCASufficientStatistics':
-        """Statistics over all pairs (Y[i], X[j]) for which M[i, j] != 0, without expanding the pairs.
+        """Compute statistics over all pairs (Y[i], X[j]) with M[i, j] != 0.
+
+        The pairs are not expanded.
 
         Args:
-            X: an (n_x x d1) array (e.g., marker data of every vertex in a graph)
-            Y: an (n_y x d2) array (e.g., embeddings of the center cells)
-            M: an (n_y x n_x) sparse pairing matrix. Entries are used as pair weights (typically 1).
+            X: Array of shape (n_x, d1), e.g. the marker data of every
+                cell of a graph.
+            Y: Array of shape (n_y, d2), e.g. the representations of
+                the graph's patches.
+            M: Sparse pairing matrix of shape (n_y, n_x). Its entries
+                are used as pair weights, e.g. 1 / number of draws.
 
         Returns:
-            Statistics equal to those computed over the explicitly expanded paired dataset.
+            Statistics equal to those computed over the explicitly
+            expanded paired dataset. A zero total weight gives empty
+            statistics.
         """
         M = sp.csr_matrix(M, dtype=float)
         X, Y = np.asarray(X, dtype=float), np.asarray(Y, dtype=float)
@@ -69,23 +87,20 @@ class CCASufficientStatistics:
 
     @classmethod
     def from_arrays(cls, X: np.ndarray, Y: np.ndarray) -> 'CCASufficientStatistics':
-        """
-        Args:
-            X: an (n x d1) array of data
-            Y: an (n x d2) array of data
+        """Compute statistics over the rows of X and Y, paired by index.
 
-        Returns:
-            Statistics over the rows of X and Y, paired by index.
+        Args:
+            X: Array of shape (n, d1).
+            Y: Array of shape (n, d2).
         """
         return cls.from_pairs(X, Y, sp.identity(X.shape[0], format='csr'))
 
     def merge(self, other: 'CCASufficientStatistics') -> 'CCASufficientStatistics':
-        """
-        Args:
-            other: statistics computed over a disjoint set of observations.
+        """Return statistics over the union of two sets of observations.
 
-        Returns:
-            Statistics over the union of both sets of observations.
+        Args:
+            other: Statistics computed over a set of observations
+                disjoint from this one.
         """
         if other.n == 0: return self
         if self.n == 0: return other
@@ -106,23 +121,26 @@ class CCASufficientStatistics:
     __add__ = merge
 
     def select_x(self, idx) -> 'CCASufficientStatistics':
-        """
+        """Restrict the statistics to a subset of the X columns.
+
         Args:
-            idx: indices (or a boolean mask) of the X columns to keep
+            idx: Indices or a boolean mask of the X columns to keep.
 
         Returns:
-            The statistics of the pairs with X restricted to those columns (exact: the moments' sub-blocks)
+            The statistics of the same pairs with X restricted to those
+            columns. They are exact: the sub-blocks of the moments.
         """
         idx = np.flatnonzero(idx) if np.asarray(idx).dtype == bool else np.asarray(idx, dtype=int)
         return CCASufficientStatistics(self.n, self.mean_x[idx], self.mean_y, self.Mxx[np.ix_(idx, idx)], self.Myy, self.Mxy[idx])
 
     def covariances(self, center: bool = True) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """
-        Args:
-            center: if False, returns the un-centered second moments (matches the original mini-batch implementation)
+        """Return Cxx, Cyy and Cxy, normalized by n - 1.
 
-        Returns:
-            Cxx, Cyy, Cxy normalized by (n - 1).
+        The divisor is max(n - 1, 1).
+
+        Args:
+            center: If False, return the un-centered second moments
+                with the same normalization.
         """
         Mxx, Myy, Mxy = self.Mxx, self.Myy, self.Mxy
         if not center:
@@ -134,9 +152,10 @@ class CCASufficientStatistics:
         return Mxx / denom, Myy / denom, Mxy / denom
 
 def merge_statistics(stats: List[CCASufficientStatistics]) -> CCASufficientStatistics:
-    """
+    """Merge statistics over disjoint observations into one sample.
+
     Args:
-        stats: non-empty list of statistics over disjoint observations.
+        stats: Non-empty list of statistics over disjoint observations.
 
     Returns:
         Statistics over the union of all observations.
@@ -147,15 +166,21 @@ def merge_statistics(stats: List[CCASufficientStatistics]) -> CCASufficientStati
     return merged
 
 def pool_within(stats: List[CCASufficientStatistics]) -> CCASufficientStatistics:
-    """Within-group pooling: each element is centered on its own means (e.g., one graph), and the pooled co-moments are
-    their sums, without merge's between-group terms. covariances() then gives the pooled within-group covariances
-    (normalized by n - 1, not n - groups). Associative, so pooled statistics can be pooled again (folds of graphs).
+    """Pool statistics within groups.
+
+    Each element is centered on its own means (e.g. one graph), and the
+    pooled co-moments are their sums, without the between-group terms of
+    merge. covariances() then gives the pooled within-group covariances,
+    normalized by n - 1, not n - groups. Pooling is associative, so
+    pooled statistics can be pooled again (e.g. folds of graphs).
 
     Args:
-        stats: non-empty list of statistics over disjoint groups of observations.
+        stats: Non-empty list of statistics over disjoint groups of
+            observations.
 
     Returns:
-        The pooled statistics; mean_x / mean_y are the weighted means of the group means (unused when centering).
+        The pooled statistics. mean_x and mean_y are the weighted means
+        of the group means, which are unused when centering.
     """
     stats = [si for si in stats if si.n > 0] or stats[:1]
     n = sum(si.n for si in stats)
@@ -170,20 +195,30 @@ def pool_within(stats: List[CCASufficientStatistics]) -> CCASufficientStatistics
         )
 
 def combine_statistics(stats: List[CCASufficientStatistics], center: str = "graph") -> CCASufficientStatistics:
-    """Combines per-group statistics: center "graph" pools within groups (pool_within), "global" merges them as one
-    sample (merge_statistics)
+    """Combine per-group statistics within groups or as one sample.
+
+    Args:
+        stats: Non-empty list of statistics over disjoint groups.
+        center: "graph" pools within groups (pool_within). "global"
+            merges the groups as one sample (merge_statistics).
+
+    Raises:
+        ValueError: If center is neither "graph" nor "global".
     """
     if center == "graph": return pool_within(stats)
     if center == "global": return merge_statistics(stats)
     raise ValueError(f'center {center!r}: use graph or global')
 
 def save_statistics(stats: List[CCASufficientStatistics], fpath: str, **metadata):
-    """Saves a list of statistics (e.g., one per fold) to a .npz file. Reload using load_statistics.
+    """Save a list of statistics (e.g. one per fold) to a .npz file.
+
+    Reload the file with load_statistics.
 
     Args:
-        stats: list of statistics to save
-        fpath: output filepath
-        metadata: additional arrays saved alongside (e.g., marker labels)
+        stats: List of statistics with equal dimensions.
+        fpath: Output file path.
+        **metadata: Additional arrays saved alongside, e.g. marker
+            labels.
     """
     np.savez(fpath,
             n = np.array([si.n for si in stats]),
@@ -195,12 +230,14 @@ def save_statistics(stats: List[CCASufficientStatistics], fpath: str, **metadata
             **metadata)
 
 def load_statistics(fpath: str) -> Tuple[List[CCASufficientStatistics], dict]:
-    """
+    """Load statistics saved with save_statistics.
+
     Args:
-        fpath: file where statistics were saved using save_statistics.
+        fpath: Path of the .npz file.
 
     Returns:
-        The list of saved statistics and a dictionary of additional saved arrays.
+        The list of saved statistics and a dictionary of the additional
+        saved arrays.
     """
     npzf = np.load(fpath, allow_pickle=False)
     keys = ["n", "mean_x", "mean_y", "Mxx", "Myy", "Mxy"]

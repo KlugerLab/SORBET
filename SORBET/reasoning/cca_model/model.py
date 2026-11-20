@@ -1,16 +1,17 @@
-"""The L0 sparse CCA model class (parameters, components, transform, fit plots) and its saving / loading; the fit is in
-streaming.py (StreamingL0SparseCCA, from sufficient statistics) and the single-component model in _singlevector_cca.py.
+"""Define the L0-sparse CCA model class and its saving and loading.
 
-For documentation, we consider CCA between two datasets, X and Y, of shared first dimension, (n x d1) and (n x d2), respectively.
+L0SparseCCA holds the parameters, the fitted components, the transform
+and the fit plots. The fit is in streaming.StreamingL0SparseCCA, which
+works from sufficient statistics, and the single-component model is in
+_singlevector_cca. The notation (X, Y, d1, d2) is defined in
+SORBET.reasoning.cca_model.
 
-Reimplements (and modifies for multiple components):
-    Lindenbaum, Salhov, Averbauch, Kluger. "L0-Sparse Canonical Correlation Analysis" ICLR (2023).
+Reimplements, with changes for multiple components:
+    Lindenbaum, Salhov, Averbuch, Kluger. "L0-Sparse Canonical
+    Correlation Analysis" ICLR (2022).
 """
 import pickle
-from typing import Optional, Tuple, List, Dict
-from collections import defaultdict
-from itertools import product, chain
-from tqdm import tqdm as tqdm
+from typing import Optional, Tuple
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -19,33 +20,42 @@ import torch
 
 
 class L0SparseCCA:
-    """The L0 sparse CCA model's parameters, components, transform and fit plots; fitted by its streaming subclass
-    (streaming.StreamingL0SparseCCA.fit_statistics). The original mini-batch fit (sklearn CCA initialization, data
-    loaders) is in archive/sorbet_legacy/reasoning_2026-11-05/cca_model_legacy/
+    """Parameters, components, transform and fit plots of L0-sparse CCA.
+
+    The model is fitted by its subclass,
+    streaming.StreamingL0SparseCCA.fit_statistics. After fitting,
+    canonical_weight_vectors is a tuple (a, b) of arrays with shapes
+    (n_components, d1) and (n_components, d2). It is None before.
+
+    Args:
+        C: Number of components to fit.
+        lambdas: Sparsity penalties (lambdax, lambday) for X and Y.
+        ds: Dimensions (d1, d2) of X and Y.
+        priors: Initial gate means. None estimates them from the
+            thresholded cross-covariance
+            (StreamingL0SparseCCA._estimate_priors).
+        sigma: SD of the Gaussian noise added to the gate means in the
+            reparameterization trick.
+        r: Sparsity fraction of the estimated priors. Entries of the
+            cross-covariance and of its leading singular vectors below
+            the percentile r * 100 are set to 0.
+        optimizer: Optimizer class used for training.
+        display: Show a progress bar during training.
+        correlation_threshold: No further component is added once the
+            final correlation of a component is below this value. None
+            or 0 sets no threshold.
+        learning_rate: Step size of the optimizer.
+        max_iters: Maximum number of training epochs per component.
+        tol: Relative tolerance. A fit stops when the loss changes by at
+            most tol * |loss| between epochs.
+        dev: Device on which the model is trained.
     """
     def __init__(self, C: Optional[int], lambdas: Tuple[float, float], ds: Tuple[int, int], 
             priors: Optional[Tuple[np.ndarray, np.ndarray]] = None, sigma: Optional[float] = 1e-1, r: Optional[float] = 0.25,
             optimizer: Optional[torch.optim.Optimizer] = torch.optim.Adam, display: Optional[bool] = True, correlation_threshold: Optional[int] = None, 
-            learning_rate: Optional[float] = 1e-3, max_iters: Optional[int] = 250, tol: Optional[float] = 1e-10, batch_size: Optional[int] = 4096,
+            learning_rate: Optional[float] = 1e-3, max_iters: Optional[int] = 250, tol: Optional[float] = 1e-10,
             dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
             ):
-        """
-        Args:
-            C: number of canonical vectors to compute for each value
-            lambdas: tuple of regularizaton parameters for the input and output values, respectively 
-            ds: tuple of dimensions of the input data
-            priors: priors over the computed canonical vectors. Estimated using CCA or PCA (see the fit function) 
-            sigma: width of probability model used in reparametrization trick  
-            r: sparsity fraction parameter applied to priors  
-            optimizer: choice of optimizer used to train models
-            display: display training progressbar 
-            correlation_threshold: minimum threshold for correlation to reach
-            learning_rate: step size for each training step
-            max_iters: maximum number of training iterations
-            tol: tolerance for training loss changes
-            batch_size: batch size used in training model 
-            dev: device on which the CCA model is trained
-        """
         # Canonical Vectors Initialization:
         self.C = C
         self.canonical_weight_vectors = None
@@ -63,7 +73,6 @@ class L0SparseCCA:
         self.LR = learning_rate
         self.maxiters = max_iters
         self.tol = tol
-        self.batch_size = batch_size
         self.dev = dev
         self.display = display
         
@@ -73,13 +82,13 @@ class L0SparseCCA:
         self.correlation_threshold = correlation_threshold if correlation_threshold else -1
 
     def _update_canonical_vector(self, ai: np.ndarray, bi: np.ndarray, Ci: int):
-        """
-        A setter method for updating the saved canonical vectors
+        """Append the canonical weight vectors of one component.
 
         Args:
-            ai: a length d1 array representing the new canonical vectors associated to the X1 data
-            bi: a length d2 array representing the new canonical vectors associated to the X2 data
-            Ci: the index of the saved canonical vectors (zero-indexed) 
+            ai: Weight vector of X, of length d1.
+            bi: Weight vector of Y, of length d2.
+            Ci: Zero-based index of the component. It must equal the
+                number of components already stored.
         """
         if self.canonical_weight_vectors is None:
             self.canonical_weight_vectors = (ai[np.newaxis,:], bi[np.newaxis,:])
@@ -93,17 +102,18 @@ class L0SparseCCA:
             self.canonical_weight_vectors = (a, b)
     
     def transform(self, X, Y) -> Tuple[np.ndarray, np.ndarray]:
-        """A transform method similar to sklearn's transform methods.
-        Transforms the inputs (X and Y) into the shared C-dimensional space.
-
-        NOTE: Requires a previous call to a fit method to have a trained model.
+        """Project paired observations onto the fitted canonical components.
 
         Args:
-            X: an (d1 x n) dataset
-            Y: an (d2 x n) dataset
+            X: First input matrix with shape (n_observations, d1).
+            Y: Second input matrix with shape (n_observations, d2).
 
         Returns:
-            Two (C x n) matrices transformed into the shared, canonical space. Associated with X and Y, respectively.
+            The canonical variates of X and Y, each with shape
+            (n_observations, n_fitted_components).
+
+        Raises:
+            ValueError: If no canonical components have been fitted.
         """
         if self.canonical_weight_vectors is None:
             raise ValueError("Attempting to transform inputs prior to fitting model. Default canonical weight vectors are not assumed.")
@@ -115,16 +125,19 @@ class L0SparseCCA:
         return Xt, Yt
        
     def plot_fit(self, figsize: Optional[Tuple[int,int]] = (9, 3.4), fpath: Optional[str] = None, axes: Optional[plt.axis] = None) -> Optional[plt.figure]:
-        """Plots the fit of the CCA model: per component (C1, C2, ...), the mean loss and in-sample correlation of each
-        epoch with a +- sd band over the epoch's steps (boxed axes, grey grid, legend right of the axes).
+        """Plot the loss and in-sample correlation of each fitted component.
+
+        For each component, the line is the mean over the steps of each
+        epoch and the band is +- 1 SD over those steps.
 
         Args:
-            figsize: An optional argument defining the size of a figure. Ignored if axes is passed.
-            fpath: An optional argument defining a location to save figures to.
-            axes: List of two axes to plot the loss and correlation functions, respectively.
+            figsize: Size of the created figure. Ignored if axes is
+                passed.
+            fpath: Optional path to save the figure to.
+            axes: Two axes, for the loss and for the correlation.
 
         Returns:
-            Returns the created figure if axes is not passed. Otherwise, no returned value.
+            The created figure if axes is not passed, otherwise None.
         """
         if axes is None:
             fig, axes = plt.subplots(1, 2, figsize=figsize, constrained_layout=True)
@@ -154,25 +167,32 @@ class L0SparseCCA:
         if return_fig:
             return fig
 
-_FIT_COLORS = ['#26323A', '#F28522', '#FFC61E', '#A6761D', '#8C9BA5', '#B38600', '#F8C08F', '#5C4A1E'] # GeoDataViz-based; red / blue (labels) and purple / green (signs) left out
+# Colors of the components in plot_fit, based on GeoDataViz. Red / blue
+# (labels) and purple / green (signs) are left out.
+_FIT_COLORS = ['#26323A', '#F28522', '#FFC61E', '#A6761D', '#8C9BA5', '#B38600', '#F8C08F', '#5C4A1E']
 
 def save_cca_model(model: L0SparseCCA, fpath: str):
-    """Saves a fit CCA model (its class and attributes). Reload using load_cca_model.
+    """Save a fitted CCA model (its class name and attributes) with pickle.
+
+    Reload the file with load_cca_model.
 
     Args:
         model: Sparse CCA model to save.
-        fpath: filepath where CCA model is to be saved
+        fpath: Output file path.
     """
     init_dict = {'C': model.C, 'lambdas': model.lambdas, 'ds': [model.d1, model.d2], 'class': type(model).__name__}
     with open(fpath, 'wb+') as ofile:
         pickle.dump([init_dict, model.__dict__], ofile)
 
 def load_cca_model(fpath: str) -> L0SparseCCA:
-    """Returns a previously fit CCA model (save_cca_model), as its saved class (StreamingL0SparseCCA, or L0SparseCCA
-    for files written before the class was saved)
+    """Load a CCA model saved with save_cca_model.
+
+    The model is restored as its saved class. That is
+    StreamingL0SparseCCA, or L0SparseCCA for a file that does not record
+    the class.
 
     Args:
-        fpath: file where CCA model was previously saved.
+        fpath: Path of the saved model.
     """
     with open(fpath, 'rb') as ifile:
         init_args, state_dict = pickle.load(ifile)

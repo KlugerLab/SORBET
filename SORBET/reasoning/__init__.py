@@ -1,3 +1,11 @@
+"""Analyze fitted spatial omics models and their representations.
+
+Use model_loading to rebuild a fitted model's dataset and patch_embeddings
+to extract its cell and patch representations. Use cell_niche_significance
+and niches for tissue and neighborhood analyses, and patch_cca and
+cca_model to relate cell profiles to patch representations.
+"""
+
 from .reasoning_utils import load_model_precomputed_embedding
 from .experiment_management import create_data_split_record, load_data_split_record 
 from .cca_model import L0SparseCCA

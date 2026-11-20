@@ -1,64 +1,109 @@
-"""SGC patch model (SGCSorbet): parameter-free neighbour propagation on the cell graph, learned per-patch pooling and a
-linear head per level-1 patch of a hierarchical partition (../hierarchy.py, ../dataset_hierarchical.py), read out per
-graph. The reference model of the screens (sgc_nf: hops 2, the defaults).
+"""Define the SGC patch model and the base class of the patch models.
+
+SGCSorbet has a parameter-free neighbor propagation on the cell graph, a
+learned per-patch pooling and a linear head per level-1 patch of a
+hierarchical partition (SORBET.learning.hierarchy,
+SORBET.learning.dataset_hierarchical). The patch logits are read out per
+graph. PatchSorbet holds everything after the cell embedding and is shared
+by all patch models.
 
 Structure:
-    - Standardization of the cell features by fixed statistics (input_mean / input_sd; e.g. input_standardization over
-      all cells of all graphs: label-free)
-    - Propagation (no learned weights; SGC, Wu et al. 2019): the cell embedding [x | S x | ... | S^K x], K = `hops`, with
-      S the mean over a cell's neighbours (`propagation` mean; a cell without neighbours keeps its value) or the GCN
-      normalization D^-1/2 (A + I) D^-1/2 of torch_geometric's SGConv (`sgconv`); optionally followed by
-        - `ppr`: the personalized-PageRank smoothing (APPNP, Gasteiger et al. 2019) h <- (1 - alpha) S h + alpha x,
-          `ppr_steps` times from x (with hops, a SIGN-style set of fixed operators, Frasca et al. 2020)
-        - `aggregators`: fixed (unweighted) neighbour aggregations of x among max, min, std (as PNA's aggregators,
-          Corso et al. 2020, without learned weights; a cell without neighbours: its value, std 0)
-    - Per patch and column: the statistics `stats` (max, mean, q<percent>) of its cells, combined by a learned softmax
-      mixture per column; standardized (BatchNorm1d without learned parameters), clipped to +- head_clip
-    - Linear head -> one logit per patch
-    - Readout: graph logit = sum over the graph's patches of a_p * logit_p, a_p uniform (`mean`) or the patch's marker
-      mass (`marker`; HierarchyData.patch_mass); with a calibration (set_calibration; ../train_sgc.py fits it on
-      out-of-fold logits), alpha * that / scale + beta. With pool_stats other than ["mean"], the readout is a mixture of
-      readout-weighted statistics of the graph's patch logits (mean, max, q<percent>: weighted quantiles interpolated
-      between the weight midpoints), with mixture weights fitted with the calibration (equal before)
-Loss: per-patch BCE with the graph's label (each graph weighted equally; within a graph, patches weighted equally or by
-marker mass, `instance_weight`) + l2_penalty * the squared head weights (../train_sgc.py l2_from_C maps C to it).
+    1. Standardization. The cell features are standardized by fixed
+       statistics (input_mean, input_sd), for example those of
+       SORBET.learning.train_sgc.input_standardization over all cells of
+       all graphs, which is label-free.
+    2. Propagation. There are no learned weights (SGC, Wu et al. 2019). The
+       cell embedding is [x | S x | ... | S^K x] with K = hops. S is the
+       mean over a cell's neighbors (propagation "mean"; a cell without
+       neighbors keeps its value) or the GCN normalization
+       D^-1/2 (A + I) D^-1/2 of torch_geometric's SGConv ("sgconv"). Two
+       optional blocks follow:
+         - ppr: the personalized-PageRank smoothing (APPNP, Gasteiger et
+           al. 2019), h <- (1 - alpha) S h + alpha x, ppr_steps times from
+           x. With hops this is a SIGN-style set of fixed operators
+           (Frasca et al. 2020).
+         - aggregators: fixed, unweighted neighbor aggregations of x among
+           max, min and std. They are the aggregators of PNA (Corso et al.
+           2020) without learned weights. A cell without neighbors keeps
+           its value (std: 0).
+    3. Pooling. Per patch and column, the statistics stats (max, mean, sd,
+       q<percent>) of its cells are combined by a learned softmax mixture
+       per column. The result is standardized (BatchNorm1d without learned
+       parameters) and clipped to +- head_clip.
+    4. Head. A linear head gives one logit per patch.
+    5. Readout. The graph logit is the sum over the graph's patches of
+       a_p * logit_p. The readout weights a_p are uniform (readout "mean")
+       or the patch mass (readout "marker"; HierarchyData.patch_mass). With
+       a calibration (set_calibration; SORBET.learning.train_sgc fits it on
+       out-of-fold readouts) the graph logit is
+       alpha * readout / scale + beta. With pool_stats other than ["mean"],
+       the readout is a mixture of readout-weighted statistics of the
+       graph's patch logits (mean, max, q<percent>; weighted quantiles are
+       interpolated between the weight midpoints). The mixture weights are
+       fitted with the calibration and are equal before.
 
-The columns after x (S x, ...) are graph-derived: forward_full(..., ablate=True) sets them to their training mean (0
-after standardization), so the difference to the full model is what the propagation contributes.
+Loss:
+    The loss is the per-patch BCE with the graph's label plus l2_penalty
+    times the squared head weights
+    (SORBET.learning.train_sgc.l2_from_C maps C to l2_penalty). Each graph
+    is weighted equally. Within a graph the patches are weighted equally or
+    by patch mass (instance_weight).
 
-Representations (for the interpretability analyses, ../../reasoning/patch_embeddings.py): represent(st) gives a patch's
-mixed statistics and their standardized form rn (the head's input: patch logit = w . rn + b); patch_embedding gives rn and
-the head-weighted rn * w (its coordinates sum to the logit minus b) per patch; cell_niche_embedding the same for each
-cell's k-hop neighbourhood on the cell graph pooled as a patch (the cell's niche; optionally without the cell itself;
-k = 0: the cell's own columns as a one-cell patch, i.e. the patch standardization of its input), so cells and patches
-share one space.
+Output keys:
+    The output dictionary of forward_full stores the patch logits under
+    "instance" and the readout weights under "attention".
 
-SGCSorbetFast (sorbet_sgc_fast.py) is the same model with the per-patch statistics cached per (graph, draw): they have no
-learned weights before them. Both have the same parameters (state dicts are interchangeable). KernelSorbet
-(sorbet_kernel.py) replaces the propagation by Gaussian distance-kernel means (cell_columns); all else is shared.
+Ablation:
+    The columns after x (S x, ...) are graph-derived.
+    forward_full(..., ablate=True) sets them to their training mean (0
+    after standardization), so the difference to the full model is what the
+    propagation contributes.
+
+Representations (for the interpretability analyses in
+SORBET.reasoning.patch_embeddings):
+    represent(st) gives the mixed statistics of a patch and their
+    standardized form rn. rn is the input of the head, so the patch logit
+    is w . rn + b. patch_embedding gives rn and the head-weighted rn * w
+    per patch. The coordinates of rn * w sum to the logit minus b.
+
+    cell_niche_embedding gives the same for the k-hop neighborhood of each
+    cell on the cell graph, pooled as a patch. This is the niche of the
+    cell, optionally without the cell itself. With k = 0 the niche is the
+    cell's own columns as a one-cell patch, that is, the patch
+    standardization of its input. Cells and patches therefore share one
+    space.
+
+Related models:
+    SGCSorbetFast (sorbet_sgc_fast.py) is the same model with the per-patch
+    statistics cached per (graph, draw), which is possible because no
+    learned weights come before them. Both have the same parameters, so
+    state dicts are interchangeable. KernelSorbet (sorbet_kernel.py)
+    replaces the propagation by Gaussian distance-kernel means
+    (cell_columns). All else is shared.
 """
 from typing import Dict, List, Optional, Sequence
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor
-from torch.nn import BatchNorm1d, Linear, Parameter, BCEWithLogitsLoss
+from torch.nn import BatchNorm1d, Linear, Module, Parameter
 from torch_geometric.nn.conv.gcn_conv import gcn_norm
 
-from .base import BaseGraphModel
-from .model_specification import StructureSpecification
 from ._pooling import group_pool
 
-_SGCSORBETSpecification = StructureSpecification(
-        model_serializable_parameters = [],
-        model_non_serializable_parameters = [("l2_penalty", float, True), ("head_clip", float, False)],
-        model_input_specifier = "in_channel",
-        random_seed_specifier = "random_seed"
-        )
-
 def khop_pairs(edge_index: Tensor, n: int, hops: int, exclude_center: bool = False):
-    """(centers, members): every cell within `hops` hops of each center on the graph (the center included unless
-    exclude_center), as two index tensors on edge_index's device
+    """Return the pairs of each cell with the cells within hops of it.
+
+    Args:
+        edge_index: Cell edges of shape (2, E), in both directions.
+        n: Number of cells.
+        hops: Maximum number of hops. 0 pairs each cell with itself only.
+        exclude_center: Leave out the pair of each cell with itself.
+
+    Returns:
+        Two int64 tensors (centers, members) of equal length on the device
+        of edge_index. Every cell within hops hops of a center appears once
+        as one of its members.
     """
     import numpy as np
     import scipy.sparse as sp
@@ -72,8 +117,19 @@ def khop_pairs(edge_index: Tensor, n: int, hops: int, exclude_center: bool = Fal
             torch.from_numpy(R.col[keep].astype(np.int64)).to(edge_index.device))
 
 def weighted_quantile(v: Tensor, w: Tensor, q: float) -> Tensor:
-    """The weighted q-quantile of the values v (weights w, summing to 1), interpolated between the weight midpoints
-    (Hazen's rule for equal weights; as the stage-2 pooling of the screens)
+    """Return the weighted q-quantile of values.
+
+    The quantile is interpolated linearly between the weight midpoints of
+    the sorted values (Hazen's rule for equal weights). Below the first and
+    above the last midpoint it is the smallest and the largest value.
+
+    Args:
+        v: Values, shape (n,).
+        w: Weights, shape (n,), summing to 1.
+        q: Quantile between 0 and 1.
+
+    Returns:
+        The quantile as a scalar tensor.
     """
     vs, order = torch.sort(v)
     ws = w[order]
@@ -86,7 +142,21 @@ def weighted_quantile(v: Tensor, w: Tensor, q: float) -> Tensor:
     return vs[k] + t * (vs[hi] - vs[k])
 
 def readout_statistics(logit: Tensor, a: Tensor, patch_graph: Tensor, n_graphs: int, stats: List[str]) -> Tensor:
-    """Per graph, the readout-weighted statistics of its patch logits (graphs x stats): mean, max, q<percent>
+    """Return the readout-weighted statistics of the patch logits per graph.
+
+    Args:
+        logit: Patch logits, shape (n_patches,).
+        a: Readout weights, shape (n_patches,), summing to 1 in each graph.
+        patch_graph: Graph index of each patch, shape (n_patches,).
+        n_graphs: Number of graphs.
+        stats: Statistics, among "mean" (the weighted mean), "max" and
+            "q<percent>" (see weighted_quantile).
+
+    Returns:
+        Tensor of shape (n_graphs, len(stats)).
+
+    Raises:
+        ValueError: If a statistic is unknown.
     """
     out = torch.zeros(n_graphs, len(stats), device=logit.device, dtype=logit.dtype)
     for k, s in enumerate(stats):
@@ -100,17 +170,49 @@ def readout_statistics(logit: Tensor, a: Tensor, patch_graph: Tensor, n_graphs: 
             else: raise ValueError(f'Unknown readout statistic {s}; use mean, max or q<percent>')
     return out
 
+# Elements of the mean operator's edge gather done at once (512 MB in
+# float32). Larger gathers run in column blocks.
+_GATHER_LIMIT = 2 ** 27
+
 def operator(x: Tensor, edge_index: Tensor, propagation: str = "mean"):
-    """The propagation S as a function h -> S h (see module docstring)
+    """Return the propagation S as a function h -> S h.
+
+    Args:
+        x: Cell features. Only the number of rows, dtype and device are
+            used.
+        edge_index: Cell edges of shape (2, E), in both directions.
+        propagation: "mean" is the mean over the neighbors of a cell, where
+            a cell without neighbors keeps its value. "sgconv" is the GCN
+            normalization with self-loops, D^-1/2 (A + I) D^-1/2, as in
+            torch_geometric.nn.SGConv without its linear layer.
+
+    Returns:
+        A function that maps a tensor of shape (n_cells, k) to S h of the
+        same shape.
+
+    Raises:
+        ValueError: If the propagation is unknown.
     """
     src, dst = edge_index
     if propagation == "mean":
         deg = torch.zeros(x.size(0), device=x.device, dtype=x.dtype).index_add_(0, dst, torch.ones_like(dst, dtype=x.dtype))[:, None]
-        def S(h): # neighbour mean (a cell without neighbours keeps its value)
-            return torch.where(deg > 0, torch.zeros_like(h).index_add_(0, dst, h[src]) / deg.clamp(min=1), h)
-    elif propagation == "sgconv": # as torch_geometric.nn.SGConv (without its linear layer)
+        def S(h):
+            """Return the neighbor mean of h (isolated cells keep h)."""
+            if src.numel() * h.size(1) <= _GATHER_LIMIT:
+                return torch.where(deg > 0, torch.zeros_like(h).index_add_(0, dst, h[src]) / deg.clamp(min=1), h)
+            # Large edge gathers h[src] (edges x columns) run in column
+            # blocks. The columns are independent, so each value is summed
+            # over the same edges in the same order.
+            out = torch.empty_like(h)
+            b = max(1, _GATHER_LIMIT // max(src.numel(), 1))
+            for j in range(0, h.size(1), b):
+                hj = h[:, j:j + b]
+                out[:, j:j + b] = torch.where(deg > 0, torch.zeros_like(hj).index_add_(0, dst, hj[src]) / deg.clamp(min=1), hj)
+            return out
+    elif propagation == "sgconv":
         ei, w = gcn_norm(edge_index, None, x.size(0), add_self_loops=True, dtype=x.dtype)
         def S(h):
+            """Return S h for the GCN normalization with self-loops."""
             return torch.zeros_like(h).index_add_(0, ei[1], w[:, None] * h[ei[0]])
     else:
         raise ValueError(f'Unknown propagation {propagation}; use mean or sgconv')
@@ -118,7 +220,28 @@ def operator(x: Tensor, edge_index: Tensor, propagation: str = "mean"):
 
 def propagate(x: Tensor, edge_index: Tensor, hops: int, propagation: str = "mean", ppr: bool = False, alpha: float = 0.1,
         ppr_steps: int = 10, aggregators: Sequence[str] = ()) -> Tensor:
-    """[x | S x | ... | S^hops x | PPR x | neighbour aggregations] (see module docstring)
+    """Return the propagated cell embedding.
+
+    The columns are [x | S x | ... | S^hops x | PPR x | aggregations] (see
+    the module docstring).
+
+    Args:
+        x: Standardized cell features, shape (n_cells, n_features).
+        edge_index: Cell edges of shape (2, E), in both directions.
+        hops: Number of propagation steps.
+        propagation: "mean" or "sgconv" (see operator).
+        ppr: Append the personalized-PageRank block.
+        alpha: Teleport probability of the personalized-PageRank block.
+        ppr_steps: Iterations of the personalized-PageRank block.
+        aggregators: Neighbor aggregations to append, among "max", "min"
+            and "std".
+
+    Returns:
+        Tensor of shape (n_cells, n_features * n_blocks), with
+        n_blocks = 1 + hops + ppr + len(aggregators).
+
+    Raises:
+        ValueError: If the propagation or an aggregator is unknown.
     """
     hs, h = [x], x
     if hops == 0 and not ppr and not aggregators: return x
@@ -144,32 +267,56 @@ def propagate(x: Tensor, edge_index: Tensor, hops: int, propagation: str = "mean
                 raise ValueError(f'Unknown aggregator {a}; use max, min or std')
     return torch.cat(hs, 1)
 
-class PatchSorbet(BaseGraphModel):
-    """The shared patch model (see module docstring): everything after the cell embedding. Subclasses set their
-    architecture, then call _setup, and define cell_columns (the cells' embedding, its first in_channel columns the
-    standardized input) and config (what the embedding depends on, for the statistics cache)
+class PatchSorbet(Module):
+    """Pool cells into patch statistics, score patches and read out graphs.
+
+    Subclasses implement cell_columns and config and initialize the
+    shared layers with _setup. The cell embedding contains a block of
+    own-cell features followed by any neighborhood-derived features.
     """
 
     def config(self) -> tuple:
-        """What the cell columns depend on besides the input standardization (the statistics cache's signature)
+        """Return the embedding family and architecture settings as a tuple.
+
+        Cache-compatible models use this tuple as part of the cache
+        signature of the patch statistics, alongside the pooling statistics
+        and input standardization.
         """
         raise NotImplementedError
 
     def cell_columns(self, x: Tensor, edge_index: Tensor, batch: Optional[Tensor] = None, pos: Optional[Tensor] = None) -> Tensor:
-        """The cells' embedding (cells x n_columns): the standardized input, then the model's derived columns
+        """Return the cell embedding in input cell order.
+
+        The leading block is usually the in_channel standardized input
+        features. With SGCProjSorbet(project_input=True), it contains
+        hidden projected own-cell features. Any remaining columns encode
+        neighborhood information from the edges or cell coordinates.
+
+        Args:
+            x: Cell features, shape (n_cells, in_channel).
+            edge_index: Cell edges of shape (2, E), in both directions.
+            batch: Optional graph index of each cell, shape (n_cells,).
+            pos: Optional cell coordinates in micrometers, shape
+                (n_cells, 2).
+
+        Returns:
+            Tensor of shape (n_cells, self.F).
         """
         raise NotImplementedError
 
-    def get_cell_embedding(self, x, edge_index, batch):
-        """See base.py for specification; the model's cell embedding (cell_columns; models that need positions,
-        KernelSorbet, also take pos)
-        """
-        return self.cell_columns(x, edge_index, batch)
-
     def _setup(self, in_channel, n_blocks, stats, readout, instance_weight, head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
             n_columns: Optional[int] = None, learn_mixture: bool = True, pool_stats: List[str] = ["mean"]):
-        """Everything after the cell columns ([x | n_blocks graph-derived blocks of in_channel columns]; n_columns: the
-        number of cell columns instead, the first in_channel the input)
+        """Initialize the shared layers and the default graph-derived mask.
+
+        The default layout uses in_channel own-cell columns followed by
+        n_blocks blocks of that width. Subclasses can pass n_columns to set
+        the total width and adjust graph_mask if the own-cell width differs.
+        The other arguments are those of SGCSorbet.
+
+        Raises:
+            AssertionError: If readout, instance_weight or pool_stats has an
+                unknown value, or input_mean or input_sd does not have one
+                value per input feature.
         """
         assert readout in ("mean", "marker") and instance_weight in ("graph", "marker"), 'readout mean | marker, instance_weight graph | marker'
         self.in_channel = in_channel
@@ -181,21 +328,38 @@ class PatchSorbet(BaseGraphModel):
         assert len(mu) == len(sd) == in_channel, 'input_mean / input_sd: one value per input feature'
         self.register_buffer("input_mean", mu.clone()); self.register_buffer("input_sd", sd.clone())
         gm = torch.zeros(self.F, dtype=torch.bool); gm[in_channel:] = True
-        self.register_buffer("graph_mask", gm) # the propagated (graph-derived) columns
-        self.theta = Parameter(torch.zeros(self.F, len(self.stats)), requires_grad=learn_mixture) # per column, the mixture of the statistics (zeros: equal)
+        # The graph-derived columns.
+        self.register_buffer("graph_mask", gm)
+        # Per column, the mixture of the statistics (zeros: equal weights).
+        self.theta = Parameter(torch.zeros(self.F, len(self.stats)), requires_grad=learn_mixture)
         self.learn_mixture, self.pool_stats = learn_mixture, list(pool_stats)
         assert self.pool_stats and all(s in ("mean", "max") or (s.startswith("q") and s[1:].isdigit()) for s in self.pool_stats), 'pool_stats: mean, max, q<percent>'
-        self.register_buffer("pool_weights", torch.full((len(self.pool_stats),), 1.0 / len(self.pool_stats))) # readout mixture (set_calibration)
+        # The readout mixture (see set_calibration).
+        self.register_buffer("pool_weights", torch.full((len(self.pool_stats),), 1.0 / len(self.pool_stats)))
         self.norm = BatchNorm1d(self.F, affine=False, momentum=bn_momentum)
         self.head = Linear(self.F, 1)
-        # calibration (set_calibration): graph logit = alpha * readout / scale + beta; off: the readout
+        # Calibration (set_calibration): the graph logit is
+        # alpha * readout / scale + beta, or the readout when it is off.
         self.register_buffer("cal_alpha", torch.ones(())); self.register_buffer("cal_beta", torch.zeros(()))
         self.register_buffer("cal_scale", torch.ones(())); self.register_buffer("calibrated", torch.zeros((), dtype=torch.bool))
-        self.loss_function = BCEWithLogitsLoss()
         self.output_nonlin = torch.sigmoid
 
     def set_calibration(self, alpha: float, beta: float, scale: float = 1.0, pool_weights: Optional[Sequence[float]] = None):
-        """Graph logit = alpha * (readout of the patch logits) / scale + beta
+        """Set the calibration of the graph logit.
+
+        The graph logit becomes alpha * readout / scale + beta, where the
+        readout is that of the patch logits.
+
+        Args:
+            alpha: Slope of the calibration.
+            beta: Intercept of the calibration.
+            scale: Scale of the readout.
+            pool_weights: Optional mixture weights of the readout statistics,
+                one per entry of pool_stats. None keeps the current weights.
+
+        Raises:
+            AssertionError: If pool_weights does not have one weight per
+                entry of pool_stats.
         """
         self.cal_alpha.fill_(float(alpha)); self.cal_beta.fill_(float(beta)); self.cal_scale.fill_(float(scale))
         if pool_weights is not None:
@@ -205,18 +369,53 @@ class PatchSorbet(BaseGraphModel):
 
     def patch_statistics(self, x: Tensor, edge_index: Tensor, assign_1: Tensor, n_patches: int, batch: Optional[Tensor] = None,
             pos: Optional[Tensor] = None) -> Tensor:
-        """Per patch, the statistics of every column (patches x stats x F); no learned weights
+        """Return the per-patch statistics of the current cell embedding.
+
+        Pooling applies fixed reductions. The embedding can depend on
+        learned parameters, depending on the model.
+
+        Args:
+            x: Cell features, shape (n_cells, in_channel).
+            edge_index: Cell edges of shape (2, E), in both directions.
+            assign_1: Patch index of each cell, shape (n_cells,). Every patch
+                0 .. n_patches - 1 must have a cell.
+            n_patches: Number of patches.
+            batch: Optional graph index of each cell, shape (n_cells,).
+            pos: Optional cell coordinates in micrometers, shape
+                (n_cells, 2).
+
+        Returns:
+            Tensor of shape (n_patches, len(self.stats), self.F).
         """
         return self.pool_statistics(self.cell_columns(x, edge_index, batch, pos), assign_1, n_patches)
 
     def pool_statistics(self, h: Tensor, assign_1: Tensor, n_patches: int) -> Tensor:
-        """Per patch, the statistics of every column of the cell embedding h (patches x stats x F)
+        """Return the per-patch statistics of every column of a cell embedding.
+
+        Args:
+            h: Cell embedding, shape (n_cells, self.F).
+            assign_1: Patch index of each cell, shape (n_cells,).
+            n_patches: Number of patches.
+
+        Returns:
+            Tensor of shape (n_patches, len(self.stats), self.F).
         """
         return group_pool(h, assign_1, n_patches, self.stats).view(n_patches, len(self.stats), self.F)
 
     def represent(self, st: Tensor):
-        """Per row of statistics st (rows x stats x F): the mixed statistics r and their standardized, clipped form rn
-        (the head's input)
+        """Return the mixed statistics and the input of the head.
+
+        In training mode with more than one row, the standardization uses
+        the statistics of the rows and updates the running statistics.
+        Otherwise it uses the running statistics.
+
+        Args:
+            st: Statistics, shape (n_rows, len(self.stats), self.F).
+
+        Returns:
+            A tuple (r, rn) of tensors of shape (n_rows, self.F). r is the
+            statistics mixed per column. rn is r standardized and clipped to
+            +- head_clip, the input of the head.
         """
         r = (st * torch.softmax(self.theta, 1).T[None]).sum(1)
         if self.training and r.size(0) > 1: rn = self.norm(r)
@@ -225,7 +424,31 @@ class PatchSorbet(BaseGraphModel):
         return r, rn
 
     def forward_stats(self, st: Tensor, patch_graph: Tensor, n_graphs: int, patch_mass: Tensor, ablate: bool = False) -> Dict[str, Tensor]:
-        """The model from the per-patch statistics (patch_statistics; patch_graph: patch -> graph)
+        """Run the model from the per-patch statistics.
+
+        Args:
+            st: Statistics from patch_statistics, shape
+                (n_patches, len(self.stats), self.F).
+            patch_graph: Graph index of each patch, shape (n_patches,).
+            n_graphs: Number of graphs.
+            patch_mass: Patch mass of each patch, shape (n_patches,).
+            ablate: Set the graph-derived columns of the input of the head to
+                their training mean, which is 0.
+
+        Returns:
+            A dictionary with these keys:
+                instance: Patch logits, shape (n_patches,).
+                graph: Graph logits, shape (n_graphs,), calibrated when a
+                    calibration is set.
+                readout: Uncalibrated readout, shape (n_graphs,).
+                readout_stats: Readout statistics. In training mode the shape
+                    is (n_graphs, 1), the weighted mean. In eval mode it is
+                    (n_graphs, len(self.pool_stats)).
+                patch_graph: Graph index of each patch, shape (n_patches,).
+                attention: Readout weights, shape (n_patches,), summing to 1
+                    in each graph.
+                instance_weight: Loss weights, shape (n_patches,), summing to
+                    1 in each graph.
         """
         _, rn = self.represent(st)
         if ablate: rn = torch.where(self.graph_mask[None], torch.zeros_like(rn), rn)
@@ -234,7 +457,9 @@ class PatchSorbet(BaseGraphModel):
         a = self._within_graph(mass if self.readout == "marker" else torch.ones_like(mass), patch_graph, n_graphs)
         m = torch.zeros(n_graphs, device=logit.device, dtype=logit.dtype).index_add_(0, patch_graph, a * logit)
         rs = m[:, None]
-        if self.pool_stats != ["mean"] and not self.training: # the readout mixture (the training loss is per patch)
+        # The readout mixture applies in eval mode only. The training loss is
+        # per patch.
+        if self.pool_stats != ["mean"] and not self.training:
             rs = readout_statistics(logit, a, patch_graph, n_graphs, self.pool_stats)
             m = rs @ self.pool_weights.to(rs.dtype)
         graph = self.cal_alpha * m / self.cal_scale + self.cal_beta if bool(self.calibrated) else m
@@ -242,10 +467,23 @@ class PatchSorbet(BaseGraphModel):
                 "instance_weight": self._within_graph(mass if self.instance_weight == "marker" else torch.ones_like(mass), patch_graph, n_graphs)}
 
     def forward_full(self, x: Tensor, edge_index: Tensor, batch: Tensor, ablate: bool = False, **hierarchy) -> Dict[str, Tensor]:
-        """Patch logits ("instance"), graph logits ("graph"; calibrated when set), the uncalibrated readout ("readout")
-        and the readout statistics ("readout_stats": graphs x 1, the weighted mean, in training; graphs x pool_stats in
-        eval), patch -> graph ("patch_graph"), readout weights ("attention") and loss weights ("instance_weight") per
-        patch, from a HierarchicalGraphs batch (patch ids 0 .. P - 1, each with at least one cell)
+        """Run the model on a HierarchicalGraphs batch.
+
+        Args:
+            x: Cell features, shape (n_cells, in_channel).
+            edge_index: Cell edges of shape (2, E), in both directions.
+            batch: Graph index of each cell, shape (n_cells,).
+            ablate: Set the graph-derived columns to their training mean.
+            **hierarchy: Hierarchy keyword arguments of the batch (see
+                HierarchyBatch.hierarchy_kwargs). assign_1 and patch_mass are
+                required, and pos is passed to cell_columns when present. The
+                patch indices must be 0 .. P - 1, each with at least one cell.
+
+        Returns:
+            The output dictionary of forward_stats.
+
+        Raises:
+            AssertionError: If a patch index up to the largest has no cell.
         """
         a1 = hierarchy["assign_1"]
         P = int(a1.max()) + 1
@@ -256,14 +494,33 @@ class PatchSorbet(BaseGraphModel):
         return self.forward_stats(st, pg, n_graphs, hierarchy["patch_mass"], ablate)
 
     def _embedding(self, st: Tensor) -> Dict[str, Tensor]:
+        """Return the representations and logits of rows of statistics."""
         _, rn = self.represent(st)
         w = self.head.weight[0]
         return {"standardized": rn, "weighted": rn * w, "logit": rn @ w + self.head.bias[0]}
 
     @torch.no_grad()
     def patch_embedding(self, x: Tensor, edge_index: Tensor, batch: Tensor, **hierarchy) -> Dict[str, Tensor]:
-        """Per patch of a HierarchicalGraphs batch (the model in eval mode): "standardized" rn (patches x F), "weighted"
-        rn * w, "logit" (= the sum of weighted + b), "patch_graph", "mass" (switches to eval mode for the call)
+        """Return the representation of each patch of a batch.
+
+        The model is switched to eval mode for the call and returned to its
+        previous mode afterwards.
+
+        Args:
+            x: Cell features, shape (n_cells, in_channel).
+            edge_index: Cell edges of shape (2, E), in both directions.
+            batch: Graph index of each cell, shape (n_cells,).
+            **hierarchy: Hierarchy keyword arguments of the batch, as in
+                forward_full.
+
+        Returns:
+            A dictionary with these keys:
+                standardized: rn, shape (n_patches, self.F).
+                weighted: rn * w, shape (n_patches, self.F).
+                logit: Patch logits, shape (n_patches,). Each is the sum of
+                    the patch's weighted row plus b.
+                patch_graph: Graph index of each patch, shape (n_patches,).
+                mass: Patch mass of each patch, shape (n_patches,).
         """
         was = self.training
         self.eval()
@@ -273,6 +530,7 @@ class PatchSorbet(BaseGraphModel):
             self.train(was)
 
     def _patch_embedding(self, x: Tensor, edge_index: Tensor, batch: Tensor, **hierarchy) -> Dict[str, Tensor]:
+        """Compute patch_embedding in the current mode of the model."""
         a1 = hierarchy["assign_1"]
         P = int(a1.max()) + 1
         st = self.patch_statistics(x, edge_index, a1, P, batch, hierarchy.get("pos"))
@@ -284,10 +542,33 @@ class PatchSorbet(BaseGraphModel):
     @torch.no_grad()
     def cell_niche_embedding(self, x: Tensor, edge_index: Tensor, batch: Optional[Tensor] = None, pos: Optional[Tensor] = None,
             hops: int = 2, exclude_center: bool = False, chunk: int = 512) -> Dict[str, Tensor]:
-        """Per cell, its niche (the cells within `hops` hops on the cell graph; without the cell with exclude_center)
-        pooled as a patch: "standardized", "weighted", "logit" as patch_embedding, and "empty" (cells whose niche has no
-        cells, only with exclude_center: representation 0, logit b). chunk: columns pooled at a time (bounds the pooling
-        memory; the statistics of all cells, cells x stats x F, are held on the device). Switches to eval mode for the call
+        """Return the representation of the niche of each cell.
+
+        The niche of a cell is the set of cells within hops hops on the cell
+        graph, without the cell itself with exclude_center. It is pooled as
+        a patch. The model is switched to eval mode for the call and
+        returned to its previous mode afterwards.
+
+        The statistics of all cells, shape
+        (n_cells, len(self.stats), self.F), are held on the device.
+
+        Args:
+            x: Cell features, shape (n_cells, in_channel).
+            edge_index: Cell edges of shape (2, E), in both directions.
+            batch: Optional graph index of each cell, shape (n_cells,).
+            pos: Optional cell coordinates in micrometers, shape
+                (n_cells, 2).
+            hops: Radius of the niche in hops. 0 pools each cell alone.
+            exclude_center: Leave the cell out of its own niche.
+            chunk: Number of columns pooled at a time. It bounds the memory
+                of the pooling.
+
+        Returns:
+            A dictionary with the keys standardized, weighted and logit as in
+            patch_embedding, with one row per cell, and empty. empty is the
+            boolean mask, shape (n_cells,), of the cells whose niche has no
+            cells, which occurs only with exclude_center. Their
+            representation is 0 and their logit is b.
         """
         was = self.training
         self.eval()
@@ -297,12 +578,14 @@ class PatchSorbet(BaseGraphModel):
             self.train(was)
 
     def _cell_niche_embedding(self, x, edge_index, batch, pos, hops, exclude_center, chunk) -> Dict[str, Tensor]:
+        """Compute cell_niche_embedding in the current mode of the model."""
         h = self.cell_columns(x, edge_index, batch, pos)
         n = h.size(0)
         centers, members = khop_pairs(edge_index, n, hops, exclude_center)
         counts = torch.bincount(centers, minlength=n)
         valid = counts > 0
-        compact = torch.cumsum(valid.long(), 0) - 1 # center -> its row among the cells with a niche
+        # center -> its row among the cells with a niche
+        compact = torch.cumsum(valid.long(), 0) - 1
         nv = int(valid.sum())
         st = torch.zeros(n, len(self.stats), self.F, device=h.device, dtype=h.dtype)
         if nv:
@@ -317,33 +600,54 @@ class PatchSorbet(BaseGraphModel):
 
     @staticmethod
     def _within_graph(w: Tensor, patch_graph: Tensor, n_graphs: int) -> Tensor:
-        """Patch weights normalized to sum to one within each graph
-        """
+        """Return patch weights normalized to sum to 1 within each graph."""
         return w / torch.zeros(n_graphs, device=w.device, dtype=w.dtype).index_add_(0, patch_graph, w)[patch_graph].clamp(min=1e-12)
 
     def forward(self, x, edge_index, batch, **hierarchy):
-        """See base.py for specification; graph logits
+        """Return the graph logits of a HierarchicalGraphs batch.
+
+        Args:
+            x: Cell features, shape (n_cells, in_channel).
+            edge_index: Cell edges of shape (2, E), in both directions.
+            batch: Graph index of each cell, shape (n_cells,).
+            **hierarchy: Hierarchy keyword arguments of the batch, as in
+                forward_full.
+
+        Returns:
+            Tensor of shape (n_graphs,), calibrated when a calibration is
+            set.
         """
         return self.forward_full(x, edge_index, batch, **hierarchy)["graph"]
 
     def graph_probabilities(self, out: Dict[str, Tensor]) -> Tensor:
-        """Graph predictions from forward_full: the sigmoid of the (calibrated) graph logit
+        """Return the graph probabilities of a forward_full output.
+
+        The probability is the sigmoid of the graph logit, which is
+        calibrated when a calibration is set.
         """
         return self.output_nonlin(out["graph"])
 
     def mean_patch_probabilities(self, out: Dict[str, Tensor]) -> Tensor:
-        """The readout-weighted mean patch probability per graph (the stage-1 score, without calibration)
+        """Return the readout-weighted mean patch probability of each graph.
+
+        The patch probabilities are the sigmoids of the patch logits and are
+        not calibrated.
         """
         p = self.output_nonlin(out["instance"])
         return torch.zeros_like(out["graph"]).index_add_(0, out["patch_graph"], out["attention"] * p)
 
-    def predict(self, x, edge_index, batch, **hierarchy):
-        """See base.py for specification
-        """
-        return self.graph_probabilities(self.forward_full(x, edge_index, batch, **hierarchy))
-
     def data_loss(self, out: Dict[str, Tensor], labels: Tensor) -> Tensor:
-        """Per-patch BCE with the graph's label, weighted (out["instance_weight"]), each graph weighted equally
+        """Return the per-patch BCE with the label of each patch's graph.
+
+        The patches are weighted by out["instance_weight"], and every graph
+        has the same total weight.
+
+        Args:
+            out: Output dictionary of forward_full.
+            labels: Graph labels, shape (n_graphs,).
+
+        Returns:
+            The loss as a scalar tensor.
         """
         logit, pg = out["instance"], out["patch_graph"]
         n_graphs = out["graph"].size(0)
@@ -351,32 +655,58 @@ class PatchSorbet(BaseGraphModel):
         return (out["instance_weight"] / n_graphs * F.binary_cross_entropy_with_logits(logit, y, reduction='none')).sum()
 
     def penalty(self) -> Tensor:
+        """Return the squared L2 norm of the head weights times l2_penalty."""
         return self.l2_penalty * (self.head.weight ** 2).sum()
 
     def loss(self, out: Dict[str, Tensor], labels: Tensor) -> Tensor:
-        """The data loss plus the L2 penalty
-        """
+        """Return the data loss plus the L2 penalty."""
         return self.data_loss(out, labels) + self.penalty()
 
-    def get_loss_function(self, predictions: Tensor, labels: Tensor) -> Tensor:
-        """See base.py for specification; graph loss only (use loss() with forward_full for the training objective)
-        """
-        return self.loss_function(predictions, labels.to(predictions.dtype))
-
-    def get_subgraph_embedding(self, x, edge_index, batch):
-        """Not defined: the instances are patches of a partition (see forward_full)
-        """
-        raise NotImplementedError
-
-    @staticmethod
-    def get_model_specification() -> StructureSpecification:
-        """See base.py for specification
-        """
-        return _SGCSORBETSpecification
-
-
 class SGCSorbet(PatchSorbet):
-    """See module docstring
+    """Score tissue patches with fixed propagation of the cell features.
+
+    The module docstring describes the model.
+
+    Args:
+        in_channel: Number of input features per cell.
+        hops: Number of propagation steps K. 0 without further blocks is
+            the linear patch model.
+        propagation: "mean" (neighbor mean) or "sgconv" (GCN normalization
+            with self-loops).
+        ppr: Add the personalized-PageRank block.
+        alpha: Teleport probability of the personalized-PageRank block.
+        ppr_steps: Iterations of the personalized-PageRank block.
+        aggregators: Fixed neighbor aggregations of the input to add,
+            among "max", "min" and "std".
+        stats: Per-patch statistics mixed per column, among "max", "mean",
+            "sd" and "q<percent>".
+        learn_mixture: Learn the per-column mixture of the statistics.
+            False fixes equal weights.
+        pool_stats: Statistics of the patch logits used by the readout,
+            among "mean", "max" and "q<percent>". ["mean"] is the weighted
+            mean. Several statistics give a mixture whose weights are
+            fitted with the calibration (see the module docstring).
+        readout: Readout weights of the patches of a graph, "mean"
+            (uniform) or "marker" (the patch mass).
+        instance_weight: Loss weights of the patches of a graph, "graph"
+            (uniform) or "marker" (the patch mass).
+        head_clip: Clip of the standardized patch columns. 0 disables it.
+        bn_momentum: Momentum of the running statistics of the patch
+            standardization, with one update per training step. 1 keeps
+            the statistics of the last step.
+        l2_penalty: Weight of the squared head weights in the loss.
+        input_mean: Mean of each input feature for the cell
+            standardization. None uses 0.
+        input_sd: Sd of each input feature for the cell standardization.
+            None uses 1.
+        random_seed: Seed of torch, set before the parameters are
+            initialized. None keeps the current state of the generator.
+
+    Raises:
+        AssertionError: If propagation, aggregators, readout,
+            instance_weight or pool_stats has an unknown value, or
+            input_mean or input_sd does not have one value per input
+            feature.
     """
 
     def __init__(self,
@@ -399,26 +729,6 @@ class SGCSorbet(PatchSorbet):
             input_sd: Optional[Sequence[float]] = None,
             random_seed: Optional[int] = None
             ):
-        """
-        Args:
-            in_channel: number of input features per cell
-            hops: propagation steps K (0: the linear patch model)
-            propagation: mean (neighbour mean) or sgconv (GCN normalization with self-loops)
-            ppr, alpha, ppr_steps: + the personalized-PageRank block (teleport alpha, ppr_steps iterations)
-            aggregators: + fixed neighbour aggregations of the input (max, min, std)
-            stats: per-patch statistics mixed per column (max, mean, q<percent>)
-            learn_mixture: learn the per-column mixture of the statistics (False: fixed equal weights)
-            pool_stats: the readout's statistics of the patch logits (["mean"]: the weighted mean; several: a mixture
-                fitted with the calibration, see module docstring)
-            readout: mean (uniform over a graph's patches) or marker (weighted by the patches' marker mass)
-            instance_weight: patch weights in the loss, graph (uniform) or marker
-            head_clip: clip of the standardized patch columns (0: none)
-            bn_momentum: momentum of the standardization's running statistics (one update per training step; 1: the
-                last step's statistics)
-            l2_penalty: on the squared head weights
-            input_mean, input_sd: cell standardization (None: 0 / 1)
-            random_seed: seeds torch before the parameters are initialized (None: the current state)
-        """
         super().__init__()
         if random_seed is not None: torch.manual_seed(random_seed)
         assert propagation in ("mean", "sgconv"), 'propagation mean | sgconv'
@@ -429,18 +739,20 @@ class SGCSorbet(PatchSorbet):
                 learn_mixture=learn_mixture, pool_stats=pool_stats)
 
     def config(self) -> tuple:
-        """What the cell columns depend on (besides the data)
-        """
+        """Return the SGC family, input width and propagation settings."""
         return ("sgc", self.in_channel, self.hops, self.propagation, self.ppr, self.alpha, self.ppr_steps, tuple(self.aggregators))
 
     def cell_columns(self, x: Tensor, edge_index: Tensor, batch: Optional[Tensor] = None, pos: Optional[Tensor] = None) -> Tensor:
-        """The standardized, propagated cell embedding (cells x F); batch, pos: unused (see KernelSorbet)
+        """Return the standardized, propagated cell embedding.
+
+        Args:
+            x: Cell features, shape (n_cells, in_channel).
+            edge_index: Cell edges of shape (2, E), in both directions.
+            batch: Unused.
+            pos: Unused.
+
+        Returns:
+            Tensor of shape (n_cells, self.F).
         """
         return propagate((x - self.input_mean) / self.input_sd, edge_index, self.hops, self.propagation, self.ppr, self.alpha,
                 self.ppr_steps, self.aggregators)
-
-    def get_cell_embedding(self, x, edge_index, batch):
-        """See base.py for specification; [x | S x | ... | S^K x] of the standardized cells
-        """
-        return self.cell_columns(x, edge_index, batch)
-
