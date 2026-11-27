@@ -11,4 +11,4 @@ from .subgraph import SubgraphLinear
 from .mil import CellMIL, AttentionMIL
 from .composition import ClusterComposition, CellularNeighborhoods
 from .controls import Prior, ShuffledCells
-from .evaluation import load_graphs, run_splits, write_perf
+from .evaluation import load_graphs, run_splits, write_perf, clear_run, fold_auroc

@@ -195,7 +195,7 @@ class TestSampleLevelIDWS(unittest.TestCase):
         self.assertTrue(0 < valid < count)                  # some draws are invalid: 2 of 20 label subsets
         self.assertEqual(result["n_valid"], valid)
         self.assertAlmostEqual(result["p"], (1 + hits) / (1 + valid))
-        self.assertGreater(result["p"], (1 + hits) / (1 + count))   # the old denominator gave a smaller p
+        self.assertGreater(result["p"], (1 + hits) / (1 + count))   # counting the invalid draws would give a smaller p
 
     def test_p_is_missing_when_the_observed_auroc_is_undefined(self):
         u = np.array([-1., -1., 1., 1.])

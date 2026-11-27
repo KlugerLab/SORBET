@@ -24,6 +24,13 @@ Metrics (of the model's probabilities, the _f runs):
                     other_folds  without those files (the baselines, earlier runs): on the test predictions of the
                                  repeat's other splits (a test graph's prediction does not set its threshold; its
                                  label enters through the other splits' models, which trained on it)
+                    reweighted   a run with --reweight (softmax, gated): its read-out weights are fitted on the inner
+                                 held-out graphs, so it has no inner out-of-fold predictions; other_folds' rule is
+                                 used, and any oof file of the run (left by an earlier version of the code) is not read
+                    partial      some of a run's splits have the file, not all: the run falls back to other_folds
+                                 (a row's runs that differ: mixed). 1_6_report_performance.py stops unless SORBET's
+                                 reference row is inner. The files are checked against the split: no test graph of
+                                 the split, and (with data_split.json) only the fold's train + val graphs
     f-a           split-mean AUROC of the model minus the model with its graph-derived columns ablated (the _a runs;
                   what the graph adds within the model)
     calibration   also pooled per repeat: calibration slope (logistic regression of the label on logit(p); 1 is ideal,
@@ -39,9 +46,14 @@ all seeds found for each row's pattern). Pairing: within each repeat, the seeds 
 from both sides there); a row and a reference on different graphs (e.g. a biomarker defined for some patients) are both
 recomputed on the graphs they share, per repeat. What a pairing left out is listed under the first table (and in the
 CSV: unpaired_runs, pairing_note). Graph ids: the patch models' "<id>.pt" and the baselines' "<id>" are the same graph.
-Settings: the patch-model runs record their options (args.json); listed under the table: runs without them (fitted
-before they were recorded: check they are current, e.g. after a preset change), a row whose runs differ from each other
-(a partial refit), and the options in which a row differs from the reference (expected for ablation rows).
+Each requested repeat/seed needs all recorded folds and their expected patients. Clinical eligibility and comparator
+exclusions narrow the expected set. The full-model and ablated files must agree on the patients and labels. An inner
+prediction file must cover the patients actually used for that training fold. Newly created learning directories
+record their planned repeats in cv_plan.json. Use --repeats and --row-seeds to supply a study plan explicitly.
+Patch-model runs require their args.json. The summary lists differences in recorded options between rows and repeats.
+The input standardization and the intensity correction (GUARDED_SETTINGS) stop the summary instead: a row (or the
+reference) whose runs differ in either, a row that differs from the reference in either without being defined to
+(std_all, correct), or a row so defined that does not (check_guarded_settings; also in 1_6 and 1_10).
 
 Uncertainty (the second table):
     SEc, p        the corrected resampled t-test of dAUROC (Nadeau & Bengio 2003; Bouckaert & Frank 2004): the J paired
@@ -64,8 +76,13 @@ CIs (--csv).
 Usage: python3 scripts/1_3_summarize_ablation.py <learning_dirpath> --reference "ref|core|abl_imc_ref_f_s{seed}_C0.1" \\
            --rows "base|core|abl_imc_base_f_s{seed}_C0.1" ... [--seeds 0 1 2] [--csv out.csv] [--threshold 0.5]
 """
-import os, glob, json, fnmatch, csv
+import os, sys, re, glob, json, fnmatch, csv
+from contextlib import nullcontext
 from collections import defaultdict
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])) # the repository: SORBET
+sys.path.insert(0, str(Path(__file__).resolve().parent)) # scripts/: _fold_io
+from _fold_io import check_run_state, digest, reading_run, run_state_path
 import numpy as np
 from scipy import stats
 from sklearn.metrics import roc_auc_score, average_precision_score
@@ -79,36 +96,100 @@ def find_run(perf_dir: str, pattern: str):
     """The perf directory of a run name pattern (glob), or None
     """
     if not os.path.isdir(perf_dir): return None
-    hits = sorted(d for d in os.listdir(perf_dir) if fnmatch.fnmatch(d, pattern))
-    assert len(hits) <= 1, f'{pattern}: several runs match ({hits[:3]})'
+    hits = sorted(d for d in os.listdir(perf_dir) if fnmatch.fnmatch(d, pattern) and os.path.isdir(os.path.join(perf_dir, d)))
+    if len(hits) > 1:
+        raise AssertionError(f'{pattern}: several runs match ({hits[:3]})')
     return os.path.join(perf_dir, hits[0]) if hits else None
 
 def graph_id(gi) -> str:
-    """The graph id of a perf file entry: the patch models write the graph file name (<id>.pt), the baselines the id
-    """
-    gi = str(gi)
-    return gi[:-3] if gi.endswith('.pt') else gi
+    return _stem(gi)
+
+
+def prediction_arrays(ids, labels, probs, source):
+    y, p = np.asarray(labels), np.asarray(probs, float)
+    if y.ndim != 1 or p.ndim != 1 or not len(ids) == len(y) == len(p):
+        raise AssertionError(f'{source}: ragged predictions')
+    if not np.isin(y, (0, 1)).all():
+        raise AssertionError(f'{source}: labels must be binary')
+    if not np.all(np.isfinite(p) & (p >= 0) & (p <= 1)):
+        raise AssertionError(f'{source}: probabilities must be finite and in [0, 1]')
+    return y.astype(int), p
+
 
 def load_splits(run_dir: str):
-    """split index -> (graph ids, labels, probabilities)
-    """
-    out = dict()
-    for fp in glob.glob(os.path.join(run_dir, 'split_*.json')):
-        ids, y, p, _ = json.load(open(fp))[0]
-        out[int(os.path.basename(fp)[len('split_'):-len('.json')])] = ([graph_id(g) for g in ids], np.asarray(y, int), np.asarray(p, float))
+    """Read graph IDs, binary labels and probabilities for each outer fold."""
+    out = {}
+    for fp in Path(run_dir).glob('split_*.json'):
+        ids, y, p, _ = json.loads(fp.read_text())[0]
+        k = int(fp.stem.removeprefix('split_'))
+        if k in out:
+            raise AssertionError(f'{fp}: duplicate fold index {k}')
+        out[k] = ([_stem(g) for g in ids], *prediction_arrays(ids, y, p, fp))
     return out
 
-def load_inner(run_dir: str, splits: dict):
-    """split index -> (labels, probabilities) of the split's training graphs' inner out-of-fold predictions
-    (oof_<split>.json); None unless every split of splits has one
+def skip_check(name: str) -> bool:
+    """Whether a check is switched off in the environment: SORBET_SKIP_<name>_CHECK=1 (only the value 1: =0 keeps it on)"""
+    return os.environ.get(f'SORBET_SKIP_{name}_CHECK') == '1'
+
+def count_inner(run_dir: str, splits: dict) -> int:
+    """How many splits of splits have an inner out-of-fold file (oof_<split>.json)
     """
-    out = dict()
-    for k in splits:
-        fp = os.path.join(run_dir, f'oof_{k}.json')
-        if not os.path.isfile(fp): return None
-        _, y, p = json.load(open(fp))
-        out[k] = (np.asarray(y, int), np.asarray(p, float))
-    return out or None
+    return sum(os.path.isfile(os.path.join(run_dir, f'oof_{k}.json')) for k in splits)
+
+def load_inner(run_dir: str, splits: dict, repeat_dir: str = None):
+    """Load complete inner predictions on the fitted training patients. A missing fold permits the labeled fallback."""
+    files = Path(run_dir)
+    available = {k for k in splits if (files / f'oof_{k}.json').is_file()}
+    if not available: return None
+    args = json.loads((files / 'args.json').read_text()) if (files / 'args.json').exists() else {}
+    record = None
+    if repeat_dir and not skip_check('FOLD'):
+        record = json.loads((Path(repeat_dir) / 'data_split.json').read_text())
+    outer_labels = {g: int(y) for ids, ys, _ in splits.values() for g, y in zip(ids, ys)}
+    out = {}
+    for k in available:
+        fp = files / f'oof_{k}.json'
+        raw, y, p = json.loads(fp.read_text())
+        ids = [_stem(g) for g in raw]
+        y, p = prediction_arrays(ids, y, p, fp)
+        if not ids or len(set(ids)) != len(ids):
+            raise AssertionError(f'{fp}: empty or duplicate training IDs')
+        if set(ids).intersection(splits[k][0]):
+            raise AssertionError(f'{fp}: test graphs of split {k} among its training predictions')
+        if record is not None:
+            train = {_stem(g) for g in [*record[k][0], *record[k][1]]}
+            if set(ids) - train:
+                raise AssertionError(f'{fp}: graphs outside the train + val graphs of fold {k}')
+            tf = files / f'train_{k}.json'
+            recorded = json.loads(tf.read_text()).get("training_labels") if tf.exists() else None
+            if recorded is not None:
+                expected_labels = {_stem(g): v for g, v in recorded.items()}
+                if set(expected_labels) - train:
+                    raise AssertionError(f'{tf}: training IDs outside the split')
+            else:
+                expected_labels = {} if args.get('label_noise', 0) else outer_labels
+            if args.get('train_fraction', 1) < 1:
+                if recorded is not None:
+                    train = set(expected_labels)
+                else:
+                    sf = files / f'selection_{k}.json'
+                    folds = json.loads(sf.read_text())['chosen'][0]['folds'] if sf.exists() else []
+                    actual = {_stem(g) for fold in folds for g in fold}
+                    if not actual or actual - train:
+                        raise AssertionError(f'{fp}: no valid record of the subsampled training patients')
+                    train = actual
+            if recorded is not None:
+                if set(expected_labels) != train:
+                    raise AssertionError(f'{tf}: incomplete training patient record')
+                if not args.get('label_noise', 0):
+                    if any(g in outer_labels and v != outer_labels[g] for g, v in expected_labels.items()):
+                        raise AssertionError(f'{tf}: training and test labels disagree')
+            if set(ids) != train:
+                raise AssertionError(f'{fp}: inner predictions do not cover the fitted training patients')
+            if any(g in expected_labels and expected_labels[g] != v for g, v in zip(ids, y)):
+                raise AssertionError(f'{fp}: inconsistent training labels')
+        out[k] = (y, p)
+    return out if available == set(splits) else None
 
 _GRAPH_EXTENSIONS = ('.pt', '.h5py', '.hdf5', '.h5')
 def _stem(gi) -> str:
@@ -117,21 +198,66 @@ def _stem(gi) -> str:
         if gi.endswith(ext): return gi[:-len(ext)]
     return gi
 
-def check_folds(repeat_dir: str, run_dir: str, splits: dict):
-    """Stops if a run's fold holds a graph that is not in that fold's test set of the repeat's data_split.json (a run
-    left over from other splits would otherwise be paired fold by fold with current ones). A run may hold fewer graphs
-    than the fold (a biomarker defined for some patients, excluded graphs). Skipped without a split file, or with
-    SORBET_SKIP_FOLD_CHECK=1 in the environment
-    """
-    fp = os.path.join(repeat_dir, 'data_split.json')
-    if os.environ.get('SORBET_SKIP_FOLD_CHECK') or not os.path.isfile(fp): return
-    record = json.load(open(fp))
-    for i, (ids, _, _) in splits.items():
-        assert 0 <= i < len(record), f'{run_dir}: split_{i}.json, but {fp} has {len(record)} folds'
-        test = {_stem(g) for g in record[i][-1]}
-        other = sorted({_stem(g) for g in ids} - test)
-        assert not other, (f'{run_dir}: split_{i}.json holds {len(other)} graphs outside fold {i} of {fp} (e.g. {other[:3]}): the run '
-                           f'was fitted on other splits; refit it (SORBET_SKIP_FOLD_CHECK=1 skips this check)')
+def check_folds(repeat_dir: str, run_dir: str, splits: dict, companion: dict = None, companion_dir: str = None):
+    """Validate the exact test patients for each fold, including declared eligibility restrictions."""
+    if skip_check('FOLD'): return
+    fp = Path(repeat_dir) / 'data_split.json'
+    if not fp.is_file(): raise AssertionError(f'{run_dir}: missing split manifest {fp}')
+    record = json.loads(fp.read_text())
+    plan_file = fp.parent.parent / 'cv_plan.json'
+    plan = json.loads(plan_file.read_text()) if plan_file.is_file() else {}
+    if plan:
+        repeat = int(fp.parent.name.removeprefix('repeat_'))
+        if repeat not in plan['repeats'] or len(record) != plan['n_folds'] or digest(record) != plan['split_digests'][repeat]:
+            raise ValueError(f'{fp}: folds differ from cv_plan.json')
+    def one(where, sp):
+        directory = Path(where)
+        state = check_run_state(directory, record)
+        known = {_stem(g): y for g, y in state["test_labels"].items()} if state else {}
+        settings = directory / 'args.json'
+        args = json.loads(settings.read_text()) if settings.is_file() else {}
+        if plan and args.get('null') != 'permute_labels' and not args.get('label_file'):
+            known.update(plan['labels'])
+        eligible = args.get('eligible_graphs')
+        eligible = {_stem(g) for g in eligible} if eligible is not None else None
+        manifest = directory / 'eligibility.json'
+        excluded = {_stem(g) for g in json.loads(manifest.read_text())["excluded"]} if manifest.is_file() else {_stem(g) for g in args.get("exclude_graphs", [])}
+        missing = sorted(set(range(len(record))) - set(sp))
+        extra = sorted(set(sp) - set(range(len(record))))
+        if extra:
+            raise AssertionError(f'{where}: unexpected split files {extra}')
+        if missing:
+            raise AssertionError(f'{where}: no split file for fold(s) {missing}')
+        seen = set()
+        for i, (ids, y, pr) in sp.items():
+            stems = [_stem(g) for g in ids]
+            listed = set(stems)
+            prediction_arrays(ids, y, pr, f'{where}/split_{i}.json')
+            if len(stems) != len(listed):
+                raise AssertionError(f'{where}: fold {i} lists a patient more than once')
+            train, val, test = record[i]
+            expected = {_stem(g) for g in test}
+            if len(expected) != len(test) or expected.intersection(_stem(g) for g in [*train, *val]):
+                raise ValueError(f'{fp}: duplicate or overlapping patients in fold {i}')
+            expected -= excluded
+            if eligible is not None: expected &= eligible
+            if listed - expected:
+                raise AssertionError(f'{where}: patients outside fold {i}: {sorted(listed-expected)}')
+            if listed != expected:
+                raise AssertionError(f'{where}: missing patients in fold {i}: {sorted(expected-listed)}; record any intended exclusions')
+            if seen.intersection(listed):
+                raise AssertionError(f'{where}: a patient appears in multiple test folds')
+            if known and any(known.get(g) != v for g, v in zip(stems, y)):
+                raise AssertionError(f'{where}: fold {i} labels disagree with the fit')
+            seen.update(listed)
+    one(run_dir, splits)
+    if companion is not None:
+        where = companion_dir or f'{run_dir} (ablated run)'
+        one(where, companion)
+        for i, (ids, y, _) in splits.items():
+            aids, ay, _ = companion[i]
+            if [_stem(g) for g in aids] != [_stem(g) for g in ids] or not np.array_equal(ay, y):
+                raise AssertionError(f'{where}: split_{i}.json has other graphs or labels than {run_dir} (the two are compared fold by fold)')
 
 def safe_div(a, b):
     return a / b if b > 0 else np.nan
@@ -225,35 +351,77 @@ def discover_seeds(learning_dirpath: str, pattern: str) -> list:
             if m: found.add(int(m.group(1)))
     return sorted(found)
 
-def collect(learning_dirpath: str, pattern: str, seeds: list, threshold: float):
-    """Per (seed, repeat): split AUROCs {split: auroc}, pooled metrics, the ablated split-mean AUROC (or nan), the
-    out-of-fold predictions {graph: (label, probability)} and the mean n_test / n_train of the splits. seed None for
-    patterns without {seed}
-    """
-    out = dict()
-    for rd in sorted(glob.glob(os.path.join(learning_dirpath, 'repeat_*')), key=lambda d: int(d.rsplit('_', 1)[-1])):
-        r = int(rd.rsplit('_', 1)[-1])
-        perf = os.path.join(rd, 'perf')
-        for s in ((seeds if seeds is not None else discover_seeds(learning_dirpath, pattern)) if '{seed}' in pattern else [None]):
-            run = find_run(perf, pattern.format(seed=s) if s is not None else pattern)
-            if run is None: continue
-            splits = load_splits(run)
-            if not splits: continue
-            check_folds(rd, run, splits)
-            asp = None
-            base = os.path.basename(run)
-            if '_f_' in base:
-                arun = os.path.join(perf, base.replace('_f_', '_a_', 1))
-                if os.path.isdir(arun): asp = load_splits(arun)
-            out[(s, r)] = entry(splits, asp, threshold, load_inner(run, splits))
-            out[(s, r)]["settings"] = read_settings(run)
+def iter_runs(learning_dir, pattern, seeds=None, repeats=None, required=False):
+    """Yield the complete repeat-by-seed grid for a method. Absent optional methods yield no runs."""
+    root = Path(learning_dir)
+    dirs = {int(rd.name.split('_')[-1]): rd for rd in root.glob('repeat_*') if rd.is_dir()}
+    plan_file = root / 'cv_plan.json'
+    if plan_file.exists() and repeats is None:
+        repeats = json.loads(plan_file.read_text())['repeats']
+    reps = sorted(dirs if repeats is None else repeats)
+    if set(reps) - dirs.keys():
+        raise AssertionError(f'{root}: missing requested repeats {sorted(set(reps) - dirs.keys())}')
+    if '{seed}' in pattern:
+        planned = discover_seeds(learning_dir, pattern) if seeds is None else seeds
+    else:
+        planned = [None]
+    if not required and seeds is None and '{seed}' not in pattern:
+        if not any(find_run(rd / 'perf', pattern) is not None for rd in dirs.values()): return
+    if not reps or not planned:
+        if required or seeds is not None: raise AssertionError(f'{root}: no runs for requested method {pattern}')
+        return
+    for r in reps:
+        for seed in planned:
+            rd = dirs[r]
+            run = find_run(rd / 'perf', pattern.format(seed=seed))
+            if run is None:
+                if skip_check('FOLD'): continue
+                raise AssertionError(f'{rd}: missing requested run {pattern.format(seed=seed)}')
+            with (nullcontext() if skip_check('FOLD') else reading_run(run)):
+                yield seed, r, str(rd), run
+
+
+def collect(learning_dirpath: str, pattern: str, seeds: list, threshold: float, *, repeats=None, required=False):
+    """Per-run split and pooled metrics with matching ablated predictions and threshold provenance."""
+    out = {}
+    labels = {}
+    for s, r, rd, run in iter_runs(learning_dirpath, pattern, seeds, repeats, required):
+        splits = load_splits(run)
+        asp, arun = None, None
+        base = os.path.basename(run)
+        if re.search(r'_f_s\d+_C[\d.eE+\-]+$', base):
+            arun = os.path.join(rd, 'perf', '_a_s'.join(base.rsplit('_f_s', 1)))
+            asp = load_splits(arun)
+            if not os.path.isdir(arun) and not skip_check('FOLD'):
+                raise AssertionError(f'{run}: missing ablated companion {arun}')
+        check_folds(rd, run, splits, asp, arun)
+        splits = {i: v for i, v in splits.items() if len(v[0])}
+        if asp is not None: asp = {i: v for i, v in asp.items() if len(v[0])}
+        if not splits:
+            raise AssertionError(f'{run}: no eligible test predictions in any fold')
+        settings = read_settings(run)
+        if asp is not None and arun and os.path.isdir(arun) and not skip_check('SETTINGS'):
+            if settings != read_settings(arun):
+                raise AssertionError(f'{arun}: ablated companion settings differ from {run}')
+        if (settings or {}).get('null') != '"permute_labels"':
+            for ids, ys, _ in splits.values():
+                for g, y in zip(ids, ys):
+                    if labels.setdefault(g, y) != y:
+                        raise AssertionError(f'{run}: inconsistent test label for {g} across runs')
+        reweighted = json.loads((settings or {}).get("reweight", '"none"')) not in (None, "none")
+        value = entry(splits, asp, threshold, None if reweighted else load_inner(run, splits, rd))
+        if reweighted: value["yj_source"] = "reweighted"
+        elif value["yj_source"] != "inner" and count_inner(run, splits): value["yj_source"] = "partial"
+        value.update(settings=settings, run_dir=run)
+        out[(s, r)] = value
     return out
 
-IGNORED_SETTINGS = {"seed", "null_seed", "repeats", "split_idx", "output_dirname", "run_seed", "run_C", "C", "device", "threads",
+IGNORED_SETTINGS = {"fold_record_version", "seed", "null_seed", "repeats", "split_idx", "output_dirname", "run_seed", "run_C", "C", "device", "threads",
                     "cache_store", "partition_cache", "save_models", "models_dir", "slow", "learning_dirpath", "backfilled_from"}
 
-# options whose default changed: runs recorded before the option existed used these values
-LEGACY_SETTINGS = {"rewire_swaps": 1}
+# options whose default changed: runs recorded before the option existed used these values (standardize: added with the
+# default all, since changed to train; a run without the key standardized over all cells)
+LEGACY_SETTINGS = {"rewire_swaps": 1, "standardize": "all"}
 _DEFAULTS = None
 
 def option_defaults() -> dict:
@@ -274,14 +442,40 @@ def read_settings(run_dir: str):
     (IGNORED_SETTINGS); options it predates (added to 1_1 later) at the values it used (option_defaults); None for runs
     without (fitted before settings were recorded, or baselines)
     """
-    fp = os.path.join(run_dir, 'args.json')
-    if not os.path.exists(fp): return None
-    with open(fp) as f: s = json.load(f)
+    fp = Path(run_dir) / 'args.json'
+    s = json.loads(fp.read_text()) if fp.is_file() else None
+    if run_state_path(run_dir) and not skip_check('SETTINGS') and (not isinstance(s, dict) or 'learning_dirpath' not in s):
+        raise AssertionError(f'{run_dir}: missing or invalid SORBET args.json; refit the run with recorded settings')
+    if s is None: return None
     rec = {k: json.dumps(v, sort_keys=True) for k, v in s.items() if k not in IGNORED_SETTINGS}
-    if "learning_dirpath" not in s: return rec # not a 1_1 run
+    if "learning_dirpath" not in s or "method" in s: return rec # not a 1_1 run (the external runners record "method")
     out = {**{k: v for k, v in option_defaults().items() if k not in rec}, **rec}
     if s.get("null") != "rewire": out.pop("rewire_swaps", None) # it only means something for the rewiring null
     return out
+
+CLINICAL_RECORD = {"method": "clinical_biomarker", "cohort_step": "fold", "regression_C": 1.0, "direction": "fixed"} # 1_4's RUN_RECORD
+# ("regression_C", not "C": read_settings leaves "C" out with the other per-run keys)
+
+def check_clinical_runs(label: str, row: dict):
+    """The clinical biomarker runs (1_4_clinical_biomarker.py, cb_*) must carry the current record (CLINICAL_RECORD in
+    their args.json): the slope kept positive, and the cohort-level step of a score (Otsu threshold, signature mean /
+    SD) fitted on each fold's training graphs. Runs of the same names written by an earlier version of the code used
+    other conventions (a learned direction; thresholds from all graphs) and carry no record, and an interrupted refit leaves
+    them beside the new ones: stops on a run without the record or with another one (rerun 1_4 for the cohort).
+    SORBET_SKIP_SETTINGS_CHECK=1 skips the check
+    """
+    if skip_check('SETTINGS'): return
+    want = {k: json.dumps(v, sort_keys=True) for k, v in CLINICAL_RECORD.items()}
+    bad = []
+    for (s, r), v in sorted(row.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+        st = v.get("settings")
+        if st is None: bad.append(f'repeat {r}: no args.json'); continue
+        diff = [f'{k} {st.get(k, "missing")}' for k in want if st.get(k) != want[k]]
+        if diff: bad.append(f'repeat {r}: {", ".join(diff)}')
+    if bad:
+        raise AssertionError(f'{label}: {len(bad)} of {len(row)} clinical biomarker runs are not under the current convention '
+                         f'({"; ".join(bad[:4])}{"; ..." if len(bad) > 4 else ""}): written by an earlier 1_4_clinical_biomarker.py or '
+                         f'left by an interrupted refit. Rerun 1_4 for this cohort (SORBET_SKIP_SETTINGS_CHECK=1 reports anyway)')
 
 def settings_note(row: dict, ref: dict, is_ref: bool) -> str:
     """What the recorded settings say about a row: runs without settings, runs of the row that differ from each other
@@ -302,6 +496,42 @@ def settings_note(row: dict, ref: dict, is_ref: bool) -> str:
         if diff: notes.append('differs from the reference in ' + ', '.join(f'{k}={a.get(k, "-")} (ref {b.get(k, "-")})' for k in diff[:4])
                               + (' ...' if len(diff) > 4 else ''))
     return '; '.join(notes)
+
+# settings in which a row may differ from its reference only if it is defined to (the ladder rows of
+# 1_3_ablation_study.sh that change them): the input standardization and the IMC intensity correction. Both changed
+# defaults, so a run fitted under the earlier defaults would otherwise be compared with a refitted reference unnoticed
+GUARDED_SETTINGS = {"standardize": ("std_all",), "correct": ("correct",)}
+
+def check_guarded_settings(label: str, row: dict, ref: dict):
+    """Stops if, in a setting of GUARDED_SETTINGS, the runs of the row or of the reference differ among themselves (a
+    partial refit), the row differs from the reference without being defined to, or a row defined to differ has the
+    reference's value. A model run (1_1's run name) without args.json also stops the report. Rows without recorded
+    settings that are not 1_1 runs (the baselines) or with the external runners' (HEIST, NePSTA: a "method" entry) are
+    not checked; SORBET_SKIP_SETTINGS_CHECK=1 skips the check
+    """
+    if skip_check('SETTINGS'): return
+    # a run of 1_1_fit_sgc_model.py (<name>_{f,p,a}_s<seed>_C<C>) must carry its settings: those without args.json were
+    # fitted before the settings were recorded, i.e. under earlier defaults, and would otherwise pass unchecked
+    unrecorded = sorted({v["run_dir"] for d in (row, ref) for v in d.values()
+                         if v.get("settings") is None and re.search(r'_[fpa]_s\d+_C[\d.e+-]+$', os.path.basename(v.get("run_dir") or ''))})
+    if unrecorded:
+        raise AssertionError(f'{label}: {len(unrecorded)} model runs without args.json (e.g. {unrecorded[0]}): fitted before the settings were '
+                         f'recorded, so their standardize / correct cannot be checked; refit them (SORBET_SKIP_SETTINGS_CHECK=1 skips this check)')
+    sorbet = lambda v: v.get("settings") is not None and "method" not in v["settings"] # not the external runners' records
+    rs = [v["settings"] for v in row.values() if sorbet(v)]
+    fs = [v["settings"] for v in ref.values() if sorbet(v)]
+    if not rs or not fs: return
+    problems = []
+    for key, defined in GUARDED_SETTINGS.items():
+        rv, fv = sorted({s.get(key, "null") for s in rs}), sorted({s.get(key, "null") for s in fs})
+        if len(fv) > 1: problems.append(f'the reference runs differ in {key} ({", ".join(fv)})')
+        if len(rv) > 1: problems.append(f'its runs differ in {key} ({", ".join(rv)})')
+        if len(rv) == 1 and len(fv) == 1:
+            if label not in defined and rv != fv: problems.append(f'{key} {rv[0]} against the reference\'s {fv[0]}')
+            if label in defined and rv == fv: problems.append(f'defined to change {key}, but has the reference\'s {fv[0]}')
+    if problems:
+        raise AssertionError((f'row {label}: ' + '; '.join(problems) + '. A run fitted under earlier defaults '
+                          'or a partial refit: refit the runs (SORBET_SKIP_SETTINGS_CHECK=1 skips this check)'))
 
 def entry(splits: dict, asplits, threshold: float, inner=None) -> dict:
     """One run's metrics (see collect) from its splits (and its ablated run's, or None; inner: load_inner's, for the
@@ -342,13 +572,25 @@ def restrict(data: dict, keep: dict, threshold: float) -> dict:
         if r not in keep: continue
         sp = sub(v["raw"])
         # the thresholds of the kept splits stay those of their training graphs (raw_inner is not restricted)
-        if sp: out[(s, r)] = {**entry(sp, sub(v["raw_a"]) if v["raw_a"] else None, threshold, v.get("raw_inner")), "settings": v.get("settings")}
+        if not sp: continue
+        out[(s, r)] = {**entry(sp, sub(v["raw_a"]) if v["raw_a"] else None, threshold, v.get("raw_inner")),
+                       "settings": v.get("settings"), "run_dir": v.get("run_dir")}
+        if v.get("yj_source") in ("partial", "reweighted"): out[(s, r)]["yj_source"] = v["yj_source"] # as collect labelled the run
     return out
 
 def pair(row: dict, ref: dict, threshold: float):
     """The row and the reference on the graphs both have (per repeat; recomputed when either has graphs the other
     lacks, e.g. a biomarker defined for some patients) and a note of what the pairing left out ('' if nothing)
     """
+    # Null draws and alternate outcomes deliberately use a different patient label assignment.
+    reference_labels = {g: y for v in ref.values() for g, (y, _) in v['oof'].items()}
+    ref_targets = {(v.get('settings') or {}).get('label_file', 'null') for v in ref.values()}
+    for v in row.values():
+        settings = v.get('settings') or {}
+        if settings.get('null') == '"permute_labels"' or settings.get('label_file', 'null') not in ref_targets: continue
+        for g, (y, _) in v['oof'].items():
+            if g in reference_labels and reference_labels[g] != y:
+                raise AssertionError(f'{v.get("run_dir")}: label for {g} differs from the reference')
     gr, gf = graphs_by_repeat(row), graphs_by_repeat(ref)
     keep = {r: gr[r] & gf[r] for r in gr if r in gf}
     if not keep: return {}, {}, 'no repeat shared with the reference'
@@ -361,10 +603,19 @@ def pair(row: dict, ref: dict, threshold: float):
 
 
 def yj_source(data: dict) -> str:
-    """How the Youden thresholds of a row's runs were chosen (module docstring): inner, other_folds, or mixed
+    """How the Youden thresholds of a row's runs were chosen (module docstring): inner, other_folds, reweighted, partial (some
+    inner files of a run, not all: its thresholds fell back to other_folds), or mixed (runs differ)
     """
     src = {v.get("yj_source", "other_folds") for v in data.values()}
     return src.pop() if len(src) == 1 else "mixed"
+
+def yj_fallback(data: dict) -> list:
+    """The runs of a row whose Youden thresholds should be from inner out-of-fold files and are not: [(seed, repeat,
+    source, run dir)]. Runs with a reweighted read-out (source reweighted) have no such predictions by design and are
+    not listed
+    """
+    return sorted(((s, r, v.get("yj_source", "other_folds"), v.get("run_dir")) for (s, r), v in data.items()
+                   if v.get("yj_source", "other_folds") not in ("inner", "reweighted")), key=lambda t: (str(t[0]), t[1]))
 
 def per_repeat(data: dict, key: str, seeds=None) -> dict:
     """repeat -> the mean over seeds of a metric (seeds: None, all; or repeat -> the seeds to use)
@@ -498,6 +749,8 @@ if __name__ == '__main__':
     parser.add_argument("--reference", required=True, help="label|tier|pattern of the reference")
     parser.add_argument("--rows", nargs='+', default=[], help="label|tier|pattern per row")
     parser.add_argument("--seeds", type=int, nargs='+', default=None, help="Seeds to use (default: all found per row)")
+    parser.add_argument("--repeats", type=int, nargs='+', help="Require these planned repeats (default: recorded repeats)")
+    parser.add_argument("--row-seeds", action="append", default=[], metavar="ROW=0,1", help="Seeds required for this row")
     parser.add_argument("--threshold", type=float, default=0.5)
     parser.add_argument("--csv", default=None)
     parser.add_argument("--title", default="")
@@ -506,9 +759,12 @@ if __name__ == '__main__':
     opts = parser.parse_args()
     metrics = ["auroc"] + POOLED + YOUDEN
     rl, rt, rp = parse_row(opts.reference)
-    ref = collect(opts.learning_dirpath, rp, opts.seeds, opts.threshold)
-    assert ref, f'reference {rp}: no runs found in {opts.learning_dirpath}'
-    rows = [(rl, rt, rp, ref)] + [(l, t, p, collect(opts.learning_dirpath, p, opts.seeds, opts.threshold)) for l, t, p in map(parse_row, opts.rows)]
+    plans = {label: [int(v) for v in values.split(',')] for label, values in (spec.split('=', 1) for spec in opts.row_seeds)}
+    def read_row(label, pattern):
+        return collect(opts.learning_dirpath, pattern, plans.get(label, opts.seeds), opts.threshold,
+                       repeats=opts.repeats, required=True)
+    ref = read_row(rl, rp)
+    rows = [(rl, rt, rp, ref)] + [(l, t, p, read_row(l, p)) for l, t, p in map(parse_row, opts.rows)]
     table, ref_boot = list(), dict()
     notes, settings_notes = list(), list()
     for l, t, p, data in rows:
@@ -521,7 +777,10 @@ if __name__ == '__main__':
         if res["unpaired_runs"]:
             note = '; '.join(x for x in (note, f'{res["unpaired_runs"]} runs without a partner (seed, repeat) left out of the differences') if x)
         # baselines record no settings (only the patch-model runs write args.json): no note for them
-        snote = '' if t in ("base", "clinical", "published") else settings_note(data, ref, l == rl and p == rp)
+        # nor do the published methods' own options compare with SORBET's (HEIST / NePSTA write args.json of their own)
+        snote = '' if t in ("base", "clinical", "published", "ext") else settings_note(data, ref, l == rl and p == rp)
+        if t not in ("base", "clinical", "published", "ext"): check_guarded_settings(l, data, ref)
+        if t == "clinical": check_clinical_runs(l, data)
         if note: notes.append(f'{l}: {note}')
         if snote: settings_notes.append(f'{l}: {snote}')
         table.append({"row": l, "tier": t, "pattern": p, **res, "yj_source": yj_source(rdata), "pairing_note": note, "settings_note": snote,

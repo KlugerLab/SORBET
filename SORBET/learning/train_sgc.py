@@ -46,6 +46,7 @@ HierarchicalGraphs.graphs.
 """
 from typing import Any, Dict, List, Optional, Tuple
 
+import copy
 import os
 
 import numpy as np
@@ -67,7 +68,12 @@ def input_standardization(graphs: HierarchicalGraphs, ids: Optional[List[str]] =
 
     Returns:
         Two lists with one float per feature, the mean and the unbiased sd.
-        The sd is at least 1e-8.
+        The sd is at least 1e-8. A feature that is constant over these cells
+        therefore keeps a near-zero sd. A cell outside ids that carries
+        another value of it (for example, a one-hot cell type absent from
+        the training graphs) then standardizes to a very large value, which
+        the model bounds only through head_clip. Its head weight has no data
+        gradient and decays to zero under the L2 penalty over a full fit.
     """
     ids = sorted(graphs.graphs) if ids is None else ids
     X = torch.cat([graphs.graphs[gf].x for gf in ids]).double()
@@ -322,6 +328,81 @@ def fit_calibration(readouts: torch.Tensor, labels: torch.Tensor, steps: int = 3
     weights = None if R.size(1) == 1 else torch.softmax(theta, 0).detach().cpu().tolist()
     return float(F.softplus(alpha_raw)), float(beta), scale, weights
 
+def fit_readout_weights(units: List[Dict[str, torch.Tensor]], labels: torch.Tensor, kind: str, steps: int = 300,
+        learning_rate: float = 0.05, hidden: int = 8, l2: float = 1e-2, seed: int = 0):
+    """Fit the reweighting of the readout weights with the calibration.
+
+    The model of a unit (one draw of one graph) is
+    p = sigmoid(alpha * readout / scale + beta), where the readout is the
+    sum over its patches of a'_p * logit_p and a' are the fixed readout
+    weights reweighted by the scores of
+    SORBET.learning.models.sorbet_sgc.readout_scores. alpha, beta and the
+    parameters of the scores are fitted jointly by BCE with Adam. alpha and
+    beta start as in fit_calibration. scale is the sd over the units of the
+    readout with the fixed weights, as in fit_calibration.
+
+    "softmax" has one parameter, tau, which starts at 0 (the fixed
+    weights). Its scale is the sd of all patch logits and is not fitted.
+    "gated" starts with w = 0 (the fixed weights) and with V and U drawn
+    from a normal distribution of sd 1 / sqrt(F) by its own generator, so
+    the global generator of torch is not advanced. Its loss adds l2 times
+    the sum of the squares of V, U and w.
+
+    Args:
+        units: One dictionary per unit with logit (patch logits, shape
+            (P,)), weight (fixed readout weights, shape (P,), summing to
+            1) and, for "gated", embedding (the input of the head, shape
+            (P, F)).
+        labels: Label of each unit, 0 or 1, shape (n_units,).
+        kind: "softmax" or "gated".
+        steps: Number of Adam steps.
+        learning_rate: Adam learning rate.
+        hidden: Hidden width of "gated".
+        l2: Penalty of the weights of "gated".
+        seed: Seed of the generator of the initial V and U of "gated".
+
+    Returns:
+        A tuple (calibration, params, readouts). calibration is
+        (alpha, beta, scale, None), as returned by fit_calibration. params
+        holds the fitted parameters of the scores as detached tensors, by
+        the names of readout_scores. readouts is the fitted, uncalibrated
+        readout of each unit, shape (n_units,).
+
+    Raises:
+        AssertionError: If kind is not "softmax" or "gated".
+    """
+    from .models.sorbet_sgc import readout_scores, reweight_readout
+    assert kind in ("softmax", "gated"), 'fit_readout_weights: softmax | gated'
+    n = len(units)
+    logit = torch.cat([u["logit"] for u in units]).detach()
+    a = torch.cat([u["weight"] for u in units]).detach()
+    pg = torch.cat([torch.full((u["logit"].numel(),), i, dtype=torch.long, device=logit.device) for i, u in enumerate(units)])
+    readout = lambda w: torch.zeros(n, device=logit.device, dtype=logit.dtype).index_add_(0, pg, w * logit)
+    scale = float(torch.nan_to_num(readout(a).std(), nan=1.0).clamp(min=1e-6))
+    alpha_raw = torch.tensor(float(np.log(np.e - 1)), device=logit.device, requires_grad=True)
+    beta = torch.zeros((), device=logit.device, requires_grad=True)
+    X = None
+    if kind == "softmax":
+        params = {"tau": torch.zeros((), device=logit.device, dtype=logit.dtype, requires_grad=True),
+                  "scale": torch.nan_to_num(logit.std(), nan=1.0).clamp(min=1e-6)}
+        fitted = [params["tau"]]
+    else:
+        X = torch.cat([u["embedding"] for u in units]).detach()
+        gen = torch.Generator().manual_seed(seed)
+        draw = lambda: (torch.randn(hidden, X.size(1), generator=gen) / X.size(1) ** 0.5).to(device=X.device, dtype=X.dtype).requires_grad_()
+        zeros = lambda: torch.zeros(hidden, device=X.device, dtype=X.dtype, requires_grad=True)
+        params = {"V": draw(), "bV": zeros(), "U": draw(), "bU": zeros(), "w": zeros()}
+        fitted = list(params.values())
+    opt = torch.optim.Adam([alpha_raw, beta] + fitted, lr=learning_rate)
+    y = labels.to(logit.dtype)
+    fit = lambda: readout(reweight_readout(a, readout_scores(kind, logit, X, params), pg, n))
+    for _ in range(steps):
+        loss = F.binary_cross_entropy_with_logits(F.softplus(alpha_raw) * fit() / scale + beta, y)
+        if kind == "gated": loss = loss + l2 * sum((params[k] ** 2).sum() for k in ("V", "U", "w"))
+        opt.zero_grad(); loss.backward(); opt.step()
+    with torch.no_grad(): readouts = fit()
+    return (float(F.softplus(alpha_raw)), float(beta), scale, None), {k: v.detach() for k, v in params.items()}, readouts
+
 def _held_out_loss(outs: List[Dict[str, torch.Tensor]], y: int) -> float:
     """Return the held-out patch loss of one graph.
 
@@ -341,7 +422,8 @@ def fit_sgc_crossfit(model_type, model_init_params: Dict[str, Any], graphs: Hier
         oof_draws: int = 3, test_draws: int = 20, calibration_steps: int = 300, calibration_lr: float = 0.05,
         rng: Optional[np.random.Generator] = None, cache: Optional[SGCStatisticsCache] = None,
         device: torch.device = _default_device, calibrate: bool = True, train_draws: int = 1, select_epochs: bool = False,
-        eval_step: int = 5, smooth: int = 3, patience: int = 10, conv_C: Optional[float] = None) -> Dict[str, Any]:
+        eval_step: int = 5, smooth: int = 3, patience: int = 10, conv_C: Optional[float] = None,
+        reweight_l2: float = 1e-2) -> Dict[str, Any]:
     """Fit a patch model with optional cross-fitted calibration.
 
     Calibration uses readouts from inner folds of train_ids. With epoch
@@ -351,6 +433,14 @@ def fit_sgc_crossfit(model_type, model_init_params: Dict[str, Any], graphs: Hier
     from that epoch or each fold's last checkpoint if it stopped earlier.
     The final model is refit on all training graphs for the chosen epoch
     count, then scored on the test graphs.
+
+    With reweight "softmax" or "gated" in model_init_params, the
+    reweighting of the readout weights is fitted with the calibration
+    (fit_readout_weights) on the patches of the inner held-out graphs,
+    scored by the inner model that did not train on them at the calibration
+    epoch. The inner fits and the refit are those of the same model without
+    reweight. Without calibration the reweighting is not fitted, and the
+    model reads out with the fixed weights.
 
     The function uses the dataset and input standardization it was given.
     It does not refit feature preprocessing inside the inner folds.
@@ -397,6 +487,7 @@ def fit_sgc_crossfit(model_type, model_init_params: Dict[str, Any], graphs: Hier
         conv_C: Optional inverse regularization strength for the learned
             convolution or projection weights and graph-derived head
             columns. Defaults to C for ConvSorbet and its subclasses.
+        reweight_l2: Penalty of the weights of the "gated" reweighting.
 
     Returns:
         A dictionary with these fields:
@@ -420,17 +511,29 @@ def fit_sgc_crossfit(model_type, model_init_params: Dict[str, Any], graphs: Hier
                 held-out loss curves under fold_best, fold_last, and curves.
                 None when epoch selection is disabled.
             inner_oof: Out-of-fold predictions of the training graphs by
-                graph key, or None without calibration. Each value contains
+                graph key, or None without calibration or with reweight
+                (see inner_fitted). Each value contains
                 y (the label trained on) and p (the calibrated graph
                 probability from the inner model that did not train on the
                 graph, averaged over its oof_draws draws). The calibration
                 is the one fitted on these same readouts.
+            inner_fitted: With reweight, the same layout as inner_oof.
+                The patch logits come from the inner model that did not
+                train on the graph, but the reweighting and the calibration
+                are fitted on these same graphs with their labels, so the
+                probabilities are fitted values and not out-of-fold
+                predictions (a gated reweighting separates random labels).
+                They must not be used to choose a threshold. None otherwise.
+            readout_weights: Fitted parameters of the reweighting as nested
+                lists by name, or None without reweight or calibration.
 
     Raises:
         AssertionError: If model_init_params supplies either penalty,
             epoch selection lacks calibration or a training epoch,
             conv_C is supplied for a model outside the ConvSorbet family,
-            or calibration is enabled and a class of train_ids has fewer
+            reweight "gated" is requested for a model of the ConvSorbet
+            family (its patch columns differ between fits), or calibration
+            is enabled and a class of train_ids has fewer
             than two graphs.
     """
     assert 'l2_penalty' not in model_init_params and 'conv_l2' not in model_init_params, 'fit_sgc_crossfit: the penalties follow from C / conv_C'
@@ -442,6 +545,8 @@ def fit_sgc_crossfit(model_type, model_init_params: Dict[str, Any], graphs: Hier
     from .models.sorbet_conv import ConvSorbet
     learned = issubclass(model_type, ConvSorbet)
     assert conv_C is None or learned, 'conv_C: ConvSorbet only'
+    reweight = model_init_params.get("reweight", "none")
+    assert not (reweight == "gated" and learned), 'reweight gated: models with fixed patch columns only (not ConvSorbet)'
     label = graphs.label
     def train(ids, n_epochs, callback=None):
         """Train a model on ids with the penalties that follow from C."""
@@ -451,13 +556,14 @@ def fit_sgc_crossfit(model_type, model_init_params: Dict[str, Any], graphs: Hier
         return train_hierarchical_model(model_type, params, graphs, ids, n_epochs, learning_rate, rng=rng, device=device, callback=callback)
     checkpoints = list(range(eval_step, epochs + 1, eval_step))
     if not checkpoints or checkpoints[-1] != epochs: checkpoints.append(epochs)
-    inner, calibration, E, selection, inner_oof = list(), None, epochs, None, None
+    inner, calibration, E, selection, inner_oof, readout_weights, inner_fitted = list(), None, epochs, None, None, None, None
     if calibrate:
         inner = inner_folds(train_ids, [label(gf) for gf in train_ids], folds, rng)
         oof = list() # per fold: epoch -> (readouts, labels)
+        fold_models = list() # with reweight, per fold: (model, epoch -> state dict)
         selection = {"fold_best": list(), "fold_last": list(), "curves": list()}
         for fold in inner:
-            scores, curve, seen = dict(), list(), list()
+            scores, curve, seen, states = dict(), list(), list(), dict()
             def record(epoch, model, fold=fold, scores=scores):
                 """Store the fold's readouts at an epoch and return its loss.
                 """
@@ -468,15 +574,17 @@ def fit_sgc_crossfit(model_type, model_init_params: Dict[str, Any], graphs: Hier
                     losses.append(_held_out_loss(outs, label(gf)))
                 scores[epoch] = (rs, ys, gs)
                 return float(np.mean(losses))
-            def callback(epoch, model, curve=curve, seen=seen):
+            def callback(epoch, model, curve=curve, seen=seen, states=states):
                 """Record a checkpoint and return True when the fold stops."""
                 if epoch not in checkpoints: return False
+                if reweight != "none": states[epoch] = copy.deepcopy(model.state_dict())
                 curve.append(record(epoch, model)); seen.append(epoch)
                 sm = _smooth(curve, smooth)
                 return patience > 0 and len(sm) - 1 - int(np.argmin(sm)) >= patience
             model, _ = train([gf for gf in train_ids if gf not in fold], epochs, callback if select_epochs else None)
             if not select_epochs: record(epochs, model); seen.append(epochs)
             oof.append(scores)
+            if reweight != "none": fold_models.append((model, states))
             selection["fold_best"].append(seen[int(np.argmin(_smooth(curve, smooth)))] if select_epochs else epochs)
             selection["fold_last"].append(seen[-1]); selection["curves"].append(curve)
         # The median of the folds' best checkpoints, snapped to the grid.
@@ -487,20 +595,42 @@ def fit_sgc_crossfit(model_type, model_init_params: Dict[str, Any], graphs: Hier
         for scores, last in zip(oof, selection["fold_last"]):
             rs, y, g = scores[min(E, last)]
             readouts.extend(rs); ys.extend(y); gs.extend(g)
-        calibration = fit_calibration(torch.stack(readouts), torch.tensor(ys, device=device), calibration_steps, calibration_lr)
-        # The calibrated out-of-fold probability of each training graph: the
-        # readouts of the inner model that did not train on it, through the
-        # calibration fitted above, averaged over its draws (as "f" below).
-        with torch.no_grad():
-            R = torch.stack(readouts); R = R[:, None] if R.dim() == 1 else R
-            alpha, beta, scale, weights = calibration
-            v = R[:, 0] if weights is None else R @ torch.tensor(weights, dtype=R.dtype, device=R.device)
-            probs = torch.sigmoid(alpha * v / scale + beta).cpu().tolist()
+        if reweight == "none":
+            calibration = fit_calibration(torch.stack(readouts), torch.tensor(ys, device=device), calibration_steps, calibration_lr)
+            with torch.no_grad():
+                R = torch.stack(readouts); R = R[:, None] if R.dim() == 1 else R
+                alpha, beta, scale, weights = calibration
+                v = R[:, 0] if weights is None else R @ torch.tensor(weights, dtype=R.dtype, device=R.device)
+        else:
+            # The patches of the held-out graphs at the calibration epoch,
+            # scored again by each fold's model (the readouts above keep
+            # no patches).
+            units, ys, gs = list(), list(), list()
+            for fold, (fold_model, states), last in zip(inner, fold_models, selection["fold_last"]):
+                if select_epochs: fold_model.load_state_dict(states[min(E, last)])
+                for gf in fold:
+                    with torch.no_grad(): outs = score_graph(fold_model, graphs, gf, list(range(oof_draws)), device, cache)
+                    units.extend({"logit": o["instance"], "weight": o["attention"], "embedding": o["embedding"]} for o in outs)
+                    ys.extend([label(gf)] * len(outs)); gs.extend([gf] * len(outs))
+            calibration, fitted, v = fit_readout_weights(units, torch.tensor(ys, device=device), reweight, calibration_steps, calibration_lr,
+                    model_init_params.get("reweight_hidden", 8), reweight_l2)
+            alpha, beta, scale, _ = calibration
+            readout_weights = {k: p_.cpu().tolist() for k, p_ in fitted.items()}
+            del fold_models, units
+        # The calibrated probability of each training graph: the readouts of
+        # the inner model that did not train on it, through the calibration
+        # fitted above, averaged over its draws (as "f" below). Without
+        # reweight these are out-of-fold up to the two calibration parameters.
+        # With reweight the read-out weights are fitted on these graphs too,
+        # so the values are returned as inner_fitted, not inner_oof.
+        with torch.no_grad(): probs = torch.sigmoid(alpha * v / scale + beta).cpu().tolist()
         inner_oof = dict()
         for gf, y, pr in zip(gs, ys, probs): inner_oof.setdefault(gf, {"y": int(y), "draws": list()})["draws"].append(pr)
         inner_oof = {gf: {"y": v_["y"], "p": float(np.mean(v_["draws"]))} for gf, v_ in inner_oof.items()}
+        if reweight != "none": inner_oof, inner_fitted = None, inner_oof
     model, losses = train(train_ids, E)
     if calibration is not None: model.set_calibration(*calibration)
+    if readout_weights is not None: model.set_readout_weights(readout_weights)
     patches = (list(), list(), list())
     def predict(ids, draws, record=False):
         """Score graphs on draws and optionally record their patches."""
@@ -518,7 +648,7 @@ def fit_sgc_crossfit(model_type, model_init_params: Dict[str, Any], graphs: Hier
     test = predict(test_ids, list(range(test_draws)), record=True)
     return {"model": model, "calibration": calibration, "test": test, "train": predict(train_ids, list(range(train_draws))),
             "patches": patches, "folds": inner, "losses": losses, "epochs": E, "selection": selection if select_epochs else None,
-            "inner_oof": inner_oof}
+            "inner_oof": inner_oof, "inner_fitted": inner_fitted, "readout_weights": readout_weights}
 
 def save_patch_model(fpath: str, model, model_type, params: Dict[str, Any], **info):
     """Save a fitted patch model.

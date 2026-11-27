@@ -1,11 +1,11 @@
 """Clinical covariates and batch: are the response groups balanced, does SORBET's prediction add to the covariates,
-does it track them, and could it be using the slide (reviewers 3.2, 2.3)? From the reference's cross-validation runs
+does it track them, and could it be using the slide? From the reference's cross-validation runs
 (no fitting; SORBET's score: each graph's out-of-fold probability, the mean over seeds and repeats).
 
-Covariates: cosmx builds them from the clinical table (--clinical; patients mapped to FOVs as the preprocessing,
+Covariates: cosmx builds them from the patient table (--patients, cosmx_patient_metadata.csv; patients mapped to FOVs as the preprocessing,
 0_preprocess_cosmx_melanoma.load_fov_labels): sex, race (white / other), age at diagnosis, stage (I-IV), specimen
 (metastasis / node / primary), prior checkpoint blockade, treatment, mutation (BRAF / NRAS / none / other), and the
-slide (the run; the batch); the best response (CR / PR / SD / PD) is kept for 1_8 (--categories). Any dataset: a
+slide (the run; the batch); the best response (CR / PR / SD / PD) is kept for 1_7 (--categories). Any dataset: a
 --covariates CSV with a graph column (columns with numbers only and more than 5 values are continuous); --batch names
 its batch column.
 
@@ -19,7 +19,8 @@ Analyses (units: graphs; CosMx: one graph per patient):
                 units of one level only: does it discriminate within stage?), and the score's association with the
                 covariate within each label (Kruskal-Wallis / Spearman: does the score track the covariate?)
     batch       the batch by label (in table 1); the score's AUROC for the batch within each label (pairs within a
-                label; 0.5: no batch signal in the predictions) with a permutation p (batch permuted within labels);
+                label; 0.5: no batch signal in the predictions) with a permutation p (batch permuted within labels; at most
+                5,000 of --n_perm permutations, the number used in the n_perm column of clinical_batch_<dataset>.csv);
                 and the model fitted to the batch itself: writes batch_labels_<dataset>.csv for 1_1_fit_sgc_model.py
                 --label_file; with those runs (--batch_run) their AUROC (can the model tell the slides apart?)
 
@@ -30,10 +31,10 @@ label; panel titles: the stratified AUROC, the concordance over the label-1 / la
 covariate, pooled across levels, i.e. the per-level AUROCs weighted by their pairs; auroc_score_within).
 
 Usage (from the repository root):
-    python3 scripts/1_9_clinical_confounding.py cosmx [--clinical data/CosMx/processed_data/TMA_376_clinical_metadata.xlsx]
+    python3 scripts/1_8_clinical_confounding.py cosmx [--patients data/CosMx/processed_data/cosmx_patient_metadata.csv]
     # the batch model (then rerun this script for its AUROC):
     DATASET=cosmx NAME=batch_cosmx SEEDS="0 1 2" ARGS="--label_file outputs/report/batch_labels_cosmx.csv" GPUS="..." bash scripts/1_1_fit_sgc_model.sh
-    python3 scripts/1_9_clinical_confounding.py imc --covariates imc_covariates.csv --batch slide
+    python3 scripts/1_8_clinical_confounding.py imc --covariates imc_covariates.csv --batch slide
 """
 import os, re, csv, argparse, importlib.util
 from collections import defaultdict
@@ -55,17 +56,14 @@ def module(fname, name):
 
 LABEL_NAMES = {"cosmx": {1: "Responder", 0: "Non-responder"}} # the labels' names in the plot (others: label 0 / 1)
 
-def cosmx_covariates(processed_dir: str, clinical_fpath: str) -> dict:
-    """graph -> covariates (see module docstring)
+def cosmx_covariates(processed_dir: str, patients_fpath: str = None) -> dict:
+    """graph -> covariates (see module docstring), from the patient table (0_preprocess_cosmx_melanoma: one row per
+    patient, the row number the patient; default <processed_dir>/cosmx_patient_metadata.csv)
     """
-    import pandas as pd
     pre = module("0_preprocess_cosmx_melanoma.py", "pre_cosmx")
-    _, patient = pre.load_fov_labels(processed_dir, clinical_fpath)
-    clin = pd.read_csv(clinical_fpath) if clinical_fpath.endswith('.csv') else pd.read_excel(clinical_fpath)
-    clin = clin.map(lambda v: np.nan if isinstance(v, str) and not v.strip() else (v.strip() if isinstance(v, str) else v)) if hasattr(clin, 'map') \
-        else clin.applymap(lambda v: np.nan if isinstance(v, str) and not v.strip() else (v.strip() if isinstance(v, str) else v))
-    if 'Core Type' in clin: clin = clin.sort_values('Core Type', key=lambda c: c.astype(str).str.lower() != 'tumor') # tumour cores first
-    rows = {int(r['CPID']): r for _, r in clin.drop_duplicates('CPID').iterrows()}
+    table = pre.load_patient_table(patients_fpath or os.path.join(processed_dir, pre.PATIENTS_FILE))
+    patient = pre.fov_patients(table)
+    rows = {int(r["patient"]): {k: (np.nan if v == "" else v) for k, v in r.items()} for _, r in table.iterrows()}
     def stage(v):
         m = re.match(r'^(IV|III|II|I)', str(v).upper()); return m.group(1) if m else np.nan
     def mutation(v):
@@ -77,12 +75,12 @@ def cosmx_covariates(processed_dir: str, clinical_fpath: str) -> dict:
         try: return float(v)
         except (TypeError, ValueError): return np.nan
     out = dict()
-    for (run, fov), cpid in patient.items():
-        r = rows[cpid]
-        out[f'run_{run}_fov_{fov}'] = {"patient": cpid, "slide": run, "sex": r.get('SEX'), "race": np.nan if r.get('RACE') is np.nan or
+    for (run, fov), p in patient.items():
+        r = rows[p]
+        out[f'run_{run}_fov_{fov}'] = {"patient": p, "slide": run, "sex": r.get('SEX'), "race": np.nan if r.get('RACE') is np.nan or
             str(r.get('RACE')) == 'nan' else ('white' if str(r.get('RACE')).upper() == 'WHITE' else 'other'), "age": num(r.get('AGE_AT_DX')),
-            "stage": stage(r.get('DX_STAGE')), "specimen": specimen(r.get('SPEC_CATEGORY')), "prior_icb": r.get('Prior_Checkpoint_Blockade'),
-            "treatment": r.get('TREATMENT'), "mutation": mutation(r.get('MUTATION')), "best_response": r.get('BEST_RESPONSE_BY_SCAN')}
+            "stage": stage(r.get('Stage at Diagnosis')), "specimen": specimen(r.get('SPECIMEN TYPE')), "prior_icb": r.get('Prior_Checkpoint_Blockade'),
+            "treatment": r.get('TREATMENT'), "mutation": mutation(r.get('BRAF or NRAS MUTATION')), "best_response": r.get(pre.RESPONSE_COLUMN)}
     return out
 
 def is_missing(v): return v is None or (isinstance(v, float) and np.isnan(v)) or str(v) in ('', 'nan')
@@ -96,6 +94,8 @@ def continuous(values) -> bool:
 def cramers_v(table: np.ndarray) -> float:
     chi2 = stats.chi2_contingency(table, correction=False)[0] if table.min(initial=1) >= 0 and table.shape[0] > 1 else np.nan
     return float(np.sqrt(chi2 / table.sum() / (min(table.shape) - 1))) if min(table.shape) > 1 else np.nan
+
+BATCH_MAX_PERM = 5000 # the batch permutation refits nothing but scores a stratified AUROC per draw: capped (docstring)
 
 def perm_chi2(x: list, y: np.ndarray, n_perm: int, rng) -> float:
     levels = sorted(set(x)); xi = np.array([levels.index(v) for v in x])
@@ -146,7 +146,7 @@ def logit_fit(X, y):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("dataset", choices=list(DATASETS))
-    p.add_argument("--clinical", default=None, help="cosmx: the clinical table (default <processed_dir>/TMA_376_clinical_metadata.xlsx)")
+    p.add_argument("--patients", default=None, help="cosmx: the patient table (default <processed_dir>/cosmx_patient_metadata.csv)")
     p.add_argument("--processed_dir", default="data/CosMx/processed_data")
     p.add_argument("--covariates", default=None, help="CSV graph,<covariates> (instead of the CosMx table)")
     p.add_argument("--batch", default="slide", help="The batch column")
@@ -167,7 +167,7 @@ if __name__ == '__main__':
         with open(a.covariates) as f: cov = {r.pop("graph"): r for r in csv.DictReader(f)}
     else:
         assert ds == 'cosmx', '--covariates: the covariates of datasets other than cosmx'
-        cov = cosmx_covariates(a.processed_dir, a.clinical or os.path.join(a.processed_dir, 'TMA_376_clinical_metadata.xlsx'))
+        cov = cosmx_covariates(a.processed_dir, a.patients)
     runs = S.collect(L, ref, None, 0.5)
     assert runs, f'no runs {ref} in {L}'
     oof = defaultdict(list); labels = dict()
@@ -269,26 +269,26 @@ if __name__ == '__main__':
                 w = csv.writer(f); w.writerow(["graph", "label"]); w.writerows([[g, int(v)] for g, v in zip(graphs, b)])
             obs = stratified_auroc(prob, b, list(y)) # the score for the batch, pairs within a label
             null = []
-            for _ in range(min(a.n_perm, 5000)):
+            for _ in range(min(a.n_perm, BATCH_MAX_PERM)):
                 bp = b.copy()
                 for l in (0, 1): idx = np.flatnonzero(y == l); bp[idx] = rng.permutation(b[idx])
                 null.append(stratified_auroc(prob, bp, list(y)))
             null = np.array([v for v in null if np.isfinite(v)])
             p_b = (1 + np.sum(np.abs(null - 0.5) >= abs(obs - 0.5) - 1e-12)) / (1 + len(null)) if np.isfinite(obs) and len(null) else np.nan
-            brows.append({"analysis": f"score AUROC for {a.batch} {levels[1]} within labels", "value": obs, "p": p_b})
+            brows.append({"analysis": f"score AUROC for {a.batch} {levels[1]} within labels", "value": obs, "p": p_b, "n_perm": len(null)})
             print(f'\n== batch ({a.batch}: {levels[0]} {int((b == 0).sum())}, {levels[1]} {int(b.sum())} graphs)\n  SORBET score for the batch '
-                  f'within labels: AUROC {obs:.3f} (permutation p {p_b:.3g}; 0.5: no batch signal in the predictions)')
+                  f'within labels: AUROC {obs:.3f} (permutation p {p_b:.3g}, {len(null)} permutations; 0.5: no batch signal in the predictions)')
             br = S.collect(L, a.batch_run.format(dataset=ds), None, 0.5)
             if br:
                 bm = float(np.mean([v["auroc"] for v in br.values()])); bp_ = float(np.mean([v["auroc_pooled"] for v in br.values()]))
-                brows += [{"analysis": f"model fitted to {a.batch}: split-mean AUROC", "value": bm, "p": np.nan},
-                          {"analysis": f"model fitted to {a.batch}: pooled AUROC", "value": bp_, "p": np.nan}]
+                brows += [{"analysis": f"model fitted to {a.batch}: split-mean AUROC", "value": bm, "p": np.nan, "n_perm": np.nan},
+                          {"analysis": f"model fitted to {a.batch}: pooled AUROC", "value": bp_, "p": np.nan, "n_perm": np.nan}]
                 print(f'  the model fitted to the batch ({len(br)} runs): AUROC {bm:.3f} (pooled {bp_:.3f}): how well the slides can be told apart')
             else:
                 print(f'  the model fitted to the batch: no runs {a.batch_run.format(dataset=ds)} yet; fit them with 1_1 --label_file '
                       f'{os.path.join(a.out_dir, f"batch_labels_{ds}.csv")} (see the module docstring)')
     with open(os.path.join(a.out_dir, f'clinical_batch_{ds}.csv'), 'w', newline='') as f:
-        w = csv.DictWriter(f, fieldnames=["analysis", "value", "p"]); w.writeheader(); w.writerows(brows)
+        w = csv.DictWriter(f, fieldnames=["analysis", "value", "p", "n_perm"]); w.writeheader(); w.writerows(brows)
 
     # the score by covariate and label
     shown = [c for c in names if not cont[c]]

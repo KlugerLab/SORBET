@@ -47,7 +47,8 @@ Usage (from the repository root):
         [--stability 0.7] [--alpha 0.05]
     python3 scripts/5_2_fit_sparse_cca_combined.py REASONING_DIR [-C 7] --null_range 0 50   # one part of the null
 """
-import os, json, csv, time, glob, hashlib
+import os, json, csv, time, glob
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 import torch
@@ -56,6 +57,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 import SORBET.reasoning as reasoning
+from SORBET.data_handling import file_digest
 from SORBET.reasoning.marker_agreement import split_column
 from _style import GDV, frame, refline, fmt_p, savefig
 
@@ -78,25 +80,30 @@ def fit_all(stats, lam, C, ds, device, max_iters, head_weight):
     orient(cca, head_weight)
     return cca
 
-def file_digest(fpath: str) -> str:
-    """SHA-256 of a file (5_1's statistics: folds, draws, centering, pairs)
-    """
-    h = hashlib.sha256()
-    with open(fpath, 'rb') as f:
-        for chunk in iter(lambda: f.read(1 << 22), b''): h.update(chunk)
-    return h.hexdigest()
-
 def null_settings(opts, lam, C, markers, stats_digest: str) -> dict:
     """What a part of the null must share with the run that reads it
     """
-    return dict(lambdax=float(lam), C=int(C), null_groups=opts.null_groups, n_clusters=int(opts.n_clusters), seed=int(opts.seed),
-                max_iters=int(opts.max_iters), cell_types=opts.cell_types or "", markers="\t".join(markers), statistics=stats_digest)
+    settings = dict(lambdax=float(lam), C=int(C), null_groups=opts.null_groups, n_clusters=int(opts.n_clusters), seed=int(opts.seed),
+                    max_iters=int(opts.max_iters), cell_types=opts.cell_types or "", markers="\t".join(markers), statistics=stats_digest)
+    if opts.null_groups == "types":
+        if not opts.cell_types:
+            raise ValueError("--null_groups types requires --cell_types")
+        settings["cell_types_sha256"] = file_digest(opts.cell_types)
+    return settings
+
+
+def matching_part(stored, requested):
+    if "cell_types_sha256" in requested and "cell_types_sha256" not in stored and stored == {
+            k: v for k, v in requested.items() if k != "cell_types_sha256"}:
+        raise ValueError("Legacy type-grouped null part has no annotation fingerprint. "
+                         "Use --null_parts_dir with a fresh directory to compute a new null.")
+    return stored == requested
 
 def part_done(fp: str, settings: dict) -> bool:
     """Whether a part file exists with these settings
     """
     if not os.path.exists(fp): return False
-    with np.load(fp, allow_pickle=False) as z: return json.loads(str(z["settings"])) == settings
+    with np.load(fp, allow_pickle=False) as z: return matching_part(json.loads(str(z["settings"])), settings)
 
 def run_null(perms, model, graphs, ids, folds, K, draws, device, center, y_key, groups, x_index, lam, C, ds, opts, yw):
     """The permutations perms (each with its own generator, (seed, i)): held-out correlations (n x C) and the all-graph
@@ -129,7 +136,7 @@ def load_parts(parts_dir: str, settings: dict, n_null: int, C: int):
     found = dict()
     for fp in sorted(glob.glob(os.path.join(parts_dir, 'perm_*.npz'))):
         z = np.load(fp, allow_pickle=False)
-        if json.loads(str(z["settings"])) != settings:
+        if not matching_part(json.loads(str(z["settings"])), settings):
             print(f'(null part {os.path.basename(fp)}: other settings; skipped)'); continue
         for j, bi in enumerate(z["perms"]):
             if bi < n_null: found[int(bi)] = (z["null"][j, :C], z["null_a"][j, :C], z["null_sx"][j, :C], z["null_sy"][j, :C])
@@ -207,6 +214,7 @@ if __name__ == '__main__':
             "(models/scca_stability.json: how many components the null needs) and stop; run before --null_range")
     parser.add_argument("--null_components", type=int, default=None, help="Components in the null (default: the leading "
             "stable ones, the only ones that can be kept; e.g. 7 for p values of every component)")
+    parser.add_argument("--null_parts_dir", help="Directory of permutation parts (default: statistics/scca_null_parts)")
     parser.add_argument("--null_range", type=int, nargs=2, default=None, metavar=("START", "END"), help="Only permutations "
             "START..END-1 of the null, into statistics/scca_null_parts/ (no fit, no other outputs; the full run merges them)")
     parser.add_argument("--graphs_dirpath", type=str, default=None)
@@ -227,7 +235,15 @@ if __name__ == '__main__':
     K = len(fold_stats)
     print(f'{K} folds, centering {center}, {draws} draws, lambdax {lam:g}, {opts.components} components')
     stats_digest = file_digest(os.path.join(record.model_dir, 'scca_stats.npz'))
-    parts_dir = os.path.join(record.statistics_dir, 'scca_null_parts')
+    parts_dir = opts.null_parts_dir or os.path.join(record.statistics_dir, 'scca_null_parts')
+    if opts.null_groups == "types" and opts.n_null > 0 and not opts.select_only and opts.null_range is None:
+        # Detect an unverifiable resume before fitting the observed model or replacing its outputs.
+        requested = null_settings(opts, lam, 0, markers, stats_digest)
+        for fp in glob.glob(os.path.join(parts_dir, 'perm_*.npz')):
+            with np.load(fp, allow_pickle=False) as part:
+                stored = json.loads(str(part["settings"]))
+            if stored.get("null_groups") == "types" and "cell_types_sha256" not in stored:
+                matching_part(stored, {**requested, "C": stored["C"]})
     stab_fp = os.path.join(record.model_dir, 'scca_stability.json')
     def null_components(n_stable: int, n_fitted: int) -> int:
         """The components the null needs: the leading stable ones (later ones cannot be kept), or --null_components
@@ -258,13 +274,23 @@ if __name__ == '__main__':
             return reasoning.expression_clusters(model, graphs, ids, opts.n_clusters, seed=opts.seed)
         if opts.null_groups == "types":
             assert opts.cell_types, '--null_groups types needs --cell_types'
-            return reasoning.load_cell_types(opts.cell_types, graphs, ids)
+            groups = reasoning.load_cell_types(opts.cell_types, graphs, ids)
+            if file_digest(opts.cell_types) != part_settings["cell_types_sha256"]:
+                raise ValueError("Cell-type annotations changed while preparing the null")
+            return groups
         return {gf: np.zeros(graphs.graphs[gf].x.shape[0], dtype=int) for gf in ids}
     if opts.null_range is not None: # one part of the null only
         out = run_null(range(start, end), model, graphs, ids, folds, K, draws, device, center, y_key, null_groups(), x_index,
                        lam, Cnull, ds, opts, yw)
         os.makedirs(parts_dir, exist_ok=True)
-        np.savez(part_fp, perms=np.arange(start, end), null=out[0], null_a=out[1], null_sx=out[2], null_sy=out[3], settings=json.dumps(part_settings))
+        with NamedTemporaryFile(dir=parts_dir, suffix='.npz', delete=False) as tmp:
+            try:
+                np.savez(tmp, perms=np.arange(start, end), null=out[0], null_a=out[1], null_sx=out[2], null_sy=out[3], settings=json.dumps(part_settings))
+                tmp.flush()
+                umask = os.umask(0); os.umask(umask); os.chmod(tmp.name, 0o666 & ~umask) # as an ordinary new file
+                os.replace(tmp.name, part_fp)
+            finally:
+                if os.path.exists(tmp.name): os.unlink(tmp.name)
         print(f'saved {part_fp}'); raise SystemExit(0)
 
     # the fit on all graphs (seeded: --select_only and the full run fit the same components)
@@ -321,7 +347,8 @@ if __name__ == '__main__':
         null = np.full((opts.n_null, Cnull), np.nan)
         null_a, null_sx = np.full((opts.n_null, Cnull, ds[0]), np.nan), np.full((opts.n_null, Cnull, ds[0]), np.nan)
         null_sy = np.full((opts.n_null, Cnull, ds[1]), np.nan, dtype=np.float32)
-        found = load_parts(parts_dir, null_settings(opts, lam, Cnull, markers, stats_digest), opts.n_null, Cnull)
+        part_settings = null_settings(opts, lam, Cnull, markers, stats_digest)
+        found = load_parts(parts_dir, part_settings, opts.n_null, Cnull)
         for bi, v in found.items(): null[bi], null_a[bi], null_sx[bi], null_sy[bi] = v
         missing = [bi for bi in range(opts.n_null) if bi not in found]
         print(f'null: {len(found)} permutations from {parts_dir}, {len(missing)} to compute')

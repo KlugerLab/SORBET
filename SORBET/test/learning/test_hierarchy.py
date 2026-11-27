@@ -56,6 +56,19 @@ class TestHierarchyInputs(unittest.TestCase):
         np.testing.assert_allclose(cell_center([4, 5]), [4, 5])
         np.testing.assert_array_equal(cell_center([]), [np.nan, np.nan])
 
+    def test_collinear_polygons_with_round_off_area_fall_back_to_the_vertex_mean(self):
+        # Collinear vertices at non-integer coordinates: the signed area is round-off, not exactly zero, and the area
+        # centroid would be noise divided by noise (far outside the vertices). A centroid always lies in their bounding box.
+        rng = np.random.default_rng(0)
+        for _ in range(500):
+            start, step = rng.uniform(0, 5000, 2), rng.normal(size=2)
+            line = start + np.sort(rng.uniform(0, 30, 6))[:, None] * step
+            center = cell_center(line)
+            self.assertTrue(np.all(center >= line.min(0) - 1e-9) and np.all(center <= line.max(0) + 1e-9), (line, center))
+        # A thin but real polygon keeps its area centroid.
+        sliver = np.array([[0.0, 0.0], [1000.0, 0.0], [1000.0, 1e-3], [0.0, 1e-3]])
+        np.testing.assert_allclose(cell_center(sliver), [500.0, 5e-4])
+
     def test_zero_weight_nodes_come_last_without_a_floor(self):
         order = weighted_order(np.random.default_rng(4), 4, np.array([0, 1, -2, 4]))
         self.assertCountEqual(order[:2], [1, 3])

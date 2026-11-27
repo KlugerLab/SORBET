@@ -110,6 +110,6 @@ if __name__=='__main__':
     names = label_names(opts.label_names, opts.reasoning_dir)
     outlines = outlines_for(opts.reasoning_dir, opts)
     print(f'maps: {"outlines" if outlines.ok else "points"}; {key}, colour range [{vlim[0]:.2f}, {vlim[1]:.2f}]')
-    plot_idw_subgraphs(cells, S[key], outlines, names, vlim, 'IDWS z' if opts.value == "z" else 'IDWS score',
-            f'IDWS {"z" if opts.value == "z" else "score"} (p = {p:g})', ncols=opts.ncols, output_directory=record.plots_dir,
+    plot_idw_subgraphs(cells, S[key], outlines, names, vlim, 'CPS z' if opts.value == "z" else 'CPS',
+            f'CPS{" z" if opts.value == "z" else ""} (α = {p:g})', ncols=opts.ncols, output_directory=record.plots_dir,
             combined_plot_fmt=f'idw_{opts.value}_p{p:g}_{{0}}_subset', graph_subdir=f'per_graph_{opts.value}_p{p:g}')

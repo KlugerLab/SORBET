@@ -99,6 +99,22 @@ class TestLoadDataset(unittest.TestCase):
         # The pooled regression of anchor on panel_A has a slope of 0.2.
         torch.testing.assert_close(data.graphs["a.pt"].x[:, 0], torch.tensor([0.6, 1.2, -0.2, 2.4]))
 
+    def test_correction_without_factor_markers_uses_every_marker(self):
+        from SORBET.data_handling import fit_intensity_factor
+
+        signal = {"a": [0, 1, 0, 3], "b": [0, 0, 0, 0]}
+        raw = {k: np.column_stack(([0, 2, 4, 6], v, [9, 9, 9, 9])).astype(np.float64) for k, v in signal.items()}
+        with redirect_stdout(StringIO()):
+            transform, _ = fit_intensity_factor(np.vstack([raw["a"], raw["b"]]), "total", None)
+
+        data = self.load(correct="total", correct_markers=None)
+        selected = self.load(correct="total", correct_markers=["A"])
+
+        for key in ("a", "b"):
+            with self.subTest(graph=key):
+                np.testing.assert_allclose(data.graphs[f"{key}.pt"].x.numpy(), transform(raw[key]), rtol=1e-5, atol=1e-5)
+        self.assertFalse(torch.allclose(data.graphs["a.pt"].x, selected.graphs["a.pt"].x))
+
     def test_projection_uses_global_standardization_and_suffix_matching(self):
         directions = self.graph_dir.parent / "directions.csv"
         directions.write_text("marker,first,second\nA,2,-1\nconstant,10,4\n", encoding="utf-8")

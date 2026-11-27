@@ -5,7 +5,9 @@ Jobs: every jobs.txt under --logs (or the --log_dirs given), as the drivers writ
 1_1_fit_sgc_model.sh, 1_3_ablation_study.sh, 2_1_fit_combined_models.sh and 1_2_fit_published_baselines.sh (its gpu/ and
 cpu/ job files). Per job, the outputs it must write:
     1_1 jobs        (options parsed by 1_1's own parser) per seed, C and repeat: the runs <name>_{f,p,a}_s<seed>_C<C> with a
-                    split_<i>.json for every fold of the repeat's data_split.json (and train_<i>.json); --all_graphs
+                    settings in args.json, requested model checkpoints, and split_<i>.json for every fold of the repeat's data_split.json (and train_<i>.json); the f run also
+                    selection_<i>.json and, with --calibration crossfit and no --reweight, oof_<i>.json (the inner
+                    out-of-fold predictions that set the split's Youden threshold); --all_graphs
                     jobs: <reasoning_dir>/models/combined_model.pt
     published jobs  the runs of --output_dirname (Augur: its _mean, _cells and _augur runs) with every fold of the repeat
 A job is complete when every output exists and was written after its job file (an older file is left from an earlier
@@ -17,16 +19,19 @@ fit: the job did not rewrite it). Otherwise:
 The error line of each failed job is shown. The incomplete jobs (failed and not started; --include_running adds the
 running ones) are written to <log dir>/jobs_failed.txt, ready for rerun_jobs.sh.
 
-Also (--learning_dirs): perf runs with fewer split files than folds, whatever wrote them (baselines, runs without a job
-file).
+Also (--learning_dirs): missing split records, incomplete or extra fold files and unfinished SORBET fits.
 
 Usage (from the repository root, after the drivers are done):
     python3 scripts/1_5_check_runs.py                        # every log directory under logs/
     python3 scripts/1_5_check_runs.py --log_dirs logs/abl_codex_20261105_215641
-    python3 scripts/1_5_check_runs.py --since 2026-11-05_1800             # job files written since then
+    python3 scripts/1_5_check_runs.py --since YYYY-MM-DD_HHMM             # job files written since then
     GPUS="2 3 4 5 6 7" bash scripts/rerun_jobs.sh logs/abl_codex_20261105_215641/jobs_failed.txt
 """
-import os, re, glob, json, time, shlex
+import os, re, glob, json, time, shlex, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])) # the repository: SORBET
+sys.path.insert(0, str(Path(__file__).resolve().parent)) # scripts/: _fold_io
+from _fold_io import check_run_state, run_state_path
 from collections import Counter, defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,10 +50,11 @@ def folds_of(L: str, r: int):
     fp = os.path.join(L, f'repeat_{r}', 'data_split.json')
     return len(json.load(open(fp))) if os.path.exists(fp) else None
 
-def run_files(L: str, r: int, run: str, n_folds: int, train: bool, splits=None):
+def run_files(L: str, r: int, run: str, n_folds: int, train: bool, splits=None, extra=()):
+    """The files of one run: split_<i>.json per fold, with train: train_<i>.json, and <prefix>_<i>.json per prefix of extra"""
     perf = os.path.join(L, f'repeat_{r}', 'perf', run)
     idx = list(range(n_folds)) if splits is None else [i for i in splits if i < n_folds]
-    names = [f'split_{i}.json' for i in idx] + ([f'train_{i}.json' for i in idx] if train else [])
+    names = [f'split_{i}.json' for i in idx] + ([f'train_{i}.json' for i in idx] if train else []) + [f'{e}_{i}.json' for e in extra for i in idx]
     return [os.path.join(perf, n) for n in names]
 
 def expected_outputs(cmd: list, parser):
@@ -59,14 +65,25 @@ def expected_outputs(cmd: list, parser):
         opts = parser.parse_args(cmd[i + 1:])
         if opts.all_graphs: return [os.path.join(opts.reasoning_dir, 'models', 'combined_model.pt')]
         L = opts.learning_dirpath
-        reps = opts.repeats if opts.repeats is not None else [int(d.rsplit('_', 1)[-1]) for d in glob.glob(os.path.join(L, 'repeat_*'))]
+        plan = Path(L) / 'cv_plan.json'
+        reps = opts.repeats
+        if reps is None:
+            reps = json.loads(plan.read_text())['repeats'] if plan.exists() else [int(d.rsplit('_', 1)[-1]) for d in glob.glob(os.path.join(L, 'repeat_*'))]
         out = []
         for r in reps:
             n = folds_of(L, r)
             if n is None: out.append(os.path.join(L, f'repeat_{r}', 'data_split.json')); continue
             for s in opts.seed:
                 for C in opts.C:
-                    for k in 'fpa': out += run_files(L, r, f'{opts.output_dirname}_{k}_s{s}_C{C:g}', n, train=True, splits=opts.split_idx)
+                    # the f run: its selection record, and its inner out-of-fold predictions where 1_1 writes them
+                    f_extra = ("selection",) + (("oof",) if opts.calibration == 'crossfit' and opts.reweight == 'none' else ())
+                    if opts.save_models:
+                        indices = range(n) if opts.split_idx is None else opts.split_idx
+                        out.extend(os.path.join(L, f'repeat_{r}', 'models', f'{opts.output_dirname}_s{s}_C{C:g}', f'split_{i}.pt') for i in indices)
+                    for k in 'fpa':
+                        run = f'{opts.output_dirname}_{k}_s{s}_C{C:g}'
+                        out.append(os.path.join(L, f'repeat_{r}', 'perf', run, 'args.json'))
+                        out += run_files(L, r, run, n, train=True, splits=opts.split_idx, extra=f_extra if k == 'f' else ())
         return out
     i = next((k for k, t in enumerate(cmd) if re.search(r'external/run_\w+\.py$', t)), None)
     if i is not None and '--output_dirname' in cmd and '--repeats' in cmd:
@@ -90,6 +107,21 @@ def log_error(fp: str):
             if ERRORS.search(line): hit = line.strip()
     return hit
 
+def completion_problem(expected):
+    if not expected: return 'no expected outputs or split records found'
+    requested = defaultdict(set)
+    for file in map(Path, expected):
+        if file.name.startswith('split_') and file.suffix == '.json' and run_state_path(file.parent):
+            requested[file.parent].add(int(file.stem.removeprefix('split_')))
+    for run, folds in requested.items():
+        try:
+            split = json.loads((run.parent.parent / 'data_split.json').read_text())
+            check_run_state(run, split, folds)
+        except (ValueError, OSError) as exc:
+            return str(exc)
+    return None
+
+
 def check_job_file(jf: str, parser, running_minutes: float, include_running: bool):
     t_jobs = os.path.getmtime(jf); d = os.path.dirname(jf)
     status, lines = Counter(), []
@@ -102,28 +134,42 @@ def check_job_file(jf: str, parser, running_minutes: float, include_running: boo
         if expected is None: status['not checked'] += 1; continue
         missing = [p for p in expected if not os.path.exists(p)]
         stale = [p for p in expected if os.path.exists(p) and os.path.getmtime(p) < t_jobs]
-        if not missing and not stale: status['complete'] += 1; continue
+        problem = completion_problem(expected) if not missing and not stale else None
+        if not missing and not stale and not problem: status['complete'] += 1; continue
         log = os.path.join(d, f'{name}.log')
         err = log_error(log) if os.path.exists(log) else None
         if not os.path.exists(log): state = 'not started'
         elif err is None and time.time() - os.path.getmtime(log) < running_minutes * 60: state = 'running?'
         else: state = 'failed'
         status[state] += 1
-        why = f'{len(missing)} of {len(expected)} outputs missing' + (f', {len(stale)} older than the job file' if stale else '')
+        why = problem or f'{len(missing)} of {len(expected)} outputs missing' + (f', {len(stale)} older than the job file' if stale else '')
         print(f'  {state:11s} {name}: {why}' + (f'\n              {err[:160]}' if err else ''))
         if state != 'running?' or include_running: lines.append(line)
     return status, lines
 
 def scan_learning_dir(L: str):
-    """perf runs with fewer split files than their repeat's folds
-    """
+    """Report missing manifests and missing, extra or unfinished folds using only the stored records."""
+    root = Path(L)
     bad = defaultdict(list)
-    for rd in sorted(glob.glob(os.path.join(L, 'repeat_*')), key=lambda x: int(x.rsplit('_', 1)[-1])):
-        n = folds_of(L, int(rd.rsplit('_', 1)[-1]))
-        if n is None: continue
-        for run in glob.glob(os.path.join(rd, 'perf', '*')):
-            k = len(glob.glob(os.path.join(run, 'split_*.json')))
-            if k < n: bad[re.sub(r'_s\d+(_C[0-9.e-]+)?$', '_s*', os.path.basename(run))].append(f'{os.path.basename(rd)}: {k}/{n}')
+    plan = root / 'cv_plan.json'
+    repeats = json.loads(plan.read_text())['repeats'] if plan.exists() else [int(p.name[7:]) for p in root.glob('repeat_*')]
+    for r in sorted(repeats):
+        rd = root / f'repeat_{r}'
+        manifest = rd / 'data_split.json'
+        if not manifest.exists():
+            bad['data_split.json'].append(str(rd))
+            continue
+        split = json.loads(manifest.read_text())
+        for run in sorted((rd / 'perf').glob('*')):
+            if not run.is_dir(): continue
+            name = re.sub(r'_s\d+(_C[0-9.e-]+)?$', '_s*', run.name)
+            expected = {f'split_{i}.json' for i in range(len(split))}
+            actual = {fp.name for fp in run.glob('split_*.json')}
+            if actual != expected:
+                bad[name].append(f'{rd.name}: missing {sorted(expected-actual)}, extra {sorted(actual-expected)}')
+            else:
+                try: check_run_state(run, split)
+                except ValueError as e: bad[name].append(str(e))
     return bad
 
 if __name__ == '__main__':

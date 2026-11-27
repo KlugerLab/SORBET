@@ -94,6 +94,17 @@ class TestStreamingCCA(unittest.TestCase):
         self.assertEqual(model.canonical_weight_vectors[0].shape, (1, 1))
         self.assertEqual(len(model.losses[0]), 2)
 
+    def test_fit_without_a_gate_clamp_gives_the_same_single_feature_solution(self):
+        x = np.array([[-2.], [0.], [2.]])
+        stats = CCASufficientStatistics.from_arrays(x, -3 * x)
+        for mu_max in (None, 1.0):
+            with self.subTest(mu_max=mu_max):
+                model = self.make_model((1, 1), tol=1e-6, priors=(np.ones(1), np.ones(1)), mu_max=mu_max, learning_rate=1e-2)
+                with torch.random.fork_rng(devices=[]):
+                    torch.manual_seed(8)
+                    model.fit_statistics(stats)
+                np.testing.assert_allclose(model.correlation(stats), [1])
+
     def test_fit_rejects_nan_loss_and_leaves_no_component_on_empty_variance(self):
         x = np.array([[-1., -1.], [-1., 1.], [1., -1.], [1., 1.]])
         stats = CCASufficientStatistics.from_arrays(x, x)

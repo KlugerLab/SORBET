@@ -68,6 +68,196 @@ def synthetic(n_graphs, seed, signal=1.5, n_markers=6, isolated=True):
     ds = learning.HierarchicalGraphs(graphs, coords, [80, 320], anchors, 0.2, bank_size=6)
     return ds, sorted(graphs)
 
+def youden_files(sm, sp: dict, inner: dict):
+    """The inner out-of-fold files as collect reads them (1_3_summarize_ablation.py) and 1_6's check of their source:
+    a run with every file is inner; with some, partial (kept through pair / restrict); a file holding a test graph of its
+    split, or a graph outside the fold's train + val, stops collect; 1_6 stops on a reference row that is not inner
+    """
+    import json, tempfile, shutil, importlib.util as iu
+    from SORBET.baselines.evaluation import write_perf
+    tmp = tempfile.mkdtemp(prefix='sorbet_youden_')
+    try:
+        record = [[['e', 'f'], ['g', 'h'], ['a', 'b', 'c', 'd']], [['a', 'b'], ['c', 'd'], ['e', 'f', 'g', 'h']]]
+        oof = {0: (['e', 'f', 'g', 'h'], *inner[0]), 1: (['a', 'c', 'b', 'd'], np.tile(inner[1][0], 2), np.tile(inner[1][1], 2))}
+        def make(name, files):
+            rd = os.path.join(tmp, name, 'repeat_0'); perf = os.path.join(rd, 'perf', 'abl_t_ref_f_s0_C0.1')
+            os.makedirs(perf)
+            json.dump(record, open(os.path.join(rd, 'data_split.json'), 'w'))
+            for directory in (perf, perf.replace('_f_s', '_a_s')):
+                os.makedirs(directory, exist_ok=True)
+                json.dump({"learning_dirpath": rd}, open(os.path.join(directory, 'args.json'), 'w'))
+                for k, (ids, y, p) in sp.items():
+                    write_perf(directory, k, [f'{g}.pt' for g in ids], y.tolist(), p.tolist())
+            for k, (ids, y, p) in files.items():
+                json.dump([[f'{g}.pt' for g in ids], np.asarray(y).tolist(), np.asarray(p).tolist()], open(os.path.join(perf, f'oof_{k}.json'), 'w'))
+            return os.path.join(tmp, name)
+        collect = lambda L: sm.collect(L, 'abl_t_ref_f_s{seed}_C0.1', None, 0.5)
+        full, part = collect(make('full', oof)), collect(make('partial', {0: oof[0]}))
+        assert full[(0, 0)]['yj_source'] == 'inner' and sm.yj_fallback(full) == [], full[(0, 0)]['yj_source']
+        assert part[(0, 0)]['yj_source'] == 'partial' and [t[2] for t in sm.yj_fallback(part)] == ['partial']
+        keep = {0: {'a', 'b', 'c', 'e', 'f', 'g', 'h'}} # pair / restrict on fewer graphs: the source is kept
+        # a run with a reweighted read-out: its oof files (fitted values, left by an earlier version of the code) are not read
+        rw_dir = make('reweighted', oof)
+        for kind in ('f', 'a'):
+            json.dump({"learning_dirpath": rw_dir, "reweight": "gated"}, open(os.path.join(rw_dir, 'repeat_0', 'perf', f'abl_t_ref_{kind}_s0_C0.1', 'args.json'), 'w'))
+        rw = collect(rw_dir)
+        assert rw[(0, 0)]['yj_source'] == 'reweighted' and rw[(0, 0)]['yj_threshold'] == part[(0, 0)]['yj_threshold'] != full[(0, 0)]['yj_threshold']
+        assert sm.yj_fallback(rw) == [] and sm.yj_source(rw) == 'reweighted' and sm.restrict(rw, keep, 0.5)[(0, 0)]['yj_source'] == 'reweighted'
+        assert sm.restrict(part, keep, 0.5)[(0, 0)]['yj_source'] == 'partial' and sm.restrict(full, keep, 0.5)[(0, 0)]['yj_source'] == 'inner'
+        for name, bad, why in [('leak', {**oof, 0: (['a', 'f', 'g', 'h'], *inner[0])}, 'test graphs of split 0'),
+                               ('other', {**oof, 1: (['a', 'z'], *inner[1])}, 'outside the train + val')]:
+            try: collect(make(name, bad)); raise RuntimeError(f'collect accepted an oof file with {why}')
+            except AssertionError as e: assert why in str(e), e
+        incomplete = dict(oof)
+        incomplete[0] = tuple(np.asarray(values)[:-1] for values in oof[0])
+        incomplete[0] = (incomplete[0][0].tolist(), *incomplete[0][1:])
+        try: collect(make('missing_patient', incomplete))
+        except AssertionError as e: assert 'cover the fitted training patients' in str(e)
+        else: raise AssertionError('partial training patient coverage was labeled inner')
+        r6 = iu.module_from_spec(s6 := iu.spec_from_file_location('rep', os.path.join(os.path.dirname(os.path.abspath(__file__)), '1_6_report_performance.py')))
+        s6.loader.exec_module(r6)
+        r6.check_youden_source('SORBET', 'reference', full)
+        r6.check_youden_source('CellCnn', 'published', part) # published methods have no inner files: no check
+        try: r6.check_youden_source('SORBET', 'reference', part); raise RuntimeError('1_6 reported a reference row without inner files')
+        except SystemExit as e: assert 'not from the inner out-of-fold files in 1 of 1 runs' in str(e), e
+        r6.check_youden_source('SORBET', 'reference', part, allow_fallback=True) # warns
+        r6.check_youden_source('Permuted labels', 'null', part) # warns
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def readout_parameter_count():
+    """1_9_overfitting.readout_parameters against the buffers of real models: the gated read-out's count from the
+    run's options and its trainable parameters equals the sizes of rw_V, rw_bV, rw_U, rw_bU and rw_w (learned and
+    fixed mixture, sgc and kern-like option sets); the three cohorts' reference counts; a count that does not divide
+    """
+    import importlib.util as iu
+    from SORBET.learning.models.sorbet_sgc import SGCSorbet
+    spec = iu.spec_from_file_location('overfitting', os.path.join(os.path.dirname(os.path.abspath(__file__)), '1_9_overfitting.py'))
+    of = iu.module_from_spec(spec); spec.loader.exec_module(of)
+    for stats, fixed, hidden, hops in ((["max", "mean", "q90", "q75"], False, 8, 2), (["mean", "max"], False, 4, 1), (["max", "mean", "q90", "q75"], True, 8, 2)):
+        m = SGCSorbet(7, hops=hops, stats=stats, learn_mixture=not fixed, reweight="gated", reweight_hidden=hidden)
+        n = sum(p.numel() for p in m.parameters() if p.requires_grad)
+        buffers = sum(b.numel() for name, b in m.named_buffers() if name in ("rw_V", "rw_bV", "rw_U", "rw_bU", "rw_w"))
+        got = of.readout_parameters({"model": "sgc", "reweight": "gated", "reweight_hidden": hidden, "stats": stats, "fixed_mixture": fixed}, n)
+        assert got == buffers > 0, (stats, fixed, hidden, n, got, buffers)
+    gated = {"model": "sgc", "reweight": "gated", "reweight_hidden": 8, "stats": ["max", "mean", "q90", "q75"], "fixed_mixture": False}
+    for n, total in ((436, 1852), (14401, 60505), (841, 3553)): # IMC, CosMx, CODEX reference models (F 87, 2880, 168)
+        assert n + of.readout_parameters(gated, n) == total, (n, of.readout_parameters(gated, n))
+    assert of.readout_parameters({**gated, "reweight": "softmax"}, 436) == 1 and of.readout_parameters({**gated, "reweight": "none"}, 436) == 0
+    try: of.readout_parameters(gated, 437); raise RuntimeError('a count that is not 1 + 5 F was accepted')
+    except AssertionError: pass
+
+def fold_guard(sm):
+    """1_3_summarize_ablation.check_folds: a run must hold a complete, consistent set of folds of its repeat's splits
+    (every fold, unique graphs, finite probabilities, no graph of another fold), and its ablated run the same graphs
+    and labels fold by fold; a reference with missing patients fails; SORBET_SKIP_FOLD_CHECK=1 (only 1) skips
+    """
+    import json, tempfile, shutil, os as _os
+    from SORBET.baselines.evaluation import write_perf
+    tmp = tempfile.mkdtemp(prefix='sorbet_folds_')
+    try:
+        record = [[['c', 'd', 'e', 'f'], [], ['a', 'b']], [['a', 'b', 'e', 'f'], [], ['c', 'd']], [['a', 'b', 'c', 'd'], [], ['e', 'f']]]
+        good = {0: (['a', 'b'], [1, 0], [0.9, 0.2]), 1: (['c', 'd'], [1, 0], [0.7, 0.4]), 2: (['e', 'f'], [0, 1], [0.3, 0.6])}
+        n = [0]
+        def make(folds, ablated=None):
+            n[0] += 1
+            rd = _os.path.join(tmp, f'case{n[0]}', 'repeat_0'); perf = _os.path.join(rd, 'perf')
+            _os.makedirs(perf); json.dump(record, open(_os.path.join(rd, 'data_split.json'), 'w'))
+            for name, sp in (('abl_t_ref_f_s0_C0.1', folds), ('abl_t_ref_a_s0_C0.1', folds if ablated is None else ablated)):
+                if sp is None: continue
+                _os.makedirs(_os.path.join(perf, name))
+                json.dump({"learning_dirpath": rd}, open(_os.path.join(perf, name, 'args.json'), 'w'))
+                for k, (ids, y, pr) in sp.items(): write_perf(_os.path.join(perf, name), k, [f'{g}.pt' for g in ids], y, pr)
+            return _os.path.join(tmp, f'case{n[0]}')
+        collect = lambda L: sm.collect(L, 'abl_t_ref_f_s{seed}_C0.1', None, 0.5)
+        def stops(L, why):
+            try: collect(L)
+            except AssertionError as e:
+                assert why in str(e), f'{why!r} not in the message: {e}'; return
+            raise RuntimeError(f'accepted a run with {why}')
+        assert len(collect(make(good, good))) == 1
+        stops(make({k: (v[0][:1], v[1][:1], v[2][:1]) for k, v in good.items()}), 'missing patients')
+        whole = make(good)
+        for plan in (dict(seeds=[0, 1]), dict(seeds=None, repeats=[0, 1])):
+            try: sm.collect(whole, 'abl_t_ref_f_s{seed}_C0.1', threshold=0.5, **plan)
+            except AssertionError as e: assert 'missing requested' in str(e)
+            else: raise AssertionError(f'incomplete run grid accepted: {plan}')
+        missing = make(good)
+        shutil.rmtree(_os.path.join(missing, 'repeat_0', 'perf', 'abl_t_ref_a_s0_C0.1'))
+        stops(missing, 'missing ablated companion')
+        invalid = make(good)
+        path = _os.path.join(invalid, 'repeat_0', 'perf', 'abl_t_ref_f_s0_C0.1', 'split_0.json')
+        rows = json.load(open(path)); rows[0][1][0] = 0.2; json.dump(rows, open(path, 'w'))
+        stops(invalid, 'labels must be binary')
+        stops(make({**good, 0: (['a', 'b'], [1, 0], [-0.1, 1.1])}), 'probabilities must be finite')
+        missing = make(good)
+        _os.remove(_os.path.join(missing, 'repeat_0', 'data_split.json'))
+        stops(missing, 'missing split manifest')
+        stops(make({0: good[0], 1: good[1]}), 'no split file for fold(s) [2]') # an interrupted fit
+        stops(make({**good, 3: good[0]}), 'split files [3]') # a run of other splits
+        stops(make({**good, 0: (['a', 'b', 'b'], [1, 0, 0], [0.9, 0.2, 0.1])}), 'more than once')
+        stops(make({**good, 0: (['a', 'c'], [1, 0], [0.9, 0.2])}), 'outside fold 0')
+        stops(make(good, {**good, 0: (['a'], [1], [0.5])}), 'missing patients') # the ablated run on other graphs
+        stops(make(good, {0: good[0], 1: good[1]}), 'no split file for fold(s) [2]') # the ablated run incomplete
+        bad = make({0: good[0], 1: good[1]})
+        for value, skipped in (('1', True), ('0', False)):
+            _os.environ['SORBET_SKIP_FOLD_CHECK'] = value
+            try:
+                if skipped: assert len(collect(bad)) == 1
+                else: stops(bad, 'no split file for fold(s) [2]')
+            finally: del _os.environ['SORBET_SKIP_FOLD_CHECK']
+    finally: shutil.rmtree(tmp)
+
+def guarded_settings(sm):
+    """1_3_summarize_ablation.check_guarded_settings: a row may differ from the reference in standardize / correct only
+    when defined to (std_all, correct), and must then; runs of one row must agree in both; runs without settings are not
+    checked, nor are the external runners' (HEIST, NePSTA). read_settings: a run recorded before --standardize existed
+    counts as standardize all (LEGACY_SETTINGS)
+    """
+    import json, tempfile, shutil
+    st = lambda std='train', cor=None: {"standardize": json.dumps(std), "correct": json.dumps(cor), "hops": "2"}
+    runs = lambda *ss: {(k, 0): {"settings": s} for k, s in enumerate(ss)}
+    ref = runs(st(), st())
+    def stops(label, row, why, reference=ref):
+        try: sm.check_guarded_settings(label, row, reference); raise RuntimeError(f'{label}: accepted ({why})')
+        except AssertionError as e: assert why in str(e), e
+    sm.check_guarded_settings('hops1', runs({**st(), "hops": "1"}), ref) # other settings may differ
+    sm.check_guarded_settings('std_all', runs(st('all'), st('all')), ref)
+    sm.check_guarded_settings('correct', runs(st(cor='total')), ref)
+    sm.check_guarded_settings('pseudobulk', {(None, 0): {"settings": None}}, ref) # baselines: no settings
+    stops('hops1', runs(st('all')), 'standardize "all" against the reference\'s "train"') # fitted with the input z-score over all graphs
+    stops('hops1', runs(st(cor='total')), 'correct "total" against') # fitted with the intensity correction
+    stops('hops1', runs(st(), st('all')), 'its runs differ in standardize') # a partial refit
+    stops('hops1', runs(st()), 'the reference runs differ in standardize', runs(st(), st('all')))
+    stops('std_all', runs(st()), 'defined to change standardize') # the row's option did not take effect
+    import os as _os
+    _os.environ['SORBET_SKIP_SETTINGS_CHECK'] = '1'
+    try: sm.check_guarded_settings('hops1', runs(st('all')), ref)
+    finally: del _os.environ['SORBET_SKIP_SETTINGS_CHECK']
+    _os.environ['SORBET_SKIP_SETTINGS_CHECK'] = '0' # only the value 1 switches the check off
+    try: stops('hops1', runs(st('all')), 'standardize "all" against')
+    finally: del _os.environ['SORBET_SKIP_SETTINGS_CHECK']
+    # a model run (1_1's run name) without args.json: fitted before the settings were recorded, not passed over
+    old = {"settings": None, "run_dir": "/x/repeat_0/perf/abl_t_hops1_f_s0_C0.1"}
+    stops('hops1', {(0, 0): old}, 'model runs without args.json')
+    stops('hops1', {**runs(st()), (9, 0): old}, 'model runs without args.json') # beside refitted ones
+    stops('hops1', runs(st()), 'model runs without args.json', {**ref, (9, 0): {**old, "run_dir": "/x/repeat_0/perf/abl_t_ref_f_s9_C0.1"}})
+    sm.check_guarded_settings('pseudobulk', {(None, 0): {"settings": None, "run_dir": "/x/repeat_0/perf/bl_pseudobulk_mean_key_C0.1"}}, ref) # not a 1_1 run
+    tmp = tempfile.mkdtemp(prefix='sorbet_settings_')
+    try:
+        json.dump({"learning_dirpath": "L", "hops": 2}, open(_os.path.join(tmp, 'args.json'), 'w')) # no standardize key
+        assert sm.read_settings(tmp)["standardize"] == json.dumps("all"), sm.read_settings(tmp).get("standardize")
+        json.dump({"learning_dirpath": "L", "hops": 2, "standardize": "train"}, open(_os.path.join(tmp, 'args.json'), 'w'))
+        assert sm.read_settings(tmp)["standardize"] == json.dumps("train")
+        # the external runners (HEIST, NePSTA) write args.json with learning_dirpath and method: not 1_1 runs, so no
+        # 1_1 defaults are filled in and the check passes them
+        json.dump({"learning_dirpath": "L", "input": "asinh_c5_rq995", "method": "heist"}, open(_os.path.join(tmp, 'args.json'), 'w'))
+        h = sm.read_settings(tmp)
+        assert "standardize" not in h, h
+        sm.check_guarded_settings('heist_nonmarker_all', {(0, 0): {"settings": h}}, ref)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
 def max_diff(a, b):
     return max(float((x - y).abs().max()) for x, y in zip(a.state_dict().values(), b.state_dict().values()) if x.is_floating_point())
 
@@ -216,21 +406,28 @@ if __name__ == '__main__':
     check('partition cache fingerprint', cache_fingerprint)
 
     def ablation_pieces():
-        import ast, importlib.util as iu
+        import importlib.util as iu
         from SORBET.learning.models.sorbet_sgc import weighted_quantile, readout_statistics
         rng = np.random.default_rng(4)
-        # weighted quantile == the screens' stage-2 wquantile (archive/screen/scripts/tmp_mix_head.py), when available
-        src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'archive', 'screen', 'scripts', 'tmp_mix_head.py')
-        ref_q = None
-        if os.path.exists(src):
-            fn = next(n for n in ast.parse(open(src).read()).body if isinstance(n, ast.FunctionDef) and n.name == 'wquantile')
-            ns = {'torch': torch}; exec(compile(ast.Module([fn], []), src, 'exec'), ns); ref_q = ns['wquantile']
+        def ref_q(x, w, n_real, q):
+            """Reference weighted quantile (interpolated between the weight midpoints; Hazen's rule for equal weights).
+            x: U x N x F with padding above every real value, w: U x N (0 on padding, rows sum to 1), n_real: U"""
+            xs, order = torch.sort(x, dim=1)
+            ws = torch.gather(w[:, :, None].expand_as(x), 1, order)
+            cum = torch.cumsum(ws, 1) - 0.5 * ws
+            last = (n_real - 1)[:, None, None].expand(-1, 1, x.size(2))
+            k = torch.minimum(((cum <= q).sum(1, keepdim=True) - 1).clamp(min=0), last)
+            hi = torch.minimum(k + 1, last)
+            lo_v, hi_v = torch.gather(xs, 1, k), torch.gather(xs, 1, hi)
+            lo_c, hi_c = torch.gather(cum, 1, k), torch.gather(cum, 1, hi)
+            t = ((q - lo_c) / (hi_c - lo_c).clamp(min=1e-12)).clamp(0, 1)
+            t = torch.where(hi == k, torch.zeros_like(t), t)
+            return (lo_v + t * (hi_v - lo_v))[:, 0]
         for n in (1, 2, 7, 40):
             v = torch.tensor(rng.normal(size=n)); w = torch.tensor(rng.uniform(0.1, 1, n)); w = w / w.sum()
             for q in (0.75, 0.9):
                 got = weighted_quantile(v, w, q)
-                if ref_q is not None:
-                    assert torch.allclose(got, ref_q(v[None, :, None], w[None], torch.tensor([n]), q)[0, 0]), f'weighted quantile n={n} q={q}'
+                assert torch.allclose(got, ref_q(v[None, :, None], w[None], torch.tensor([n]), q)[0, 0]), f'weighted quantile n={n} q={q}'
         # readout statistics, the mixture readout and its calibration
         model = learning.SGCSorbetFast(**base, hops=1, pool_stats=['mean', 'q75', 'q90', 'max'], l2_penalty=l2).eval()
         data = ds.batch(tr[:3], [0, 0, 0], 'cpu')
@@ -243,13 +440,48 @@ if __name__ == '__main__':
                 epochs=10, test_draws=2, rng=np.random.default_rng(1), device=device)
         w = cf['calibration'][3]
         assert w is not None and abs(sum(w) - 1) < 1e-6 and torch.allclose(cf['model'].pool_weights.cpu(), torch.tensor(w, dtype=torch.float32)) # the model is on the fit's device
+        # reweighted readout (--reweight softmax | gated): fitted with the calibration; the model fits are the reference's
+        torch.manual_seed(0)
+        plain = learning.fit_sgc_crossfit(learning.SGCSorbetFast, dict(base, hops=1), ds, tr, te, C=0.1, epochs=10, test_draws=2,
+                rng=np.random.default_rng(1), device=device)
+        assert plain['readout_weights'] is None and not [k for k in plain['model'].state_dict() if k.startswith('rw_')]
+        for kind in ('softmax', 'gated'):
+            torch.manual_seed(0)
+            rw = learning.fit_sgc_crossfit(learning.SGCSorbetFast, dict(base, hops=1, reweight=kind, reweight_hidden=4), ds, tr, te, C=0.1,
+                    epochs=10, test_draws=2, rng=np.random.default_rng(1), device=device)
+            # up to the device tolerance: two identical fits differ in their last bits on a GPU (as slow == fast above)
+            assert rw['folds'] == plain['folds'], f'{kind}: the inner folds changed'
+            dw = float((rw['model'].head.weight - plain['model'].head.weight).abs().max())
+            dp = max(abs(rw['test'][gf]['p'] - plain['test'][gf]['p']) for gf in te)
+            assert dw < tol and dp < tol, f'{kind}: the refit changed (head weights by {dw:.1e}, p (fixed weights) by {dp:.1e})'
+            assert rw['inner_oof'] is None, f'{kind}: fitted values returned as inner out-of-fold predictions'
+            assert set(rw['inner_fitted']) == set(tr) and all(0 < v['p'] < 1 for v in rw['inner_fitted'].values())
+            par = rw['model'].readout_weight_params()
+            assert set(par) == ({'tau', 'scale'} if kind == 'softmax' else {'V', 'bV', 'U', 'bU', 'w'})
+            assert all(torch.allclose(v.cpu(), torch.tensor(rw['readout_weights'][k]), atol=1e-6) for k, v in par.items()), f'{kind}: parameters not set'
+            with torch.no_grad():
+                o = rw['model'].eval().forward_full(data.x.to(device), data.edge_index.to(device), data.batch.to(device),
+                        **{k: (v.to(device) if torch.is_tensor(v) else v) for k, v in data.hierarchy_kwargs().items()})
+            sums = torch.zeros(3, device=o['readout'].device).index_add_(0, o['patch_graph'], o['readout_weight'])
+            assert torch.allclose(sums, torch.ones_like(sums), atol=1e-5), f'{kind}: weights do not sum to 1 per graph'
+            assert torch.allclose(o['readout'], torch.zeros_like(sums).index_add_(0, o['patch_graph'], o['readout_weight'] * o['instance']), atol=1e-5)
+            assert all(np.isfinite(rw['test'][gf]['f']) for gf in te)
+        # the fit script: --reweight reaches the model arguments only when set; gated is refused for the learned models
+        fit = iu.module_from_spec(sp := iu.spec_from_file_location('fit', os.path.join(os.path.dirname(os.path.abspath(__file__)), '1_1_fit_sgc_model.py')))
+        sp.loader.exec_module(fit)
+        spec_of = lambda **kw: fit.model_spec(argparse.Namespace(**{**dict(model='sgc', slow=False, hops=2, propagation='mean', ppr=False, alpha=0.1,
+                ppr_steps=10, aggregators=[], conv_C=None, select=None, calibration='crossfit', bn_momentum=None, stats=['mean'], readout='marker',
+                instance_weight='marker', head_clip=5.0, fixed_mixture=False, pool_stats=['mean'], reweight='none', reweight_hidden=8,
+                layers=2, hidden=32, conv_aggr='mean', heads=4, dropout=0.0, edge_dropout=0.0), **kw}))[1]
+        assert 'reweight' not in spec_of() and spec_of(reweight='gated')['reweight'] == 'gated' and spec_of(reweight='softmax', model='sage')['reweight'] == 'softmax'
+        for bad in (dict(reweight='gated', model='sage'), dict(reweight='softmax', calibration='none')):
+            try: spec_of(**bad); raise RuntimeError(f'--reweight accepted with {bad}')
+            except AssertionError: pass
         # fixed mixture: theta stays 0 (equal weights)
         m, _ = learning.train_sgc_fast(learning.SGCSorbetFast, dict(base, hops=1, learn_mixture=False, l2_penalty=l2), ds, tr, None, epochs=5,
                 rng=np.random.default_rng(0), device=device)
         assert float(m.theta.abs().max()) == 0 and not m.theta.requires_grad
         # partition_edges: a rewired model graph keeps the spatial partitions
-        fit = iu.module_from_spec(sp := iu.spec_from_file_location('fit', os.path.join(os.path.dirname(os.path.abspath(__file__)), '1_1_fit_sgc_model.py')))
-        sp.loader.exec_module(fit)
         g0 = ds.graphs[ids[0]]
         rw = fit.rewire_edges(g0.edge_index, g0.x.shape[0], [0, 1])
         deg = lambda ei: np.bincount(ei[0].numpy(), minlength=g0.x.shape[0])
@@ -291,7 +523,11 @@ if __name__ == '__main__':
         e_in, e_out = sm.entry(sp, None, 0.5, inner), sm.entry(sp, None, 0.5, {0: inner[0]}) # an incomplete set of inner files: the other splits
         assert e_in['yj_source'] == 'inner' and e_out['yj_source'] == 'other_folds' and e_out['yj_threshold'] == other['yj_threshold']
         assert sm.yj_source({(0, 0): e_in, (1, 0): e_out}) == 'mixed' and sm.yj_source({(0, 0): e_in}) == 'inner'
-        return 'weighted quantile' + (' == the screens\' wquantile' if ref_q else '') + '; mixture readout + calibration; fixed mixture; rewiring keeps degrees and partitions, replaces the edges; subsample; metrics'
+        youden_files(sm, sp, inner)
+        guarded_settings(sm)
+        fold_guard(sm)
+        readout_parameter_count()
+        return 'weighted quantile == reference; mixture readout + calibration; reweighted readout (softmax, gated); fixed mixture; rewiring keeps degrees and partitions, replaces the edges; subsample; metrics'
     check('ablation pieces', ablation_pieces)
 
     def null_labels():

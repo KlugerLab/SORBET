@@ -1,4 +1,4 @@
-"""The figures' shared style (stage 1 report, 1_8, and the interpretability scripts 2_3 - 5_4).
+"""The figures' shared style (stage 1 report, 1_7, and the interpretability scripts 2_3 - 5_4).
 
 Colours (GeoDataViz qualitative palette):
     red / blue       only for what is tied to the labels: label 1 red, label 0 blue (groups, label means, quantities whose
@@ -6,9 +6,9 @@ Colours (GeoDataViz qualitative palette):
     purple / green   any other two-way split: positive purple, negative green (loadings, canonical variates,
                      enrichment scores, signed quantities without a label direction, two non-label groups)
     greys            neutral elements; reference lines black dashed
-    RAG              GeoDataViz red / amber / green palette (the method curves of 1_6 / 1_10 until 2026-11-12)
+    RAG              GeoDataViz red / amber / green palette (earlier method curves of 1_6 / 1_9)
     EGYPT            MetBrewer "Egypt" (colour-blind safe; https://github.com/BlakeRMills/MetBrewer), the method curves
-                     of 1_6 and 1_10 since 2026-11-12: SORBET red, spatial published methods for proteomics gold, spatial
+                     of 1_6 and 1_9: SORBET red, spatial published methods for proteomics gold, spatial
                      ones for transcriptomics (HEIST, NePSTA) blue, non-spatial green. Method identities, not labels or
                      signs: the red / blue label rule above does not apply to them
 Colormaps: LABEL_CMAP (blue - grey - red) for label-associated values, SIGNED_CMAP (green - grey - purple) for other signed

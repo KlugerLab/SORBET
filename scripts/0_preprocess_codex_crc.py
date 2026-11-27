@@ -20,7 +20,7 @@ Node data keys:
     log_p100      log(max(x, 0) + 100)
     log_p100_zc4  log_p100, per-graph z-scaled and clipped to +-4 (the current analysis key)
     --legacy_keys: also log_normalize, total_count, z-normalize, to-range, spanorm, log_p20, log_p20_rq995, log_p100_rq995,
-                  log_p1_rq995 (the paper's / earlier keys)
+                  log_p1_rq995 (the keys of the original SORBET release)
 Output: <output_data_dir>/patient_<id>_label_<label>.h5py (the label is part of the file name, as in the original
 pipeline). Cell coordinates: data/CODEX/cell_locations.p (written by the CODEX locations script).
 
@@ -59,7 +59,7 @@ def load_table(opts) -> pd.DataFrame:
 
 def threshold_edges(cell_coords: np.ndarray, approximate_neighbors: int = 10) -> np.ndarray:
     """The native graph's edges (row-index pairs i < j): all pairs within the (approximate_neighbors / cells) quantile of
-    the pairwise distances (the distance of the order statistic at index int(pairs * fraction), as before; without the
+    the pairwise distances (the distance of the order statistic at index int(pairs * fraction); without the
     dense distance matrix)
     """
     n = len(cell_coords)
@@ -143,7 +143,7 @@ if __name__ == '__main__':
     parser.add_argument("--processed_data_dir", default="data/CODEX/raw_data/")
     parser.add_argument("--output_data_dir", default="data/CODEX/graphs")
     parser.add_argument("--graph", default="knn:6", help="Cell graph: knn:K (default knn:6), native (distance threshold), radius:R, delaunay[:L]")
-    parser.add_argument("--legacy_keys", action="store_true", help="Also write the paper's / earlier keys")
+    parser.add_argument("--legacy_keys", action="store_true", help="Also write the keys of the original SORBET release")
     parser.add_argument("--core_layout", default="offset", choices=["offset", "overlay"], help="Cores of a patient side by side (default) or overlaid (the raw coordinates)")
     parser.add_argument("--core_gap", type=float, default=1000.0, help="Space between cores (coordinate units: px of 0.377 um; 1000 px = 377 um, > the model's partition spacing)")
     parser.add_argument("--core_column", default="spots", help="Column of the core id")

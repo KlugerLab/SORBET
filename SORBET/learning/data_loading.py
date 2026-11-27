@@ -422,12 +422,12 @@ def cell_features(features: str, graphs: dict, coords: dict, vertex_ids: dict, c
     from scipy.spatial import cKDTree
     out = dict()
     if features == 'types':
-        assert cell_types_fpath, '--features types: needs --cell_types (graph,vertex,state; 4_0_cell_states.py)'
+        assert cell_types_fpath, "features 'types' needs cell_types_fpath (a CSV with columns graph, vertex, state)"
         types = read_cell_types(cell_types_fpath)
         names = sorted({t for d in types.values() for t in d.values()} - {'unassigned', '?', '', None})
         index = {t: i for i, t in enumerate(names)}
         missing = [gf for gf in graphs if gf[:-3] not in types]
-        assert not missing, f'--cell_types {cell_types_fpath}: no types for {len(missing)} graphs (e.g. {missing[:3]})'
+        assert not missing, f'cell_types_fpath {cell_types_fpath}: no types for {len(missing)} graphs (e.g. {missing[:3]})'
         typed = 0
         for gf in graphs:
             d = types[gf[:-3]]; x = np.zeros((len(vertex_ids[gf]), len(names)))

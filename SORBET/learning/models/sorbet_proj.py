@@ -87,7 +87,8 @@ class SGCProjSorbet(ConvSorbet):
             graph-derived columns. None uses l2_penalty.
         stats, learn_mixture, pool_stats, readout, instance_weight,
             head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
-            random_seed: As SGCSorbet. bn_momentum defaults to 1.0 here.
+            random_seed, reweight, reweight_hidden: As SGCSorbet.
+            bn_momentum defaults to 1.0 here.
 
     Raises:
         AssertionError: If proj_init is unknown, or an argument shared
@@ -113,7 +114,9 @@ class SGCProjSorbet(ConvSorbet):
             l2_penalty: float = 0.0,
             input_mean: Optional[Sequence[float]] = None,
             input_sd: Optional[Sequence[float]] = None,
-            random_seed: Optional[int] = None
+            random_seed: Optional[int] = None,
+            reweight: str = "none",
+            reweight_hidden: int = 8
             ):
         assert proj_init in ("random", "identity"), f'proj_init: random or identity, not {proj_init}'
         PatchSorbet.__init__(self)
@@ -129,7 +132,7 @@ class SGCProjSorbet(ConvSorbet):
         self.convs = ModuleList() # ConvSorbet's layers: none
         self.edge_dropout, self.conv_l2 = 0.0, conv_l2
         self._setup(in_channel, 0, stats, readout, instance_weight, head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
-                n_columns=own + hops * hidden, learn_mixture=learn_mixture, pool_stats=pool_stats)
+                n_columns=own + hops * hidden, learn_mixture=learn_mixture, pool_stats=pool_stats, reweight=reweight, reweight_hidden=reweight_hidden)
         # Created after the head, so the head's draws match SGCSorbet's.
         if identity: self.proj = ModuleList(_Identity(in_channel) for _ in range(n_proj))
         if freeze_proj:

@@ -6,7 +6,8 @@ Models (each cell's inputs: its markers z-scored over all cells, then projected 
 SORBET.learning.data_loading.project_inputs; the graph columns, patches and readout as the reference):
     ref        the reference model on every marker, refit under the same prefix and seeds (not the ablation ladder's runs)
     scca       the k cell-side (X) loadings of the kept components (5_2; --exclude leaves components out, e.g. a technical one)
-    pca        the top k principal components of the z-scored markers over all cells (label-free)
+    pca        the top k principal components of the z-scored markers (label-free; fitted on a random sample of at
+               most 100,000 cells: every cell of a cohort below that size)
     random_<i> --random draws (default 10) of k directions, each with its sCCA component's number of non-zero markers, on
                random markers, N(0, 1) weights (one seeded stream: draw i does not depend on --random)
 The sCCA directions were fitted without labels, but against the combined model's patch representation, whose statistic
@@ -35,8 +36,6 @@ Usage (from the repository root, in the Docker image):
     python3 scripts/5_9_scca_directions.py prepare REASONING_DIR --exclude C5 [--random 10] [--dataset cosmx]
     (run the printed 1_3 command)
     python3 scripts/5_9_scca_directions.py summarize REASONING_DIR
-Replaces the gene-subset version of 5_9 (the sCCA-selected genes against random gene sets: null, 2026-11-11; its runs are
-scca_subsets_<dataset>_*).
 """
 import os, csv, json, glob, argparse, importlib.util
 
@@ -49,7 +48,7 @@ import matplotlib.pyplot as plt
 from _style import POS, NEG, DARK_GREY, frame, refline, savefig
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-NAMES = {"every marker": "Every\nmarker", "scca": "sCCA\ndirections", "pca": "PCA\ndirections", "random": "Random\ndirections"}
+NAMES = {"every marker": "Every\ngene", "scca": "sCCA\ndirections", "pca": "PCA\ndirections", "random": "Random\ndirections"}
 COLORS = {"every marker": DARK_GREY, "scca": POS, "pca": NEG, "random": '#9AA5AB'}
 
 def summarizer():

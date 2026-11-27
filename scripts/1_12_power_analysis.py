@@ -5,8 +5,9 @@ paired split-mean AUROC differences of the J stored splits (1_3_summarize_ablati
 
     SE_c = sqrt((1 / J + rho) * Var(d_j)),    rho = n_test / n_train
 
-rho is the mean of n_test / n_train over the k folds of the cohort (fold sizes differing by at most one), as
-1_3_summarize_ablation.py computes it from the stored splits; it equals 1 / (k - 1) when k divides the cohort size.
+rho is the mean of n_test / n_train over k folds of the cohort with sizes differing by at most one. This approximates
+the value 1_3_summarize_ablation.py computes from the stored splits (which are not exactly balanced: e.g. 0.2504 here
+against 0.2513 there for the 29 NSCLC tissues); it equals 1 / (k - 1) when k divides the cohort size.
 
 With k = 5, rho = 0.25 against 1 / J = 0.02 for J = 50, so about 93% of SE_c^2 is the rho term: more repeats of the
 cross-validation barely shrink SE_c, and only more patients do. This script turns each comparison's SE_c into
@@ -32,7 +33,7 @@ Outputs (--out_dir, default outputs/report/):
                             SE_c^2, and the median and range of SE_c, sd_fold, mdd and mdd_holm over the published methods
 
 Usage (from the repository root):
-    python3 scripts/1_13_power_analysis.py [--folds 5] [--alpha 0.05] [--power 0.8] [--out_dir outputs/report/]
+    python3 scripts/1_12_power_analysis.py [--folds 5] [--alpha 0.05] [--power 0.8] [--out_dir outputs/report/]
 """
 import os, argparse
 
@@ -74,6 +75,7 @@ def per_cohort(comp: pd.DataFrame, sizes: pd.DataFrame, folds: int, alpha: float
     rows = []
     for ds, g in comp.groupby("dataset", sort=False):
         s = sizes.loc[ds]; pub = g[g.role == "published"]
+        if not len(pub): print(f'{ds}: no published comparison in the performance table; left out of the per-cohort summary'); continue
         n1, n0 = s.label_1 / folds, s.label_0 / folds
         # the published comparisons can rest on different numbers of splits: the median, with the range alongside
         J = float(pub.splits.median()); rho = fold_rho(int(s.graphs), folds)

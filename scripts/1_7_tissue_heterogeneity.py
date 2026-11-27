@@ -1,6 +1,6 @@
 """Tissue heterogeneity of the model's evidence, from the cross-validation runs (no fitting): how much the out-of-fold
 patch logits of one tissue disagree, where in the tissue they do, and whether that relates to the label, the
-prediction or its errors (reviewer 1.6); and how concentrated the readout weights are on few cells (reviewer 1.2).
+prediction or its errors; and how concentrated the readout weights are on few cells.
 
 Input: the reference's _p runs (1_1_fit_sgc_model.py; per test graph the logit of every patch of --test_draws
 partition draws, out-of-fold: the model never saw the graph) and its _f runs (the graph probabilities). The patches
@@ -25,10 +25,10 @@ Units: graphs, or --groups groups (the mean of their graphs).
 
 Tests (units): each metric by label (Mann-Whitney, Cliff's delta with bootstrap CI; BH over the heterogeneity metrics:
 mean_logit and frac_pos are the prediction itself, significant whenever the model works, and two such tests in the
-family would loosen the others' q, so they get no q (before 2026-11-18: BH over all nine); permuted-label count of
+family would loosen the others' q, so they get no q); permuted-label count of
 discoveries in that family; SORBET.reasoning.niches.patient_tests), Spearman with the probability and with the confidence
 |prob - 0.5|, misclassified vs correct units (Mann-Whitney, Cliff's delta), and with --categories (e.g. the CosMx best
-response, 1_9_clinical_confounding.py's clinical CSV) Kruskal-Wallis across the categories.
+response, 1_8_clinical_confounding.py's clinical CSV) Kruskal-Wallis across the categories.
 
 Outputs (--out_dir, default <learning_dirpath>/../heterogeneity/):
     heterogeneity_graphs.csv, heterogeneity_units.csv   the metrics per graph / unit, with label, probability, category
@@ -58,12 +58,13 @@ readout reproduces the _f probabilities). Colours: GeoDataViz palette (probabili
 green below - purple above uniform; label 1 red, label 0 blue); --label_names names the labels.
 
 Usage (from the repository root):
-    python3 scripts/1_8_tissue_heterogeneity.py outputs/CosMx/learning/ --run "abl_cosmx_ref_p_s{seed}_C0.1" \\
+    python3 scripts/1_7_tissue_heterogeneity.py outputs/CosMx/learning/ --run "abl_cosmx_ref_p_s{seed}_C0.1" \\
         [--categories outputs/report/clinical_cosmx.csv --category_column best_response] [--groups groups.csv] [--maps 8] [--all_maps]
         [--label_names Non-responder Responder] [--grid_cols 6] [--category_order PD SD PR CR] [--replot_by_label]
 """
 import os, sys, csv, json, glob, argparse, importlib.util
 from collections import defaultdict
+from pathlib import Path
 
 import numpy as np
 import matplotlib
@@ -87,37 +88,78 @@ def run_options(fit, args: dict, overrides: dict):
     """
     opts = fit.build_parser().parse_args([args["learning_dirpath"], args["graphs_dirpath"], args["normalization_key"], args["output_dirname"],
                                           "--locations", str(args.get("locations"))])
-    for k, v in {**args, **{k: v for k, v in overrides.items() if v is not None}}.items():
+    legacy = {"standardize": "all", "rewire_swaps": 1} # as 1_3_summarize_ablation.LEGACY_SETTINGS: the values of runs
+    # recorded before the option existed (its default has since changed)
+    for k, v in {**{k: v for k, v in legacy.items() if k not in args}, **args, **{k: v for k, v in overrides.items() if v is not None}}.items():
         if hasattr(opts, k): setattr(opts, k, v)
     return opts
 
-def collect_runs(L: str, pattern: str):
-    """{(seed, repeat): (patches {graph: {draw: {patch: probability}}}, graph probabilities from the _f run {graph: p},
-    labels {graph: y}, the _p run's graph scores {graph: p} (the check of the bank alignment), the calibration of the
-    graph's split {graph: (alpha, beta, scale)} from the _f run's selection_<i>.json, None if uncalibrated)}
-    """
-    out = dict()
-    for rd in sorted(glob.glob(os.path.join(L, 'repeat_*')), key=lambda d: int(d.rsplit('_', 1)[-1])):
-        r = int(rd.rsplit('_', 1)[-1])
-        for run in sorted(glob.glob(os.path.join(rd, 'perf', pattern.replace('{seed}', '*')))):
-            seed = int(os.path.basename(run).split('_s')[-1].split('_')[0])
-            patches, probs, labels, pscore, calib = defaultdict(lambda: defaultdict(dict)), dict(), dict(), dict(), dict()
-            frun = run.replace('_p_s', '_f_s')
-            for fp in glob.glob(os.path.join(run, 'split_*.json')):
-                (ids, ys, ps, _), (pids, _, pp, _) = json.load(open(fp))
-                for gf, y, pv in zip(ids, ys, ps): labels[gf], pscore[gf] = int(y), float(pv)
-                for (gf, key), p in zip(pids, pp):
-                    d, j = key[1:].split('p')
-                    patches[gf][int(d)][int(j)] = float(p)
-                ff = os.path.join(frun, os.path.basename(fp))
-                if os.path.exists(ff):
-                    fids, _, fps, _ = json.load(open(ff))[0]
-                    probs.update(dict(zip(fids, map(float, fps))))
-                sf = os.path.join(frun, os.path.basename(fp).replace('split_', 'selection_'))
-                c = json.load(open(sf))["chosen"][0] if os.path.exists(sf) else {}
-                cal = (float(c["alpha"]), float(c["beta"]), float(c["scale"])) if c.get("alpha") is not None else None
-                for gf in ids: calib[gf] = cal
-            out[(seed, r)] = (patches, probs, labels, pscore, calib)
+def fold_checker():
+    spec = importlib.util.spec_from_file_location("summarize_ablation", os.path.join(os.path.dirname(os.path.abspath(__file__)), "1_3_summarize_ablation.py"))
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    return mod
+
+
+def read_patch_run(run, checker):
+    """Read matching patch and graph predictions, draw indices and the saved outer-fold calibration."""
+    import re
+    run = Path(run)
+    frun = run.with_name('_f_s'.join(run.name.rsplit('_p_s', 1)))
+    if frun == run: raise ValueError(f'{run}: expected a patch (_p_s) run')
+    with checker.reading_run(run):
+        args = checker.read_settings(run)
+        if args is None or args != checker.read_settings(frun):
+            raise ValueError(f'{run}: missing or incompatible settings for the full-model companion {frun}')
+        draws = set(range(json.loads(args.get('test_draws', '20'))))
+        calibration = json.loads(args.get('calibration', '"crossfit"'))
+        full = checker.load_splits(frun)
+        splits, probs, labels, pscore, calib, split = {}, {}, {}, {}, {}, {}
+        patches = defaultdict(lambda: defaultdict(dict))
+        for fp in run.glob('split_*.json'):
+            i = int(fp.stem.removeprefix('split_'))
+            (ids, ys, ps, _), (pids, py, pp, _) = json.loads(fp.read_text())
+            if i in splits: raise ValueError(f'{fp}: duplicate fold index')
+            ys, ps = checker.prediction_arrays(ids, ys, ps, fp)
+            splits[i] = (ids, ys, ps)
+            by_id = dict(zip(ids, ys))
+            py, pp = checker.prediction_arrays(pids, py, pp, fp)
+            for (gf, key), label, prob in zip(pids, py, pp):
+                match = re.fullmatch(r'd(\d+)p(\d+)', key)
+                if gf not in by_id or by_id[gf] != label or not match:
+                    raise ValueError(f'{fp}: invalid patch patient, label or identifier {gf}, {key}')
+                d, j = map(int, match.groups())
+                if j in patches[gf][d]: raise ValueError(f'{fp}: duplicate patch {gf}, {key}')
+                patches[gf][d][j] = float(prob)
+            sf = frun / f'selection_{i}.json'
+            if not sf.is_file(): raise ValueError(f'{frun}: missing {sf.name}')
+            c, = json.loads(sf.read_text())['chosen']
+            if c.get('calibration', calibration) != calibration: raise ValueError(f'{sf}: wrong calibration mode')
+            cal = None
+            if calibration != 'none':
+                values = [c.get(k) for k in ('alpha', 'beta', 'scale')]
+                if None in values or not np.isfinite(values).all() or values[2] <= 0:
+                    raise ValueError(f'{sf}: incomplete or invalid calibration for {calibration}')
+                cal = tuple(values)
+            for gf, y, prob in zip(ids, ys, ps):
+                if set(patches[gf]) != draws or any(set(v) != set(range(len(v))) for v in patches[gf].values()):
+                    raise ValueError(f'{fp}: incomplete draws or patch indices for {gf}')
+                labels[gf], pscore[gf], split[gf], calib[gf] = int(y), float(prob), i, cal
+        checker.check_folds(run.parent.parent, run, splits, full, frun)
+        for i, (ids, _, _) in splits.items():
+            full_ids, _, full_probs = full[i]
+            by_id = dict(zip(full_ids, full_probs))
+            probs.update({g: float(by_id[checker.graph_id(g)]) for g in ids})
+        return patches, probs, labels, pscore, calib, split
+
+
+def collect_runs(L: str, pattern: str, with_splits=False):
+    checker = fold_checker()
+    out, settings = {}, {}
+    for seed, repeat, _, run in checker.iter_runs(L, pattern, required=True):
+        settings[seed, repeat] = {"run_dir": run, "settings": checker.read_settings(run)}
+        data = read_patch_run(run, checker)
+        out[seed, repeat] = data if with_splits else data[:-1]
+    checker.check_guarded_settings('ref', settings, settings)
     return out
 
 def moran(values: np.ndarray, edges: np.ndarray) -> float:
@@ -179,7 +221,7 @@ if __name__ == '__main__':
     p.add_argument("learning_dirpath")
     p.add_argument("--run", required=True, help="The reference's _p runs, with {seed} (e.g. abl_cosmx_ref_p_s{seed}_C0.1)")
     p.add_argument("--groups", default=None, help="CSV graph,group: units = groups (e.g. the ROIs of one patient)")
-    p.add_argument("--categories", default=None, help="CSV with a graph column and --category_column (e.g. 1_9's clinical CSV)")
+    p.add_argument("--categories", default=None, help="CSV with a graph column and --category_column (e.g. 1_8's clinical CSV)")
     p.add_argument("--category_column", default="best_response")
     p.add_argument("--category_order", nargs='+', default=None, help="Order of the categories in the charts (default: by label, then "
                    "median probability)")

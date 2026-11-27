@@ -13,10 +13,14 @@ head_marker_scores reduces the head of a patch model to one score per
 marker. It sums, over the marker's column blocks (own, hop1, hop2,
 ...), the head weight per SD of the standardized patch column, and
 also sums the absolute values.
+
+selection_overlap tests whether one marker set (for example a model's
+top-k markers) is over-represented in another (for example the markers
+a sparse method selects), by the one-sided hypergeometric test.
 """
 from typing import Dict, Sequence, Tuple
 import numpy as np
-from scipy.stats import rankdata
+from scipy.stats import hypergeom, rankdata
 
 def default_top_k(n: int) -> int:
     """Return the default top-k size for n markers.
@@ -163,3 +167,33 @@ def summarize(values: np.ndarray) -> Dict[str, float]:
     v = np.asarray(values, dtype=np.float64); v = v[np.isfinite(v)]
     if not len(v): return dict(n=0, median=np.nan, q25=np.nan, q75=np.nan)
     return dict(n=int(len(v)), median=float(np.median(v)), q25=float(np.percentile(v, 25)), q75=float(np.percentile(v, 75)))
+
+def selection_overlap(top: Sequence[str], selected: Sequence[str], universe: Sequence[str]) -> Dict[str, float]:
+    """Test the over-representation of one marker set in another.
+
+    Under the null, the selected set is a random subset of the universe of
+    its size. The test is the one-sided hypergeometric test of the overlap
+    with the top set.
+
+    Args:
+        top: Markers of the first set, such as a model's top-k markers.
+        selected: Markers of the second set, such as the markers a sparse
+            method selects.
+        universe: Every marker that either set could contain. Both sets
+            must lie in it.
+
+    Returns:
+        A dictionary with N (the universe size), k (the size of top), n
+        (the size of selected), overlap, expected (k n / N), ratio
+        (overlap / expected) and p, the probability of at least the
+        observed overlap.
+
+    Raises:
+        ValueError: If a set has markers outside the universe.
+    """
+    U = set(map(str, universe)); T = set(map(str, top)); S = set(map(str, selected))
+    if not T <= U or not S <= U: raise ValueError(f'markers outside the universe: {sorted((T | S) - U)[:5]}')
+    N, k, n, x = len(U), len(T), len(S), len(T & S)
+    expected = k * n / N if N else np.nan
+    return dict(N=N, k=k, n=n, overlap=x, expected=float(expected), ratio=float(x / expected) if expected else np.nan,
+                p=float(hypergeom.sf(x - 1, N, k, n)) if N else np.nan)

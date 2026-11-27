@@ -2,7 +2,7 @@
 (niche groups).
 
 summary_dotplot   gene sets (rows) x tested rankings (columns: sCCA component x side; niche groups), rows grouped and
-                  labelled by collection (select_rows): the pre-specified sets (curated_primary) always, in the order of
+                  labelled by collection (select_rows): the primary sets (curated_primary) always, in the order of
                   the primary list, then per other collection (Hallmark, curated secondary, optional ones) the sets with
                   q < the threshold in any column, the lowest q first (at most max_per_collection). Columns grouped under
                   headers (the component; the niche type). Colour: NES (the caller's colormap: SIGNED_CMAP for sCCA,
@@ -24,7 +24,7 @@ from matplotlib.lines import Line2D
 from _style import DARK_GREY, SEQ_CMAP, fmt_p, frame
 
 COLLECTION_ORDER = ["curated_primary", "hallmark", "curated_secondary", "curated", "reactome", "gobp", "celltypes"]
-COLLECTION_NAMES = {"curated_primary": "Pre-specified (curated primary)", "hallmark": "Hallmark", "curated_secondary": "Curated, secondary",
+COLLECTION_NAMES = {"curated_primary": "Primary (curated)", "hallmark": "Hallmark", "curated_secondary": "Curated, secondary",
                     "curated": "Curated", "reactome": "Reactome", "gobp": "GO biological process", "celltypes": "Cell types"}
 
 def set_label(collection: str, name: str, width: int = 55) -> str:

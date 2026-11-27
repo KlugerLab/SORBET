@@ -117,6 +117,11 @@ class HierarchyData(Data):
         if hasattr(self, 'patch_mass'): kwargs['patch_mass'] = self.patch_mass
         return kwargs
 
+# Bump when build_hierarchy or the draw sequence changes. Version 1 is the
+# original on-disk layout, so existing banks stay usable with this algorithm.
+PARTITION_ALGORITHM_VERSION = 1
+
+
 def bank_tag(edge_source: str, levels: List[float], anchor_floor: float, min_fragment: float, min_region_cells: float,
         px_size: float, locations_fpath: str, anchor_weights: Optional[Dict[str, np.ndarray]] = None) -> str:
     """Return the cache tag of the partition banks of one set of settings.
@@ -328,7 +333,8 @@ class HierarchicalGraphs:
     def _cache_fpath(self, graph_fname: str) -> Optional[str]:
         """Return the path of the cached bank of a graph (None: no cache)."""
         if self.cache_dirpath is None: return None
-        return os.path.join(self.cache_dirpath, f'{os.path.splitext(graph_fname)[0]}_s{self.seed}_n{self.bank_size}_{self.fingerprint(graph_fname):08x}.npz')
+        version = '' if PARTITION_ALGORITHM_VERSION == 1 else f'_v{PARTITION_ALGORITHM_VERSION}'
+        return os.path.join(self.cache_dirpath, f'{os.path.splitext(graph_fname)[0]}_s{self.seed}_n{self.bank_size}_{self.fingerprint(graph_fname):08x}{version}.npz')
 
     def bank(self, graph_fname: str) -> List[List[np.ndarray]]:
         """Return the bank of a graph for the current seed.

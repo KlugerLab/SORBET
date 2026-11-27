@@ -114,3 +114,41 @@ class TestRunSplits(unittest.TestCase):
         train = self.read_report(2, "subgraph", "train_0.json")
         self.assertEqual(train["n_parameters"], 3)
         self.assertEqual(train["solver"], "SubgraphLinear")
+
+    def test_fold_without_test_graphs_writes_an_empty_record_and_nan(self):
+        create_data_split_record([(["a", "c"], ["b"], ["excluded"])], self.root / "repeat_3")
+        result = run_splits(Prior(), self.graphs, self.root, "prior", repeats=[3], exclude_graphs=["excluded"], verbose=False)
+
+        np.testing.assert_array_equal(result[3], [np.nan])
+        self.assertEqual(self.read_report(3, "prior", "split_0.json"), [[[], [], [], None], [[], [], [], None]])
+        self.assertFalse((self.root / "repeat_3" / "perf" / "prior" / "train_0.json").exists())
+
+    def test_rerun_removes_fold_files_of_an_earlier_fit_and_keeps_other_files(self):
+        from SORBET.baselines.evaluation import clear_run
+
+        run = self.root / "repeat_2" / "perf" / "prior"
+        with redirect_stdout(StringIO()):
+            run_splits(Prior(), self.graphs, self.root, "prior", repeats=[2], exclude_graphs=["excluded"])
+        # A fold of an earlier fit that the split no longer has, and a file that is not a fold file.
+        (run / "split_7.json").write_text("[]")
+        (run / "train_7.json").write_text("{}")
+        (run / "args.json").write_text("{}")
+        with redirect_stdout(StringIO()):
+            run_splits(Prior(), self.graphs, self.root, "prior", repeats=[2], exclude_graphs=["excluded"])
+
+        self.assertFalse((run / "split_7.json").exists())
+        self.assertFalse((run / "train_7.json").exists())
+        self.assertTrue((run / "args.json").exists())
+        self.assertTrue((run / "split_0.json").exists())
+        self.assertEqual(clear_run(str(self.root / "repeat_2" / "perf" / "no_such_run")), 0)
+        removed = clear_run(str(run), patterns=("split_*.json",))
+        self.assertGreaterEqual(removed, 1)
+        self.assertFalse(list(run.glob("split_*.json")))
+        self.assertTrue(list(run.glob("train_*.json")))
+
+    def test_fold_auroc_is_nan_for_one_class_and_the_auroc_otherwise(self):
+        from SORBET.baselines.evaluation import fold_auroc
+
+        self.assertTrue(np.isnan(fold_auroc([1, 1], [0.2, 0.9])))
+        self.assertEqual(fold_auroc([0, 1, 1], [0.1, 0.8, 0.7]), 1.0)
+        self.assertEqual(np.nanmean([fold_auroc([1, 1], [0.2, 0.9]), fold_auroc([0, 1], [0.9, 0.1])]), 0.0)

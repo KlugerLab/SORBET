@@ -73,6 +73,14 @@ class TestEnrichmentInputs(unittest.TestCase):
                 whole = load_collections(root, ["curated"], {"OLD": "NEW"}, primary="missing.txt")
             self.assertEqual(whole, {"curated": {"Primary": ["AKT1", "NEW"], "Secondary": ["TNF"]}})
             self.assertIn("tested as one", log.getvalue())
+            # No primary list, or a non-curated collection: kept whole, without the split.
+            for option in ("", None):
+                with self.subTest(primary=option):
+                    self.assertEqual(load_collections(root, ["curated"], {"OLD": "NEW"}, primary=option), whole)
+            (root / "h.all.v1.symbols.gmt").write_text("HALLMARK_X\tdesc\takt1\n", encoding="utf-8")
+            with redirect_stdout(StringIO()):
+                hallmark = load_collections(root, ["hallmark"])
+            self.assertEqual(hallmark, {"hallmark": {"HALLMARK_X": ["AKT1"]}})
 
     def test_duplicate_gene_set_names_are_rejected_across_files(self):
         with TemporaryDirectory() as directory:

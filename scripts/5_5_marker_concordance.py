@@ -24,11 +24,18 @@ default 10% of the markers, at least 5) with jaccard_random, its expectation for
 the markers in both top-k sets. Descriptive: the readouts use the same graphs and markers are correlated (no p values);
 the model and 4_3 readouts are fitted with the labels, so their agreement is in-sample.
 
+Overlap (with 3_5 and 5_2's files): are the combined model's k most important markers (3_5's
+attribution_stability_markers.csv, combined_rank <= k: the top 10% by the combined model's importance, not the
+stability over the cross-validation models) over-represented among the markers the kept sCCA components select on the
+cell side (a non-zero loading in any kept component, scca_loadings_x.csv and scca_null.csv)? One-sided hypergeometric
+test against the sCCA's markers (marker_agreement.selection_overlap); top markers outside the sCCA panel are left out.
+
 Outputs (the reasoning directory):
     statistics/marker_concordance_scores.csv    marker x readout scores
     statistics/marker_concordance.csv           per pair of readouts: n, k, rho, rho_abs, jaccard, jaccard_random,
                                                 sign_agreement, n_shared_top
     statistics/table_marker_concordance.tex     the pairs (rho, rho_abs, Jaccard and its random value)
+    statistics/marker_overlap_scca.csv          the overlap test: N, k, n, overlap, expected, ratio, p, the kept components
     plots/marker_concordance                    signed Spearman (green negative - purple positive) and top-k Jaccard
                                                 (grey scale) between the readouts, values printed
 
@@ -68,6 +75,27 @@ def by_marker(columns, values, markers) -> np.ndarray:
         m, _ = MA.split_column(c)
         if m is not None and m in pos: out[pos[m]] += v
     return out
+
+def overlap_test(F):
+    """The model's top-k markers among the sCCA's cell-side selection (module docstring, overlap): writes
+    statistics/marker_overlap_scca.csv; skipped with a message without 3_5's or 5_2's files
+    """
+    fps = [F('attribution_stability_markers.csv'), F('scca_loadings_x.csv'), F('scca_null.csv')]
+    miss = [os.path.basename(f) for f in fps if not os.path.exists(f)]
+    if miss: print(f'overlap test skipped: no {", ".join(miss)} (3_5, 5_2)'); return
+    att = list(csv.DictReader(open(fps[0]))); k = int(att[0]["k"])
+    top = [r["marker"] for r in att if int(float(r["combined_rank"])) <= k] # the combined model's k most important markers
+    kept = [r["component"] for r in csv.DictReader(open(fps[2])) if str(r["kept"]).strip() in ("1", "True", "true")]
+    lx = list(csv.DictReader(open(fps[1]))); universe = [r["marker"] for r in lx]
+    sel = [r["marker"] for r in lx if any(abs(float(r[c])) > 0 for c in kept)] # selected by any kept component
+    outside = [m for m in top if m not in set(universe)] # e.g. IMC channels left out of the sCCA
+    r = MA.selection_overlap([m for m in top if m in set(universe)], sel, universe)
+    row = {**r, "k_model": k, "top_outside_scca": len(outside), "kept_components": " ".join(kept), "n_models": att[0].get("n_models", "")}
+    with open(F('marker_overlap_scca.csv'), 'w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=list(row)); w.writeheader(); w.writerow({a: (f'{v:.4g}' if isinstance(v, float) else v) for a, v in row.items()})
+    print(f'overlap: {r["overlap"]} of the combined model\'s {r["k"]} most important markers among the {r["n"]} cell-side markers selected by '
+          f'{" ".join(kept) or "no component"} (of {r["N"]}; {r["expected"]:.1f} expected, hypergeometric p {r["p"]:.2g})'
+          + (f'; {len(outside)} of the top {k} not in the sCCA panel, left out' if outside else ''))
 
 if __name__ == '__main__':
     import argparse
@@ -127,6 +155,8 @@ if __name__ == '__main__':
             rs = [r for r in rows if r["group"] == g]
             put(f'niche {g}', [r["marker"] for r in rs], [float(r["t"]) for r in rs])
     elif opts.niche_groups != "none": print(f'no {nm} (4_3): niche readouts left out')
+
+    overlap_test(F)
 
     names = list(scores)
     assert len(names) >= 2, 'fewer than two readouts: nothing to compare'

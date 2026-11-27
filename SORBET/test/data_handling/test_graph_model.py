@@ -30,6 +30,12 @@ class TestOmicsGraph(unittest.TestCase):
         self.assertEqual(set(self.graph.get_khop_neighborhood(30, 1)), {10})
         self.assertEqual(set(self.graph.get_khop_neighborhood(30, 2)), {30, 10, 20})
 
+    def test_neighborhood_stops_when_the_component_is_exhausted(self):
+        # The component {30, 10, 20} is covered after two hops: more hops add nothing.
+        for k in (3, 6):
+            with self.subTest(k=k):
+                self.assertEqual(set(self.graph.get_khop_neighborhood(30, k)), {30, 10, 20})
+
     def test_hdf5_round_trip_preserves_node_data_and_label_shape(self):
         self.graph.set_node_data(np.array([[0.3], [0.1], [0.2]]), "scaled", ["scaled_marker"])
         with TemporaryDirectory() as directory:
@@ -61,6 +67,18 @@ class TestOmicsGraph(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not in node data doubled"):
             self.graph.get_marker("missing", node_mask_key="doubled")
 
+    def test_loading_a_file_with_cells_and_no_edge_is_refused(self):
+        import h5py
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "graph.h5"
+            dump_omicsgraph(self.graph, path)
+            with h5py.File(path, "r+") as stream:
+                del stream["edges"]
+                stream.create_dataset("edges", data=np.empty((0, 2), dtype=np.int64))
+            with self.assertRaisesRegex(ValueError, "3 cells and no edge"):
+                load_omicsgraph(path)
+
     def test_hdf5_graph_without_metadata_round_trips(self):
         graph = OmicsGraph([2, 1], [(2, 1)], np.array([[5], [7]]), ["a"], 0)
         with TemporaryDirectory() as directory:
@@ -87,3 +105,23 @@ class TestGraphFiles(unittest.TestCase):
                 (Path(directory) / name).touch()
             with self.assertRaisesRegex(AssertionError, "graph ids repeated"):
                 graph_files(directory)
+
+
+class TestFileDigest(unittest.TestCase):
+    def test_digest_is_the_sha256_of_the_content_whatever_the_name(self):
+        import hashlib
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from SORBET.data_handling import file_digest
+
+        with TemporaryDirectory() as tmp:
+            content = bytes(range(256)) * 9000  # more than one 1 MB chunk
+            first, second = Path(tmp) / "a.bin", Path(tmp) / "b.bin"
+            first.write_bytes(content)
+            second.write_bytes(content)
+            self.assertEqual(file_digest(str(first)), hashlib.sha256(content).hexdigest())
+            self.assertEqual(file_digest(first), file_digest(second))
+            second.write_bytes(content[:-1] + b"\x00")
+            self.assertNotEqual(file_digest(first), file_digest(second))
+

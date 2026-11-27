@@ -3,7 +3,7 @@
 
 The distances (--space): by default on 2_3's PCs (map): one PCA basis, fitted on the patches of one draw, its
 components chosen by parallel analysis (those above a column-permuted null), the cells and all patches projected onto
-it. As the paper's method (Euclidean distance on the leading PCs, one basis), with the components chosen against a
+it. As the original SORBET method (Euclidean distance on the leading PCs, one basis), with the components chosen against a
 null instead of an explained-variance cut-off; the components below the null are column-specific noise, which adds
 about the same to every distance and flattens the contrast IDWS reads (CosMx: half of the variance). Cells and
 patches share the one basis, so their coordinates are comparable.
@@ -15,8 +15,7 @@ the scores, the shares and the null alike, so a sample's weight does not grow wi
 holds the cell's own label fixed and permutes the other samples' labels (excluding a sample of the
 cell's own label shifts the remaining anchors' label mix against it; the null centres that out). --include_own_graph:
 every patch; a cell's 2-hop niche overlaps the patches containing it, so its own sample then decides the ranking at
-every p (the other samples' contributions are nearly equal across cells, so even a small own-sample weight orders them;
-scripts/REPRODUCE.md, Notes, IDWS).
+every p (the other samples' contributions are nearly equal across cells, so even a small own-sample weight orders them).
 
 Inference (sample_analysis): every cell's score is a weighted vote over the same 29-47 sample labels, so the cells are
 not independent tests and the per-cell q-values are descriptive. The tests are across samples: per sample, the excess
@@ -98,7 +97,7 @@ def _umap_axis(ax):
     frame(ax); ax.set_xticks([]); ax.set_yticks([]); ax.set_xlabel("UMAP 1"); ax.set_ylabel("UMAP 2")
 
 def plot_umap_embeddings(umap_coords: np.ndarray, values: dict, names: dict, output_dir: str = None, vlim: tuple = (-1, 1),
-        cbar_label: str = 'IDWS score', umap_parameter_sweep: str = 'idws_umap_sweep', umap_individual_plot: str = 'idws_umap_{0}'):
+        cbar_label: str = 'CPS', umap_parameter_sweep: str = 'idws_umap_sweep', umap_individual_plot: str = 'idws_umap_{0}'):
     """The cell UMAP coloured by a per-cell value for each p ({p: values}; LABEL_CMAP over vlim, high = near label-1
     tissue): a sweep over p (one shared colorbar) and (umap_individual_plot not None) one plot per p
     """
@@ -108,7 +107,7 @@ def plot_umap_embeddings(umap_coords: np.ndarray, values: dict, names: dict, out
     for i, p in enumerate(ps):
         ax = axes[0, i]
         sc = ax.scatter(umap_coords[:, 0], umap_coords[:, 1], c=values[p], cmap=LABEL_CMAP, s=s, vmin=vlim[0], vmax=vlim[1], linewidths=0, rasterized=True)
-        ax.set_title(f'p = {p:g}', fontsize=9); _umap_axis(ax)
+        ax.set_title(f'α = {p:g}', fontsize=9); _umap_axis(ax)
     label_colorbar(fig, sc, axes, cbar_label, names, shrink=0.8, pad=0.02)
     _save(fig, output_dir, umap_parameter_sweep)
 
@@ -116,7 +115,7 @@ def plot_umap_embeddings(umap_coords: np.ndarray, values: dict, names: dict, out
     for p in ps:
         fig, ax = plt.subplots(figsize=(4.2, 3.6))
         sc = ax.scatter(umap_coords[:, 0], umap_coords[:, 1], c=values[p], cmap=LABEL_CMAP, s=s, vmin=vlim[0], vmax=vlim[1], linewidths=0, rasterized=True)
-        ax.set_title(f'p = {p:g}', fontsize=9); _umap_axis(ax)
+        ax.set_title(f'α = {p:g}', fontsize=9); _umap_axis(ax)
         label_colorbar(fig, sc, ax, cbar_label, names, shrink=0.8)
         _save(fig, output_dir, umap_individual_plot.format(f'{p:g}'))
 
@@ -140,7 +139,7 @@ def plot_distance_diagnostic(cell_coords: np.ndarray, patch_coords: np.ndarray, 
     bins = np.linspace(0, np.quantile(np.concatenate([dc, dp]), 0.99), 60)
     ax.hist(dc, bins=bins, alpha=0.6, density=True, color=POS, label=f'Cell → nearest patch of another sample (median {np.median(dc):.3g})')
     ax.hist(dp, bins=bins, alpha=0.6, density=True, color=NEG, label=f'Patch → nearest patch of another sample (median {np.median(dp):.3g})')
-    ax.set(xlabel='Distance (IDWS space)', ylabel='Density'); frame(ax)
+    ax.set(xlabel='Distance (CPS space)', ylabel='Density'); frame(ax)
     ax.legend(fontsize=7, frameon=False, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=1)
     _save(fig, output_dir, name)
     return float(np.median(dc)), float(np.median(dp))
@@ -238,8 +237,8 @@ def sample_analysis(record, cells: dict, scores: dict, info: dict, opts):
         ax.set_xscale('log'); ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
         ax.set_xlim(min(ps) / 1.6, max(ps) * 1.6)
     ax.set_xticks(ps); ax.set_xticklabels([f'{x:g}' for x in ps])
-    ax.set(xlabel='Distance exponent p', ylabel='AUROC of the sample excess', ylim=(0, 1),
-           title='IDWS: ' + ('other samples only' if excl else 'all anchors'))
+    ax.set(xlabel='Distance exponent α', ylabel='AUROC of the sample excess', ylim=(0, 1),
+           title='CPS: ' + ('other samples only' if excl else 'all anchors'))
     ax.title.set_fontsize(9); frame(ax)
     _save(fig, record.plots_dir, 'idws_sample_auroc')
     names = label_names(opts.label_names, opts.reasoning_dir)
@@ -254,9 +253,9 @@ def sample_analysis(record, cells: dict, scores: dict, info: dict, opts):
         # label-1-like than the rest of their sample in label-1 samples than in label-0 samples
         im = ax.imshow(A, aspect='auto', cmap=LABEL_CMAP, vmin=-1, vmax=1)
         for i, j in zip(*np.where(Qm < 0.05)): ax.text(j, i, '*', ha='center', va='center', fontsize=9)
-        ax.set_xticks(range(len(pp))); ax.set_xticklabels([f'{x:g}' for x in pp]); ax.set_xlabel('Distance exponent p')
+        ax.set_xticks(range(len(pp))); ax.set_xticklabels([f'{x:g}' for x in pp]); ax.set_xlabel('Distance exponent α')
         ax.set_yticks(range(len(gs))); ax.set_yticklabels([state_name(g) for g in gs], fontsize=7)
-        label_colorbar(fig, im, ax, f"Cliff's delta vs own sample\n({names[1]} vs {names[0]})", names, shrink=0.8)
+        label_colorbar(fig, im, ax, f"Within-tissue contrast, Cliff's δ\n({names[1]} vs {names[0]})", names, shrink=0.8)
         ax.set_title(f'Within-sample contrast per {kind}\n(*: q < 0.05)', fontsize=9)
         _save(fig, record.plots_dir, f'idws_relative_{kind}s')
 
@@ -373,7 +372,7 @@ if __name__=='__main__':
     # maps: z (the score against its null) per p, and the raw scores' sweep (near the label base rate at small p)
     names = label_names(opts.label_names, opts.reasoning_dir)
     if bool(info["null"]):
-        plot_umap_embeddings(umap_coords, {p: o["z"] for p, o in scores.items()}, names, record.plots_dir, vlim=(-3, 3), cbar_label='IDWS z',
+        plot_umap_embeddings(umap_coords, {p: o["z"] for p, o in scores.items()}, names, record.plots_dir, vlim=(-3, 3), cbar_label='CPS z',
                 umap_parameter_sweep='idws_z_umap_sweep', umap_individual_plot='idws_z_umap_{0}')
     plot_umap_embeddings(umap_coords, {p: o["score"] for p, o in scores.items()}, names, record.plots_dir,
             vlim=score_limits(info["graph_values"]) if bool(info["null"]) else (-1, 1), umap_individual_plot=None)

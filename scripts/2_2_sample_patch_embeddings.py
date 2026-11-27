@@ -11,7 +11,7 @@ A single cell as a "one-cell patch" sits off the patch distribution: the patches
 (max / q90 / q75), which for one cell equal its own value, far below the maximum of ~25 cells; the cells are shifted
 along that "fewer cells" direction (CosMx: -1.2 SD, every cell's logit ~ +10 for both labels). The 2-hop niche (~19
 cells, the cell included) is pooled as the model pools a patch: shift within 0.2 SD and per-row AUROCs at the patches'
-on IMC, CosMx and CODEX (2026-11-06; 1 hop leaves CosMx at -0.5 SD).
+on IMC, CosMx and CODEX (1 hop leaves CosMx at -0.5 SD).
 
 The dataset is rebuilt from the data options saved with the model (the same graphs, standardization and partition
 banks); --graphs_dirpath / --locations / --learning_dirpath override saved paths (e.g. on another machine).

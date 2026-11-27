@@ -85,16 +85,26 @@ class CountPseudobulk(GraphBaseline):
         self.normalization_key = normalization_key
         self.C = C
 
-    def _genes(self, graph) -> np.ndarray:
-        """Return the raw counts of a graph without control probes."""
-        names, X = graph.get_node_data(self.normalization_key)
-        X = np.asarray(X)[:, [i for i, n in enumerate(names) if not str(n).startswith(CONTROL_PROBES)]]
-        assert X.min() >= 0 and np.allclose(X, np.round(X)), f'{self.normalization_key}: not raw counts (negative or non-integer values)'
-        return X
+    @staticmethod
+    def retained_panel(names):
+        """Original column index to unique gene name after excluding control probes."""
+        kept = {i: str(n) for i, n in enumerate(names) if not str(n).startswith(CONTROL_PROBES)}
+        if not kept or len(set(kept.values())) != len(kept):
+            raise ValueError("Count pseudobulk requires a nonempty panel of unique retained marker names")
+        return kept
 
     def _samples(self, graphs) -> List[GraphSample]:
         """Convert OmicsGraph objects to samples of checked raw counts."""
-        return [to_sample(g, self._genes) for g in graphs]
+        samples = []
+        for graph in graphs:
+            names, counts = graph.get_node_data(self.normalization_key)
+            panel = self.retained_panel(names)
+            x = np.asarray(counts)[:, list(panel)]
+            assert x.min() >= 0 and np.allclose(x, np.round(x)), f'{self.normalization_key}: not raw counts (negative or non-integer values)'
+            sample = to_sample(graph, lambda _: x)
+            sample.markers = tuple(panel.values())
+            samples.append(sample)
+        return samples
 
     def features(self, samples: List[GraphSample]) -> np.ndarray:
         """Return one row of log2 counts per million per prepared sample.
@@ -107,16 +117,31 @@ class CountPseudobulk(GraphBaseline):
             samples: Prepared samples.
 
         Returns:
-            Array of shape (n_samples, n_genes), with columns in the retained
-            gene order.
+            Array of shape (n_samples, n_genes). Named samples follow the
+            first training graph's retained gene order, including at prediction.
         """
-        S = np.vstack([s.x.sum(0) for s in samples])
+        reference = getattr(self, 'markers_', samples[0].markers)
+        totals = []
+        for sample in samples:
+            counts = sample.x.sum(0)
+            if sample.markers is not None and (len(sample.markers) != len(counts) or len(set(sample.markers)) != len(counts)):
+                raise ValueError("Count pseudobulk requires one unique marker name per column")
+            if sample.markers != reference:
+                if reference is None or sample.markers is None or set(sample.markers) != set(reference):
+                    raise ValueError("Count pseudobulk marker panel differs from the fitted panel")
+                columns = {name: i for i, name in enumerate(sample.markers)}
+                counts = counts[[columns[name] for name in reference]]
+            totals.append(counts)
+        S = np.vstack(totals)
         return np.log2((S + 0.5) / (S.sum(1, keepdims=True) + 1) * 1e6)
 
     def _fit(self, samples: List[GraphSample], y: np.ndarray):
         """Fit the logistic regression on the log2 counts per million."""
+        self.markers_ = samples[0].markers
         self.model_ = standardized_logistic(self.C).fit(self.features(samples), y)
 
     def _predict(self, samples: List[GraphSample]) -> np.ndarray:
         """Return P(label 1) for each prepared sample."""
+        if not hasattr(self, "markers_") and any(s.markers is not None for s in samples):
+            raise ValueError("Legacy count-pseudobulk estimator has no fitted marker panel; refit it before scoring named graphs")
         return self.model_.predict_proba(self.features(samples))[:, 1]

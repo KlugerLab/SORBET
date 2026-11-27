@@ -304,6 +304,9 @@ def load_omicsgraph(fpath: str) -> OmicsGraph:
         vertex_lst = ifile["vertices"][:]
         edge_lst = ifile["edges"][:]
         graph_label = ifile["graph_label"][:]
+        if len(vertex_lst) and len(edge_lst) == 0:
+            raise ValueError(f"{fpath}: {len(vertex_lst)} cells and no edge. Cells without an edge are dropped, "
+                             f"so the graph would be empty; rebuild it or leave the file out.")
 
         _data = ifile[f'/node_data/{KEY_unnormalized_data}/data'][:]
         _markers = convert_to_strings(ifile[f'/node_data/{KEY_unnormalized_data}/markers'][:])
@@ -356,3 +359,23 @@ def dump_omicsgraph(input_graph: OmicsGraph, fpath: str) -> None:
             _markers, _data = input_graph.get_node_data(key)
             node_data_subgroup.create_dataset("markers", data=list(_markers))
             node_data_subgroup.create_dataset("data", data=_data)
+
+def file_digest(path: str) -> str:
+    """Return the SHA-256 hex digest of a file's content.
+
+    The file is read in chunks of 1 MB, so large files are not loaded into
+    memory. Two files with the same digest have the same content, whatever
+    their names or modification times.
+
+    Args:
+        path: File to hash.
+
+    Returns:
+        Hex digest of 64 characters.
+    """
+    import hashlib
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()

@@ -2,10 +2,12 @@
 label and by sample.
 
 The PCs kept (--n_pcs): by default Horn's parallel analysis, the leading components whose eigenvalue exceeds the 95th
-percentile of the same PCA on data with each column permuted independently (5 permutations; the columns' variances
-kept, their correlations removed): the components with structure beyond each column's own noise. On the draw-0
-patches (2026-11-06): IMC 9 PCs (0.80 of the variance), CosMx 64 (0.48: its sparse counts leave about half the
-variance as gene-specific noise, which no component compresses), CODEX 8 (0.69). "variance": the fewest reaching 95%.
+percentile of the same PCA on data with each column permuted independently (--n_null permutations, default 100;
+the columns' variances kept, their correlations removed): the components with structure beyond each
+column's own noise. The reported maps (100 permutations, draw-0 patches): IMC 4 PCs, CosMx 60 (about half its variance:
+its sparse counts leave about half the variance as gene-specific noise, which no component compresses), CODEX 7.
+"variance": the fewest reaching 95%. --pa_check: only the counts with 5 and with --n_null permutations on the map's
+patches, against the saved map (nothing written).
 
 The map is the patches' (default): the PCA and the UMAPs are fitted on the patches of one partition draw (--map_draw,
 default 0: they do not overlap), and the other draws' patches and the cell rows (by default each cell's 2-hop niche
@@ -21,11 +23,14 @@ each sample. --own_cell_umap: that UMAP instead (the cells' own PCA and UMAP fit
 Outputs (the reasoning directory): embeddings/cell_niche_embedding_dimred_coords.npz and
 subgraph_embedding_dimred_coords.npz (PCA, UMAP_<k>; 3_1 plots the IDWS on the cells' UMAP_<k>), and the PCA / UMAP
 plots (cell_niche_*: the cells on the patch map, unless --own_cell_umap): *_pca_explained_variance_ratio (the data's
-eigenvalues black, the permutation null black dashed, the cut-off dark grey dotted), *_pca_top_k_components (PC pairs
+eigenvalues black, the permutation null black dashed, the cut-off dark grey dotted; its values in
+statistics/<id>_pca_explained_variance.csv), *_pca_top_k_components (PC pairs
 as density), *_umap_parameter_sweep (the map per n_neighbors), *_umap_k_<k> (label 1 red, label 0 blue, named by
 --label_names (default from the dataset in the path); samples in qualitative colours, no per-sample legend).
 
-Usage (from the repository root): python3 scripts/2_3_plot_cell_subgraph_embeddings.py REASONING_DIR [--n_pcs parallel] [--own_cell_umap]
+Usage (from the repository root): python3 scripts/2_3_plot_cell_subgraph_embeddings.py REASONING_DIR [--n_pcs parallel] [--n_null 100] [--own_cell_umap]
+    python3 scripts/2_3_plot_cell_subgraph_embeddings.py REASONING_DIR --pa_check     # the counts with 5 and 100 permutations only
+    python3 scripts/2_3_plot_cell_subgraph_embeddings.py REASONING_DIR --variance_only  # the explained-variance panel and CSV only
     [--label_names NDB DCB]
 """
 import os
@@ -33,6 +38,7 @@ import re
 import sys
 
 import numpy as np
+import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -44,25 +50,61 @@ import SORBET.reasoning as reasoning
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _style import COLOR, DARK_GREY, frame, natural_key, refline, qualitative, add_label_args, label_names as dataset_label_names
 
-def parallel_analysis(embedding: np.ndarray, k: int, n_null: int = 5, quantile: float = 95, seed: int = 0) -> np.ndarray:
-    """Horn's parallel analysis (permutation form; Horn 1965, Buja & Eyuboglu 1992): the eigenvalues of the PCA after
-    each column is permuted independently (the columns' variances kept, their correlations removed), per component the
-    quantile over n_null permutations; components above it carry structure beyond each column's own noise
+N_NULL = 100 # permutations of the parallel analysis (--pa_check compares the first 5 with all)
+
+def parallel_null(embedding: np.ndarray, k: int, n_null: int = N_NULL, seed: int = 0) -> np.ndarray:
+    """The eigenvalues (n_null x k) of the PCA after each column is permuted independently (the columns' variances
+    kept, their correlations removed). One generator for all permutations, so the first n of a longer run are the
+    permutations of a run with n_null = n
     """
     rng = np.random.default_rng(seed)
     solver = 'randomized' if k < min(embedding.shape) else 'full'
-    null = [PCA(n_components=k, svd_solver=solver, random_state=seed).fit(
-            np.column_stack([rng.permutation(embedding[:, j]) for j in range(embedding.shape[1])])).explained_variance_ for _ in range(n_null)]
-    return np.percentile(np.array(null), quantile, axis=0)
+    return np.array([PCA(n_components=k, svd_solver=solver, random_state=seed).fit(
+            np.column_stack([rng.permutation(embedding[:, j]) for j in range(embedding.shape[1])])).explained_variance_ for _ in range(n_null)])
+
+def parallel_analysis(embedding: np.ndarray, k: int, n_null: int = N_NULL, quantile: float = 95, seed: int = 0) -> np.ndarray:
+    """Horn's parallel analysis (permutation form; Horn 1965, Buja & Eyuboglu 1992): per component the quantile of the
+    eigenvalues over n_null column permutations (parallel_null); components above it carry structure beyond each
+    column's own noise
+    """
+    return np.percentile(parallel_null(embedding, k, n_null, seed), quantile, axis=0)
+
+def n_above(ev: np.ndarray, null: np.ndarray, n_pcs_min: int = 2) -> int:
+    """The leading run of components whose eigenvalue exceeds the null's, at least n_pcs_min (and at most all)"""
+    above = ev > null
+    n_sel = int(np.argmin(above)) if not above.all() else len(ev)
+    return min(len(ev), max(n_pcs_min, n_sel))
+
+def pa_check(embedding: np.ndarray, embedding_id: str, n_null: int, max_components: int = 300, n_pcs_min: int = 2,
+             quantile: float = 95, stored: int = None) -> dict:
+    """--pa_check: the PCs kept by the parallel analysis with the first 5 permutations
+    and with all n_null, on the same PCA (nothing written). stored: the PCs of the saved map, for comparison
+    """
+    k = min(max_components, *embedding.shape)
+    ev = PCA(n_components=k, svd_solver='randomized' if k < min(embedding.shape) else 'full', random_state=0).fit(embedding).explained_variance_
+    null = parallel_null(embedding, k, n_null)
+    out = {n: n_above(ev, np.percentile(null[:n], quantile, axis=0), n_pcs_min) for n in sorted({min(5, n_null), n_null})}
+    margin = {n: float(ev[out[n]] / np.percentile(null[:n], quantile, axis=0)[out[n]]) if out[n] < k else np.nan for n in out}
+    print(f'{embedding_id}: {embedding.shape[0]} rows x {embedding.shape[1]} columns; PCs kept by parallel analysis: '
+          + ', '.join(f'{n} permutations {c} (first PC dropped at {margin[n]:.3f} x its null)' for n, c in out.items())
+          + (f'; the saved map has {stored}' if stored is not None else ''))
+    if stored is not None and stored not in out.values():
+        print(f'  NOTE: the saved map ({stored} PCs) matches neither count: it was fitted on other embeddings or with another --n_null')
+    elif stored is not None and stored != out[n_null]:
+        print(f'  NOTE: the saved map ({stored} PCs) is the {min(5, n_null)}-permutation count; refit it for {out[n_null]} PCs ({n_null} permutations)')
+    if len(set(out.values())) > 1: print(f'  CHANGED: {out[min(5, n_null)]} -> {out[n_null]} PCs; the maps and every CPS result read them (3_1 onward)')
+    return out
 
 def plot_principal_components(embedding: np.ndarray, embedding_id: str, n_pcs: str = "parallel", n_pcs_min: int = 2,
-        explained_variance_min: float = 0.95, max_components: int = 300, n_null: int = 5, output_dir: str = None,
+        explained_variance_min: float = 0.95, max_components: int = 300, n_null: int = N_NULL, output_dir: str = None,
         explained_variance_fmt: str = '{0}_pca_explained_variance_ratio',
-        plot_top_k: int = 5, top_k_fmt: str = '{0}_pca_top_k_components'):
+        plot_top_k: int = 5, top_k_fmt: str = '{0}_pca_top_k_components', statistics_dir: str = None):
     """The principal components of the input embedding (at most max_components computed) and the number kept:
     n_pcs "parallel" (default): the leading components whose eigenvalue exceeds the 95th percentile of n_null
     permutation nulls (parallel_analysis); "variance": the fewest reaching explained_variance_min (all computed ones if
-    not reached); an integer: that many. At least n_pcs_min. Returns (the kept components, the PCA, their number)
+    not reached); an integer: that many. At least n_pcs_min. Returns (the kept components, the PCA, their number).
+    With statistics_dir: the plotted values as <statistics_dir>/<embedding_id>_pca_explained_variance.csv (per component:
+    eigenvalue, explained variance ratio, cumulative, the null's 95th percentile as eigenvalue and as ratio, kept)
     """
     print(f'Starting PCA computation for {embedding_id}')
     k = min(max_components, *embedding.shape) # the leading components only (randomized; the full SVD is costly at scale)
@@ -73,8 +115,7 @@ def plot_principal_components(embedding: np.ndarray, embedding_id: str, n_pcs: s
     null = None
     if str(n_pcs) == "parallel":
         null = parallel_analysis(embedding, k, n_null)
-        above = ev > null
-        n_sel = int(np.argmin(above)) if not above.all() else k # the leading run above the null
+        n_sel = n_above(ev, null, 1) # the leading run above the null (n_pcs_min below)
         rule = f'parallel analysis ({n_null} column permutations, 95th percentile)'
     elif str(n_pcs) == "variance":
         n_sel = next((i + 1 for i, c in enumerate(cum) if c >= explained_variance_min), k)
@@ -104,6 +145,12 @@ def plot_principal_components(embedding: np.ndarray, embedding_id: str, n_pcs: s
     frame(ax)
     print(f'{embedding_id}: {embedding.shape[1]} columns; {k} PCs computed ({cum[-1]:.3f} of the variance); {n_sel} kept by {rule} ({cum[n_sel - 1]:.3f})')
 
+    if statistics_dir is not None: # the values of the explained-variance panel (Source Data)
+        tv = ev[0] / evr[0] # total variance of the embedding
+        pd.DataFrame({"component": pcs_x, "eigenvalue": ev, "explained_variance_ratio": evr, "cumulative": cum,
+                      "null_q95_eigenvalue": null if null is not None else np.nan, "null_q95_ratio": null / tv if null is not None else np.nan,
+                      "kept": (pcs_x <= n_sel).astype(int)}).assign(rule=rule).to_csv(
+            os.path.join(statistics_dir, f'{embedding_id}_pca_explained_variance.csv'), index=False, float_format='%.6g')
     if output_dir is not None:
         ofile = os.path.join(output_dir, explained_variance_fmt.format(embedding_id))
         fig.savefig(f'{ofile}.svg', format="svg", bbox_inches='tight', transparent=True)
@@ -230,6 +277,12 @@ if __name__=='__main__':
     add_label_args(parser)
     parser.add_argument("--map_draw", type=int, default=0, help="The partition draw whose patches the map is fitted on (default 0: "
                         "non-overlapping patches; -1: every draw, whose overlapping patches cluster by sample)")
+    parser.add_argument("--n_null", type=int, default=N_NULL, help="Column permutations of the parallel analysis (default %(default)s)")
+    parser.add_argument("--pa_check", action="store_true", help="Only print the PCs kept by the parallel analysis with 5 and with --n_null "
+                        "permutations on the map's patches, against the saved map (nothing written; no UMAP)")
+    parser.add_argument("--variance_only", action="store_true", help="Only the explained-variance panel and its CSV "
+                        "(statistics/subgraph_pca_explained_variance.csv) on the map's patches, checked against the saved map's PCs "
+                        "(the map and the UMAPs are not refitted)")
     opts = parser.parse_args()
     names = dataset_label_names(opts.label_names, opts.reasoning_dir)
     
@@ -239,16 +292,40 @@ if __name__=='__main__':
     patches, patch_labels, patch_ids, _ = reasoning.load_model_precomputed_embedding(record.subgraph_embedding_file)
     cells, patches = cells.astype(float), patches.astype(float)
 
+    if opts.variance_only: # the explained-variance panel and its CSV, on the map's patches; the saved map is not touched
+        assert not opts.own_cell_umap, '--variance_only: the patch map only'
+        draws = np.load(record.subgraph_embedding_file)["draws"]
+        fit = draws == (opts.map_draw if opts.map_draw >= 0 else draws)
+        fp = os.path.join(opts.reasoning_dir, record.embeddings_dir, opts.embedding_coordinates_filename.format("subgraph"))
+        stored = int(np.load(fp)["PCA"].shape[1]) if os.path.isfile(fp) else None
+        _, _, n = plot_principal_components(patches[fit], "subgraph", n_pcs=opts.n_pcs, n_null=opts.n_null, output_dir=record.plots_dir,
+                                            statistics_dir=record.statistics_dir)
+        print(f'-> {record.statistics_dir}/subgraph_pca_explained_variance.csv; {n} PCs kept'
+              + ('' if stored is None else f' (the saved map: {stored}' + (')' if stored == n else '; DIFFERENT: the map was fitted on other embeddings or settings)')))
+        raise SystemExit(0 if stored in (None, n) else 1)
+
+    if opts.pa_check:
+        assert not opts.own_cell_umap, '--pa_check: the patch map only'
+        draws = np.load(record.subgraph_embedding_file)["draws"]
+        fit = draws == (opts.map_draw if opts.map_draw >= 0 else draws)
+        fp = os.path.join(opts.reasoning_dir, record.embeddings_dir, opts.embedding_coordinates_filename.format("subgraph"))
+        stored = int(np.load(fp)["PCA"].shape[1]) if os.path.isfile(fp) else None
+        pa_check(patches[fit], "subgraph", opts.n_null, stored=stored)
+        raise SystemExit(0)
+
     if opts.own_cell_umap: # each its own PCA and UMAPs (the cells: one island per sample, see the module docstring)
-        cell_pcs, _, n_cells = plot_principal_components(cells, "cell_niche", n_pcs=opts.n_pcs, output_dir=record.plots_dir)
+        cell_pcs, _, n_cells = plot_principal_components(cells, "cell_niche", n_pcs=opts.n_pcs, n_null=opts.n_null, output_dir=record.plots_dir,
+                                                         statistics_dir=record.statistics_dir)
         save("cell_niche", {"PCA": cell_pcs, **{f'UMAP_{k}': v for k, v in plot_umap_embeddings(cell_pcs, "cell_niche", cell_labels, cell_ids, output_dir=record.plots_dir, label_names=names).items()}})
-        patch_pcs, _, _ = plot_principal_components(patches, "subgraph", n_pcs=opts.n_pcs, output_dir=record.plots_dir)
+        patch_pcs, _, _ = plot_principal_components(patches, "subgraph", n_pcs=opts.n_pcs, n_null=opts.n_null, output_dir=record.plots_dir,
+                                                    statistics_dir=record.statistics_dir)
         save("subgraph", {"PCA": patch_pcs, **{f'UMAP_{k}': v for k, v in plot_umap_embeddings(patch_pcs, "subgraph", patch_labels, patch_ids, output_dir=record.plots_dir, label_names=names).items()}})
     else: # the map of one draw's patches; the other draws' patches and the cells placed onto it
         draws = np.load(record.subgraph_embedding_file)["draws"]
         fit = draws == (opts.map_draw if opts.map_draw >= 0 else draws) # --map_draw -1: every draw
         print(f'the map: the {int(fit.sum())} patches of ' + (f'draw {opts.map_draw}' if opts.map_draw >= 0 else 'every draw') + f' (of {len(patches)})')
-        _, pca, n = plot_principal_components(patches[fit], "subgraph", n_pcs=opts.n_pcs, output_dir=record.plots_dir)
+        _, pca, n = plot_principal_components(patches[fit], "subgraph", n_pcs=opts.n_pcs, n_null=opts.n_null, output_dir=record.plots_dir,
+                                              statistics_dir=record.statistics_dir)
         patch_pcs, cell_pcs = pca.transform(patches)[:, :n], pca.transform(cells)[:, :n]
         sub = np.random.default_rng(0).choice(len(cells), min(len(cells), 20000), replace=False) # (memory: CosMx has 2,880 columns)
         share = 1 - ((cells[sub] - pca.mean_) - cell_pcs[sub] @ pca.components_[:n]).var(0).sum() / cells[sub].var(0).sum()

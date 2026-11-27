@@ -27,13 +27,14 @@ CMD="$PY $SCRIPTS/1_1_fit_sgc_model.py $L $G $KEY $NAME $LOC --graph $GRAPH $EXT
 
 source "$(dirname "${BASH_SOURCE[0]}")/gpu_pool.sh" # gpu_pool JOBFILE LOGDIR "SLOTS"
 
+POOL_FAILED=0 # a failed fit: the summary still runs (it shows what exists), then the script exits non-zero
 if [ -z "${SUMMARY_ONLY:-}" ]; then
     echo "== $NAME: $CMD --seed $SEEDS --repeats $REPEATS"
     if [ -n "${GPUS:-}" ]; then
         LOGDIR=${LOGDIR:-$LOGS/${NAME}_$(date +%Y%m%d_%H%M%S)}; mkdir -p $LOGDIR
         JOBS=$LOGDIR/jobs.txt; : > $JOBS
         for sd in $SEEDS; do for r in $REPEATS; do echo "${NAME}_s${sd}_r${r}|$CMD --seed $sd --repeats $r" >> $JOBS; done; done
-        gpu_pool $JOBS $LOGDIR "$GPUS" || echo "== some jobs failed (see above); the summary below is incomplete"
+        gpu_pool $JOBS $LOGDIR "$GPUS" || { POOL_FAILED=1; echo "== some jobs failed (see above); the summary below is incomplete"; }
     else
         $CMD --seed $SEEDS --repeats $REPEATS 2>&1 | { grep -v "it/s" || true; } || { echo "== the fit failed"; exit 1; }
     fi
@@ -43,5 +44,9 @@ echo
 for c in $C; do # the summary of each C: the model (f) with its metrics, and the uncalibrated patch mean (p) against it
     c=$(awk -v c=$c 'BEGIN {printf "%g", c}') # as the run names (Python's {C:g})
     $PY $SCRIPTS/1_3_summarize_ablation.py $L --reference "f|$MODEL|${NAME}_f_s{seed}_C${c}" --rows "p|$MODEL|${NAME}_p_s{seed}_C${c}" \
-        --seeds $SEEDS --title "$NAME ($DATASET), C $c, repeats $REPEATS"
+        --seeds $SEEDS --title "$NAME ($DATASET), C $c, repeats $REPEATS" || POOL_FAILED=1
 done
+if [ $POOL_FAILED -ne 0 ]; then
+    echo "== FAILED: some fits or a summary did not finish. Runs of the same name from an earlier fit may still be on disk and are in the summary above; refit before using it"
+    exit 1
+fi

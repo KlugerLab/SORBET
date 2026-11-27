@@ -2,7 +2,7 @@
 splits as the models. No marker selection on the labels: the biomarkers are fixed in advance, and so is the direction of
 every AUROC (higher -> label 1: DCB on IMC, PR / CR on CosMx, CLR on CODEX): the per-split logistic regressions keep it
 (--direction fixed, the default; a biomarker associated with the other label in a cohort then scores below 0.5).
---direction learned lets each regression learn its sign from its training graphs (the rows before 2026-11-18): a
+--direction learned lets each regression learn its sign from its training graphs: a
 biomarker at chance then scores below 0.5 (the sign learned on the training graphs is wrong on the test graphs more
 often than not) and one associated with the other label above it, so the row is a one-feature model, not the biomarker.
 
@@ -16,18 +16,22 @@ Biomarkers (per dataset; a missing marker is skipped with a message):
                                                               then the mean over the genes (genes missing from the panel left out; genes
                                                               and panel names matched as HGNC symbols, resources/gene_sets/
                                                               hgnc_symbol_map.tsv, as the enrichment scripts)
-            mif_cd3 (--mif): CD3 AQUA score of the multiplex IF on another section (TMA 376_1; clinical metadata, per
-            patient; only the FOVs with a value)
 Scores:
     protein _frac  share of the graph's cells above a positivity threshold: Otsu's threshold of the transformed values
-                   over all cells of all graphs (label-free, like the z-score of the models; reported)
+                   over the cells of the fitting graphs (below)
     protein _mean  mean transformed value per cell
     transforms     raw values (not the per-graph scaled keys of the models, which remove abundance differences between
                    graphs): IMC asinh(x / 5), CODEX log(max(x, 0) + 100), CosMx stains log(1 + max(x, 0))
+    fitting graphs the cohort-level steps (the Otsu threshold of _frac; each signature gene's mean and SD across graphs)
+                   are label-free but use the graphs they are estimated on. In the per-split regressions (2. below) they
+                   are refit in every fold on its train + val graphs and applied to its test graphs, so no test graph
+                   enters its own score (RefitScore). The AUROC on all graphs (1. below) is descriptive and fits them on
+                   every graph. The other scores use only the graph they score.
 Evaluation:
     1. the score itself on all graphs: AUROC (direction fixed), with a bootstrap 95% CI over graphs
     2. per split record (repeat_*/data_split.json), a one-feature logistic regression (standardized, C 1) fit on each
-       fold's train + val graphs, predicting its test graphs, with the slope kept positive (--direction fixed: a fit
+       fold's train + val graphs (the score's cohort-level step refit on them), predicting its test graphs, with the
+       slope kept positive (--direction fixed: a fit
        with a slope below SLOPE_FLOOR gets that slope and the training label rate as its intercept, the constrained
        optimum up to the floor; the test graphs are then ranked by the score itself in every fold, and the probabilities
        are near the label rate): written as run <prefix>_<biomarker> in the perf format, so
@@ -35,7 +39,7 @@ Evaluation:
 
 Usage (from the repository root):
     python3 scripts/1_4_clinical_biomarker.py imc
-    python3 scripts/1_4_clinical_biomarker.py cosmx --mif
+    python3 scripts/1_4_clinical_biomarker.py cosmx
     python3 scripts/1_4_clinical_biomarker.py cosmx --learning_dir outputs/CosMx/learning_slides/   # other splits
 """
 import argparse
@@ -50,7 +54,7 @@ from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from SORBET.baselines.evaluation import write_perf
+from SORBET.baselines.evaluation import write_perf, clear_run
 from SORBET.data_handling import load_symbol_map, harmonize, graph_files # biomarker genes and panel names both read as HGNC symbols
 
 IFNG6 = ["IFNG", "STAT1", "IDO1", "CXCL9", "CXCL10", "HLA-DRA"]
@@ -98,25 +102,53 @@ def find_marker(graph: dict, candidates: list):
     return None
 
 def otsu(values: np.ndarray, bins: int = 256) -> float:
-    """Otsu's threshold (maximal between-class variance) of a histogram of the values"""
+    """Otsu's threshold (maximal between-class variance) of a histogram of the values: the midpoint of the last bin of
+    the lower class (256 bins, so within half of 1 / 256 of the range of the bin's upper edge)"""
     hist, edges = np.histogram(values, bins=bins)
     mids = (edges[:-1] + edges[1:]) / 2
     w0 = np.cumsum(hist); w1 = w0[-1] - w0
     m0 = np.cumsum(hist * mids) / np.maximum(w0, 1); m1 = (np.sum(hist * mids) - np.cumsum(hist * mids)) / np.maximum(w1, 1)
     return float(mids[np.argmax(w0 * w1 * (m0 - m1) ** 2)])
 
+class RefitScore:
+    """A score with a cohort-level step (module docstring, fitting graphs): score(fit_ids) -> {graph: score} for every
+    graph, the step estimated on the graphs fit_ids only. fit(data, fit_ids) -> ({graph: score}, the fitted step's value
+    for the log); the steps of every call are kept in .steps (the first call of main: all graphs)
+    """
+    def __init__(self, data: dict, fit, step_name: str):
+        self.data, self.fit, self.step_name, self.steps = data, fit, step_name, []
+        self.graphs = sorted(data)
+
+    def __call__(self, fit_ids) -> dict:
+        assert fit_ids, 'no fitting graphs'
+        values, step = self.fit(self.data, list(fit_ids))
+        self.steps.append(step)
+        return values
+
+def score_on(score, fit_ids) -> dict:
+    """{graph: value} of a score: a RefitScore fitted on fit_ids, or a fixed {graph: value} as it is"""
+    return score(fit_ids) if isinstance(score, RefitScore) else score
+
+def score_graphs(score) -> list:
+    """The graphs a score is defined for"""
+    return score.graphs if isinstance(score, RefitScore) else sorted(score)
+
+def fit_frac(values: dict, fit_ids: list) -> tuple:
+    """Share of each graph's cells above Otsu's threshold of the cells of the graphs fit_ids; and the threshold"""
+    t = otsu(np.concatenate([values[gi] for gi in fit_ids]))
+    return {gi: float(np.mean(v > t)) for gi, v in values.items()}, t
+
 def protein_scores(graphs: dict, name: str, candidates: list, transform) -> dict:
-    """{name_frac: {graph: score}, name_mean: ...} (see module docstring)"""
+    """{name_frac: RefitScore (the Otsu threshold), name_mean: {graph: score}} (see module docstring)"""
     loc = {gi: find_marker(g, candidates) for gi, g in graphs.items()}
     if any(v is None for v in loc.values()):
         print(f'{name}: no marker matches {candidates} in {sum(v is None for v in loc.values())} graphs; skipped'); return {}
     values = {gi: transform(np.asarray(g[loc[gi][0]][1][:, loc[gi][1]], dtype=np.float64)) for gi, g in graphs.items()}
-    t = otsu(np.concatenate(list(values.values())))
+    frac, t = fit_frac(values, list(values)) # all graphs: for the log only (the splits refit it, RefitScore)
     g0 = next(iter(graphs)); marker = graphs[g0][loc[g0][0]][0][loc[g0][1]]
-    frac = {gi: float(np.mean(v > t)) for gi, v in values.items()}
-    print(f'{name}: {marker}; positivity threshold {t:.3g} (transformed), positive cells overall '
+    print(f'{name}: {marker}; positivity threshold on all graphs {t:.3g} (transformed; refit per fold), positive cells overall '
           f'{np.mean(np.concatenate(list(values.values())) > t):.3f}, per graph {np.min(list(frac.values())):.3f}-{np.max(list(frac.values())):.3f}')
-    return {f'{name}_frac': frac, f'{name}_mean': {gi: float(np.mean(v)) for gi, v in values.items()}}
+    return {f'{name}_frac': RefitScore(values, fit_frac, 'Otsu threshold'), f'{name}_mean': {gi: float(np.mean(v)) for gi, v in values.items()}}
 
 def log_cpm(graphs: dict) -> tuple:
     """Genes and graphs x genes log CPM of the summed counts (control probes out of the library size)"""
@@ -149,25 +181,17 @@ def gene_scores(graphs: dict, spec: dict, symbol_map: dict) -> dict:
         missing = [g for g, h in zip(genes, hgenes) if h not in names]
         print(f'{name}: {len(present)} of {len(genes)} genes in the panel' + (f' (missing: {", ".join(sorted(missing))})' if missing else ''))
         if len(present) < len(genes) / 2: print(f'{name}: fewer than half of the genes; skipped'); continue
-        X = np.array([[cpm[gi][names.index(h)] for h in present] for gi in ids])
-        Z = (X - X.mean(axis=0)) / np.where(X.std(axis=0) > 0, X.std(axis=0), 1.0)
-        out[name] = dict(zip(ids, map(float, Z.mean(axis=1))))
+        X = {gi: np.array([cpm[gi][names.index(h)] for h in present]) for gi in ids}
+        out[name] = RefitScore(X, fit_signature, 'gene SD (median)')
     return out
 
-def mif_scores(graph_ids: list, clinical_dir: str, column: str) -> dict:
-    """CosMx: the mIF score per FOV (FOV -> patient CPID by the sample mapping; first clinical row per patient)"""
-    import pandas as pd
-    clinical = pd.read_excel(os.path.join(clinical_dir, 'TMA_376_clinical_metadata.xlsx')).drop_duplicates('CPID')
-    values = dict(zip(clinical['CPID'], pd.to_numeric(clinical[column], errors='coerce')))
-    mapping = pd.read_csv(os.path.join(clinical_dir, 'TMA_376_sample_mapping_simplified.csv'), dtype=str)
-    out = dict()
-    for col in [c for c in mapping.columns if c.startswith('TMA')]:
-        run = col.split('_')[-1]
-        for cpid, fov in mapping[mapping[col].str.strip() != 'X'][['CPID', col]].values:
-            gi = f'run_{run}_fov_{int(fov)}'
-            if gi in graph_ids and np.isfinite(values.get(int(cpid), np.nan)): out[gi] = float(values[int(cpid)])
-    print(f'mif_cd3: {column}, {len(out)} of {len(graph_ids)} FOVs with a value')
-    return {'mif_cd3': out}
+def fit_signature(X: dict, fit_ids: list) -> tuple:
+    """Signature score: each gene's log CPM z-scored with its mean and SD over the graphs fit_ids, then the mean over
+    the genes; and the median gene SD (for the log)"""
+    F = np.array([X[gi] for gi in fit_ids])
+    mu, sd = F.mean(axis=0), F.std(axis=0)
+    sd = np.where(sd > 0, sd, 1.0)
+    return {gi: float(np.mean((x - mu) / sd)) for gi, x in X.items()}, float(np.median(sd))
 
 def bootstrap_auroc(y: np.ndarray, s: np.ndarray, n: int, seed: int) -> tuple:
     rng = np.random.default_rng(seed)
@@ -189,21 +213,36 @@ def fit_predict(x_train, y_train, x_test, direction: str) -> np.ndarray:
         lr.coef_[0, 0] = SLOPE_FLOOR; lr.intercept_[0] = np.log(rate / (1 - rate))
     return model.predict_proba(np.asarray(x_test, float)[:, None])[:, 1]
 
-def run_splits(scores: dict, labels: dict, learning_dir: str, run: str, repeats: list, direction: str = 'fixed') -> tuple:
-    """Per fold, the one-feature logistic regression (module docstring); returns the split-mean AUROC per repeat and the
-    pooled out-of-fold AUROC per repeat"""
+RUN_RECORD = {"method": "clinical_biomarker", "cohort_step": "fold", "regression_C": 1.0} # with the direction: args.json of every run
+# (1_3_summarize_ablation.CLINICAL_RECORD is what the reports require: change both together)
+
+def run_splits(score, labels: dict, learning_dir: str, run: str, repeats: list, direction: str = 'fixed') -> tuple:
+    """Per fold, the one-feature logistic regression (module docstring) on the score (a fixed {graph: value}, or a
+    RefitScore, refit on the fold's train + val graphs); returns the split-mean AUROC per repeat and the pooled
+    out-of-fold AUROC per repeat. Per repeat, the run's fold files of an earlier fit are removed first and args.json
+    records how the run was made (RUN_RECORD and the direction): runs of this name written by an earlier version of the
+    code used other conventions (a learned direction; thresholds and signature statistics from all graphs), and the
+    reports stop on a run without the current record"""
     split_mean, pooled = [], []
+    avail = set(score_graphs(score))
     for rd in sorted(glob.glob(os.path.join(learning_dir, 'repeat_*')), key=lambda d: int(d.rsplit('_', 1)[-1])):
         if repeats is not None and int(rd.rsplit('_', 1)[-1]) not in repeats: continue
         split = json.load(open(os.path.join(rd, 'data_split.json')))
+        perf = os.path.join(rd, 'perf', run)
+        clear_run(perf); os.makedirs(perf, exist_ok=True)
+        with open(os.path.join(perf, 'args.json'), 'w') as ofile: json.dump({**RUN_RECORD, "direction": direction, "run": run, "eligible_graphs": sorted(avail)}, ofile, indent=1)
         aucs, ys, ps = [], [], []
         for fold, (train, val, test) in enumerate(split):
-            train = [gi for gi in [*train, *val] if gi in scores]
-            test = sorted(gi for gi in test if gi in scores)
-            if not test: continue
+            train = [gi for gi in [*train, *val] if gi in avail]
+            test = sorted(gi for gi in test if gi in avail)
+            if not test:
+                write_perf(perf, fold, [], [], [])
+                continue
+            assert not set(train) & set(test), f'{rd}: fold {fold} has graphs in both train + val and test'
+            scores = score_on(score, train) # the cohort-level step on the training graphs only
             p = fit_predict([scores[gi] for gi in train], [labels[gi] for gi in train], [scores[gi] for gi in test], direction)
             y = [labels[gi] for gi in test]
-            write_perf(os.path.join(rd, 'perf', run), fold, test, y, p, test, y, p)
+            write_perf(perf, fold, test, y, p, test, y, p)
             if len(set(y)) > 1: aucs.append(roc_auc_score(y, p))
             ys += y; ps += list(p)
         if aucs: split_mean.append(np.mean(aucs))
@@ -221,21 +260,24 @@ def main(opts):
     scores = dict()
     for name, candidates in spec['protein']: scores.update(protein_scores(graphs, name, candidates, spec['transform']))
     if 'genes' in spec or 'signatures' in spec: scores.update(gene_scores(graphs, spec, load_symbol_map(opts.gene_sets)))
-    if opts.mif:
-        assert opts.dataset == 'cosmx', '--mif: CosMx only'
-        scores.update(mif_scores(list(graphs), opts.clinical_dir, opts.mif_column))
 
     print(f'\n== {opts.dataset}: clinical biomarkers (higher -> label 1; per-split regressions: direction {opts.direction}) ==')
     print(f'{"biomarker":12s} {"run":24s} {"n":>3s} | {"AUROC":>6s} {"95% CI":>13s} | {"LR split":>8s} {"LR pooled":>9s} {"repeats":>7s}')
+    refit = []
     for name, sc in scores.items():
-        ids = sorted(sc); y = np.array([labels[gi] for gi in ids]); s = np.array([sc[gi] for gi in ids])
+        ids = score_graphs(sc); full = score_on(sc, ids) # all graphs: the descriptive AUROC
+        y = np.array([labels[gi] for gi in ids]); s = np.array([full[gi] for gi in ids])
         auc = roc_auc_score(y, s); lo, hi = bootstrap_auroc(y, s, opts.n_boot, opts.seed)
         run = f'{opts.prefix}_{name}'
         split_mean, pooled = run_splits(sc, labels, learning_dir, run, opts.repeats, opts.direction)
         f = lambda v: f'{np.mean(v):.3f}' if v else '-'
         print(f'{name:12s} {run:24s} {len(ids):3d} | {auc:6.3f} [{lo:.3f}, {hi:.3f}] | {f(split_mean):>8s} {f(pooled):>9s} {len(split_mean):7d}')
+        if isinstance(sc, RefitScore) and len(sc.steps) > 1:
+            folds = sc.steps[1:]
+            refit.append(f'{name}: {sc.step_name} {sc.steps[0]:.3g} on all graphs, {min(folds):.3g}-{max(folds):.3g} over {len(folds)} folds')
     print(f'(AUROC: the score on all graphs; LR: the one-feature logistic regression per split, mean over repeats; runs in '
           f'{learning_dir}repeat_*/perf/)')
+    if refit: print('Cohort-level steps refit on each fold\'s train + val graphs:\n  ' + '\n  '.join(refit))
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -246,12 +288,8 @@ if __name__ == '__main__':
     parser.add_argument('--prefix', type=str, default='cb', help='Run name prefix')
     parser.add_argument('--n_boot', type=int, default=2000)
     parser.add_argument('--direction', default='fixed', choices=['fixed', 'learned'], help='Per-split regressions: the slope kept positive '
-                        '(default: the pre-specified direction) or learned from each training set (the rows before 2026-11-18)')
+                        '(default) or learned from each training set')
     parser.add_argument('--seed', type=int, default=0)
-    parser.add_argument('--mif', action='store_true', help='CosMx: + the mIF CD3 score (clinical metadata)')
-    parser.add_argument('--clinical_dir', type=str, default='data/CosMx/processed_data/',
-                        help='--mif: directory of TMA_376_clinical_metadata.xlsx and TMA_376_sample_mapping_simplified.csv')
-    parser.add_argument('--mif_column', type=str, default='376_1_10_CD3_Ki67_Granzyme_B_mxt_CD3inDAPIcompartAQUA_Norm')
     parser.add_argument('--gene_sets', type=str, default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'resources', 'gene_sets'),
                         help='Directory of hgnc_symbol_map.tsv (gene symbols matched as HGNC symbols; without the file, as written)')
     main(parser.parse_args())

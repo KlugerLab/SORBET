@@ -1,8 +1,7 @@
 #!/bin/bash
 # Fits the combined models of the interpretability stages: one model per dataset on all graphs (1_1_fit_sgc_model.py
 # --all_graphs), with the reference's settings (presets.sh: key, locations, graph, anchor marker, dataset options; sgc,
-# C 0.1), saved with its data options to <R>/models/combined_model.pt. Then 2_2 onwards read it (scripts/REPRODUCE.md,
-# Interpretability).
+# C 0.1), saved with its data options to <R>/models/combined_model.pt. Then 2_2 onwards read it.
 #
 # Usage (from the repository root): GPUS="2 3 4" bash scripts/2_1_fit_combined_models.sh 2>&1 | tee logs/combined.log
 #   DATASETS    default "imc cosmx codex"

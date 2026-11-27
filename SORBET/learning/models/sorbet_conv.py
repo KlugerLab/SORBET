@@ -99,7 +99,8 @@ class ConvSorbet(PatchSorbet):
             columns. None uses l2_penalty.
         stats, learn_mixture, pool_stats, readout, instance_weight,
             head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
-            random_seed: As SGCSorbet. bn_momentum defaults to 1.0 here.
+            random_seed, reweight, reweight_hidden: As SGCSorbet.
+            bn_momentum defaults to 1.0 here.
 
     Raises:
         AssertionError: If hidden is not a multiple of heads for gat or
@@ -127,7 +128,9 @@ class ConvSorbet(PatchSorbet):
             l2_penalty: float = 0.0,
             input_mean: Optional[Sequence[float]] = None,
             input_sd: Optional[Sequence[float]] = None,
-            random_seed: Optional[int] = None
+            random_seed: Optional[int] = None,
+            reweight: str = "none",
+            reweight_hidden: int = 8
             ):
         super().__init__()
         if random_seed is not None: torch.manual_seed(random_seed)
@@ -137,7 +140,7 @@ class ConvSorbet(PatchSorbet):
         self.drop, self.edge_dropout = Dropout(dropout), edge_dropout
         self.conv_l2 = conv_l2
         self._setup(in_channel, 0, stats, readout, instance_weight, head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
-                n_columns=in_channel + layers * hidden, learn_mixture=learn_mixture, pool_stats=pool_stats)
+                n_columns=in_channel + layers * hidden, learn_mixture=learn_mixture, pool_stats=pool_stats, reweight=reweight, reweight_hidden=reweight_hidden)
 
     def config(self) -> tuple:
         """Return the convolution family, input width and layer settings."""

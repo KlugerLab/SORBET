@@ -20,9 +20,9 @@ the current HGNC symbol, resources/gene_sets/hgnc_symbol_map.tsv, so symbol gene
                 the sparse fit (hypergeometric, the panel's genes as the population); with each overlapping gene's
                 selection frequency over the CV fold fits
 q values: Benjamini-Hochberg within each collection and test, over the kept components and the sides (one family per
-collection; before 2026-11-18: one per component and side, e.g. 24 families of 7 primary sets on CosMx); the curated
+collection); the curated
 collection counts as two,
-curated_primary (the pre-specified sets of --primary, resources/gene_sets/curated/primary.txt) and curated_secondary (the
+curated_primary (the sets listed in --primary, resources/gene_sets/curated/primary.txt) and curated_secondary (the
 rest; --primary "" keeps it whole). Figures and the set selection use
 q_scca when 5_2's null exists (else the gene-null q), shown down to its floor (fmt_p).
 
@@ -38,7 +38,7 @@ the patch blocks; the learned units of sgcproj (proj<k>|<u>) belong to no gene a
 Colours: positive structure correlations, weights and NES purple, negative green (every figure).
 
 Outputs: statistics/scca_enrichment.csv; plots/scca_enrichment/ (scripts/_enrichment_plots.py for the first two):
-    summary_dotplot     sets x (component, side: X, own, 1 hop, 2 hops), rows grouped by collection: the pre-specified
+    summary_dotplot     sets x (component, side: X, own, 1 hop, 2 hops), rows grouped by collection: the primary
                         sets (curated_primary) always, then per collection the sets with q < --q anywhere (at most 25,
                         lowest q first); colour NES, size -log10 q, outline q < --q
     leading_edge_X_C<c> the component's top sets (q < --q, at most 12; else the 6 of lowest q) x their leading-edge genes
@@ -47,7 +47,7 @@ Outputs: statistics/scca_enrichment.csv; plots/scca_enrichment/ (scripts/_enrich
                         frequency), x_vs_y_C<c> (X vs Y gene scatter), running_X_C<c> (running sums of the top sets)
 scca_categories_<column>_C<c> (plots/) for --annotation.
 
-Gene sets: resources/gene_sets/ (README; MSigDB 2024.1.Hs files included, provenance in scripts/REPRODUCE.md).
+Gene sets: resources/gene_sets/ (MSigDB 2024.1.Hs files and the curated sets; their sources are listed there).
 
 Usage (from the repository root):
     python3 scripts/5_4_scca_gene_set_enrichment.py REASONING_DIR [--optional reactome gobp celltypes] [--min_size 4]
@@ -137,7 +137,7 @@ def side_name(side: str) -> str:
 
 def plot_enrichment(rows, sides, gsets, smap, a, freq, gene_ok, Cn: int, qkey: str, qthr: float, top_n: int, primary, out_dir: str):
     """The figures of the ranked tests (qkey: the q used for selection, sizes and labels): the summary dot plot (sets x
-    component and side; primary: the pre-specified set names, always shown), and per component (X) the leading-edge
+    component and side; primary: the primary set names, always shown), and per component (X) the leading-edge
     overlap of the top sets, diverging NES bars, genes (structure correlation vs fold selection frequency), X vs Y genes
     and running sums; signs purple (positive) / green (negative)
     """
@@ -145,7 +145,7 @@ def plot_enrichment(rows, sides, gsets, smap, a, freq, gene_ok, Cn: int, qkey: s
     comps = [f'C{c + 1}' for c in range(Cn)]
     fkey = qkey + "_floor"
     in_set = lambda genes, r: np.isin(harmonize(genes, smap), gsets[r["collection"]][r["set"]])
-    # 1) summary dot plot: sets (grouped by collection; the pre-specified ones always) x component and side
+    # 1) summary dot plot: sets (grouped by collection; the primary ones always) x component and side
     side_order = ["X"] + [k for k in sides if k.startswith("Y_")]
     columns = [(cpt, side) for cpt in comps for side in side_order]
     cells = {(r["collection"], r["set"], (r["component"], r["side"])): (r["nes"], r[qkey]) for r in ranked}

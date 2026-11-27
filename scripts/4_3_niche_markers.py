@@ -4,7 +4,8 @@ SORBET.reasoning.testing).
 Groups: (niche type, center state) pairs, e.g. malignant cells in niche N3, and (niche type, all cells). Per unit
 (patient; --groups as in 4_2) and group with >= --min_cells cells, a pseudobulk profile:
     --values counts   gene panels (CosMx): the summed raw counts (node data "non_normalized"; control probes left out),
-                      genes filtered per group as edgeR's filterByExpr (testing.filter_by_expression), as log2 counts per
+                      genes filtered per group at edgeR filterByExpr's count thresholds, in at least as many units as the smaller label
+                      (testing.filter_by_expression; stricter than filterByExpr above 10 units per label), as log2 counts per
                       million (voom's offsets); limma-trend (the prior variance a function of the mean)
     --values key      protein panels: the mean of a node data key (--key, e.g. the normalization key); limma
 Per group with >= --min_units units of each label, every marker is compared across units with the moderated t of limma
@@ -27,7 +28,7 @@ ranking recomputed from the permuted labels (--n_gsea_perm of the same permutati
 correlation in the null (a random-gene-set null ignores it and inflates significance). Per set: NES, nominal p, and
 GSEA's FDR (each group and collection: the NES of all sets and permutations pooled as the null); --enrich_groups selected
 (default) enriches only the groups the omnibus selects, all every tested group. The curated collection is tested as two:
-curated_primary, the pre-specified sets of --primary (resources/gene_sets/curated/primary.txt), and curated_secondary,
+curated_primary, the sets listed in --primary (resources/gene_sets/curated/primary.txt), and curated_secondary,
 the rest (--primary "" keeps it whole).
 
 Outputs (the reasoning directory):
@@ -41,7 +42,7 @@ Outputs (the reasoning directory):
                                                  groups with the largest omnibus statistic); q_bb < --q dotted, markers
                                                  not tested in a group (filtered) hatched
     plots/niche_enrichment_<NAME>                (gene panels; sets named by --gene_sets/set_labels.csv) sets x enriched groups (headers: niche type; ticks: the
-                                                 center state), rows grouped by collection: the pre-specified sets
+                                                 center state), rows grouped by collection: the primary sets
                                                  (curated_primary) always, then per collection the sets with FDR < --q in
                                                  a group (at most 25, lowest first); colour NES (moderated t ranking:
                                                  label 1 higher red), size -log10 FDR (an FDR of 0 at 1 / permutations),
@@ -108,20 +109,20 @@ def replot(opts):
     import pandas as pd
     st, pl = os.path.join(opts.reasoning_dir, 'statistics'), os.path.join(opts.reasoning_dir, 'plots')
     ln = label_names(opts.label_names, opts.reasoning_dir)
-    M = pd.read_csv(os.path.join(st, f'niche_markers_{opts.states}.csv'))
-    G = pd.read_csv(os.path.join(st, f'niche_markers_{opts.states}_groups.csv'))
+    M = pd.read_csv(os.path.join(st, f'niche_markers_{opts.name}.csv'))
+    G = pd.read_csv(os.path.join(st, f'niche_markers_{opts.name}_groups.csv'))
     show = list(G[G.selected == 1].group) or list(G.sort_values("omnibus_mean_t2", ascending=False).group[:8])
     markers = sorted(M.marker.unique()); mi = {m: i for i, m in enumerate(markers)}
     Tm, Qm = np.full((len(markers), len(show)), np.nan), np.full((len(markers), len(show)), np.nan)
     for c, gn in enumerate(show):
         d = M[M.group == gn]; idx = d.marker.map(mi).values
         Tm[idx, c] = d.t.values; Qm[idx, c] = d.q_bb.values
-    plot_markers(Tm, Qm, markers, show, opts.top, opts.q, ln, os.path.join(pl, f'niche_markers_{opts.states}'))
-    fp = os.path.join(st, f'niche_enrichment_{opts.states}.csv')
+    plot_markers(Tm, Qm, markers, show, opts.top, opts.q, ln, os.path.join(pl, f'niche_markers_{opts.name}'))
+    fp = os.path.join(st, f'niche_enrichment_{opts.name}.csv')
     if os.path.exists(fp):
         E = pd.read_csv(fp); floor = 1 / max(opts.n_gsea_perm, 1)
         cells = {(r.collection, r.set, r.group): (r.nes, max(r.fdr, floor) if np.isfinite(r.fdr) else np.nan) for r in E.itertuples()}
-        plot_enrichment(cells, list(dict.fromkeys(E.group)), floor, opts.n_gsea_perm, ln, opts, os.path.join(pl, f'niche_enrichment_{opts.states}'))
+        plot_enrichment(cells, list(dict.fromkeys(E.group)), floor, opts.n_gsea_perm, ln, opts, os.path.join(pl, f'niche_enrichment_{opts.name}'))
 
 if __name__ == '__main__':
     import argparse
@@ -130,6 +131,8 @@ if __name__ == '__main__':
     parser.add_argument("graphs_dir", type=str, nargs='?', default=None, help="Not needed with --plots_only")
     parser.add_argument("--plots_only", action="store_true", help="Only redraw the markers and enrichment figures from the saved CSVs (no tests)")
     parser.add_argument("--states", type=str, default="types")
+    parser.add_argument("--tag", type=str, default="", help="Suffix of the niche outputs and inputs (niches_<states><tag>.npz etc.; "
+                        "e.g. _seed1 for another k-means seed, 4_1 --seed 1; default: none, the main result)")
     parser.add_argument("--values", type=str, default=None, choices=["counts", "key"], help="Required unless --plots_only")
     parser.add_argument("--key", type=str, default=None, help="--values key: the node data key")
     parser.add_argument("--groups", type=str, default=None, help="CSV graph,group (units = groups)")
@@ -150,12 +153,13 @@ if __name__ == '__main__':
     parser.add_argument("--seed", type=int, default=0)
     add_label_args(parser)
     opts = parser.parse_args()
+    opts.name = opts.states + opts.tag # the niche files: niches_<name>.npz, niche_*_<name>.csv
     if opts.plots_only:
         replot(opts); raise SystemExit(0)
     assert opts.graphs_dir and opts.values, 'GRAPHS_DIR and --values are needed unless --plots_only'
     assert opts.values == "counts" or opts.key, '--values key needs --key'
     record = reasoning.load_data_split_record(opts.reasoning_dir)
-    Z = np.load(os.path.join(record.embeddings_dir, f'niches_{opts.states}.npz'), allow_pickle=False)
+    Z = np.load(os.path.join(record.embeddings_dir, f'niches_{opts.name}.npz'), allow_pickle=False)
     k, gids = int(Z["k"]), [str(g) for g in Z["graph_ids"]]
     cg, cv, niche, states = Z["graphs"].astype(str), Z["vertices"].astype(str), Z["niche"], Z["states"].astype(str)
     unit_of = niches.units(gids, opts.groups); U = sorted(set(unit_of.values()))
@@ -232,10 +236,10 @@ if __name__ == '__main__':
             rows.append([gn, markers[m], int(len(b)), int(len(a)), b[:, i].mean(), a[:, i].mean(), r["difference"][0, i],
                          niches.cliffs_delta(a[:, i], b[:, i]), r["t"][0, i], r["p"][0, i], q[i], q_all[at + i], q_bb[gi][i]])
         at += len(mk)
-    with open(os.path.join(record.statistics_dir, f'niche_markers_{opts.states}.csv'), 'w', newline='') as f:
+    with open(os.path.join(record.statistics_dir, f'niche_markers_{opts.name}.csv'), 'w', newline='') as f:
         w = csv.writer(f); w.writerow(["group", "marker", "units_0", "units_1", "mean_0", "mean_1", "difference", "delta", "t", "p", "q", "q_all", "q_bb"])
         for r in rows: w.writerow(r[:4] + [f'{x:.5g}' for x in r[4:]])
-    with open(os.path.join(record.statistics_dir, f'niche_markers_{opts.states}_groups.csv'), 'w', newline='') as f:
+    with open(os.path.join(record.statistics_dir, f'niche_markers_{opts.name}_groups.csv'), 'w', newline='') as f:
         w = csv.writer(f); w.writerow(["group", "units_0", "units_1", "markers", "d0", "omnibus_mean_t2", "omnibus_p", "omnibus_q", "selected", "discoveries_q_bb"])
         for gi, gn in enumerate(tested):
             ui, mk, _ = profiles[gn]
@@ -254,7 +258,7 @@ if __name__ == '__main__':
         null = np.array(null)
         print(f'permuted labels ({nb}): q_bb discoveries mean {null[:, 0].mean():.2f} (95th pct {np.percentile(null[:, 0], 95):.0f}), '
               f'q_all {null[:, 1].mean():.2f} ({np.percentile(null[:, 1], 95):.0f}), groups selected {null[:, 2].mean():.2f}')
-        with open(os.path.join(record.statistics_dir, f'niche_markers_{opts.states}_null.csv'), 'w', newline='') as f:
+        with open(os.path.join(record.statistics_dir, f'niche_markers_{opts.name}_null.csv'), 'w', newline='') as f:
             w = csv.writer(f); w.writerow(["count", "observed", "null_mean", "null_q95", "n_perm"])
             for name, c, obs in (("q_bb", 0, n_bb), ("q_all", 1, n_all), ("groups_selected", 2, int(sel.sum()))):
                 w.writerow([name, obs, f'{null[:, c].mean():.2f}', f'{np.percentile(null[:, c], 95):.1f}', nb])
@@ -280,7 +284,7 @@ if __name__ == '__main__':
                 for i, n in enumerate(sn):
                     erows.append([gn, col, n, int(Mx[i].sum()), g["es"][i], g["nes"][i], g["p"][i], g["fdr"][i],
                                   ' '.join(enrichment.leading_edge(T[0], Mx[i], [markers[m] for m in mk], g["es"][i])[:15])])
-        with open(os.path.join(record.statistics_dir, f'niche_enrichment_{opts.states}.csv'), 'w', newline='') as f:
+        with open(os.path.join(record.statistics_dir, f'niche_enrichment_{opts.name}.csv'), 'w', newline='') as f:
             w = csv.writer(f); w.writerow(["group", "collection", "set", "size", "es", "nes", "p", "fdr", "leading_edge"])
             for r in erows: w.writerow(r[:4] + [f'{x:.4g}' for x in r[4:8]] + [r[8]])
         if erows:
@@ -289,7 +293,11 @@ if __name__ == '__main__':
             ln = label_names(opts.label_names, opts.reasoning_dir)
             floor = 1 / max(B - 1, 1) # GSEA's FDR can be 0 (no permutation NES as large): shown at 1 / permutations
             cells = {(r[1], r[2], r[0]): (r[5], max(r[7], floor) if np.isfinite(r[7]) else np.nan) for r in erows}
-            plot_enrichment(cells, egroups, floor, B - 1, ln, opts, os.path.join(record.plots_dir, f'niche_enrichment_{opts.states}'))
+            plot_enrichment(cells, egroups, floor, B - 1, ln, opts, os.path.join(record.plots_dir, f'niche_enrichment_{opts.name}'))
+        else: # nothing to plot (no group selected, or no set matched): a plot of an earlier run would not belong to this CSV
+            for ext in ('png', 'svg'):
+                fp = os.path.join(record.plots_dir, f'niche_enrichment_{opts.name}.{ext}')
+                if os.path.exists(fp): os.remove(fp); print(f'enrichment: no set to plot; removed the earlier {fp}')
 
     order = np.argsort([-stat[gn][0] for gn in tested])
     show = [tested[i] for i in range(len(tested)) if sel[i]] or [tested[i] for i in order[:8]] # selected groups, else the largest omnibus
@@ -297,5 +305,5 @@ if __name__ == '__main__':
     for c, gn in enumerate(show):
         Tm[profiles[gn][1], c] = res[gn]["t"][0]; Qm[profiles[gn][1], c] = q_bb[tested.index(gn)]
     plot_markers(Tm, Qm, markers, show, opts.top, opts.q, label_names(opts.label_names, opts.reasoning_dir),
-                 os.path.join(record.plots_dir, f'niche_markers_{opts.states}'))
-    print(f'-> {os.path.join(record.statistics_dir, f"niche_markers_{opts.states}.csv")}')
+                 os.path.join(record.plots_dir, f'niche_markers_{opts.name}'))
+    print(f'-> {os.path.join(record.statistics_dir, f"niche_markers_{opts.name}.csv")}')

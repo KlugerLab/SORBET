@@ -21,10 +21,11 @@ graph) and reads the patch logits out per graph. The modules are:
                               (fit_sgc_crossfit), standardization, C -> L2,
                               saving and loading fitted models.
     train_utils.py            Stratified cross-validation splits.
-    experiment_management.py  Split records and their output directories.
+    experiment_management.py  Split records and their output directories, and
+                              atomic JSON writes.
 """
 from .train_utils import stratified_kfold_split
-from .experiment_management import create_data_split_record, load_data_split_record
+from .experiment_management import create_data_split_record, load_data_split_record, atomic_json
 from .dataset import omicsgraph_to_torch
 from .dataset_hierarchical import HierarchyData, HierarchicalGraphs, bank_tag
 from .train_hierarchical import train_hierarchical_model, predict_hierarchical

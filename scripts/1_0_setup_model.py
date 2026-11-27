@@ -22,6 +22,8 @@ import numpy as np
 
 import SORBET.data_handling as data_handling
 import SORBET.learning as learning
+from SORBET.learning import atomic_json
+from _fold_io import digest
 
 def check_patients(graph_ids: list, patients_fpath: str):
     """Stops unless every graph has a patient in the CSV (columns graph, patient; one row per graph, no blank patient)
@@ -66,9 +68,15 @@ def setup_folds(graphs_dirpath: str, output_dirpath: str, n_folds: int = 5, n_re
         igraph = data_handling.load_omicsgraph(os.path.join(graphs_dirpath, ifile))
         graph_label_map[os.path.splitext(ifile)[0]] = int(np.ravel(igraph.graph_label)[0])
     if patients_fpath is not None: check_patients(sorted(graph_label_map), patients_fpath)
+    os.makedirs(output_dirpath, exist_ok=True)
+    splits = []
     for repeat in range(n_repeats):
         rng = None if seed is None else np.random.default_rng([seed, repeat])
-        split = [list(fold) for fold in learning.stratified_kfold_split(graph_label_map, n_folds, include_validation=True, rng=rng)]
+        splits.append([list(fold) for fold in learning.stratified_kfold_split(graph_label_map, n_folds, include_validation=True, rng=rng)])
+    atomic_json(os.path.join(output_dirpath, 'cv_plan.json'), {
+        "repeats": list(range(n_repeats)), "n_folds": n_folds, "labels": graph_label_map,
+        "split_digests": [digest(split) for split in splits]})
+    for repeat, split in enumerate(splits):
         output_repeat_dirpath = os.path.join(output_dirpath, f'repeat_{repeat}')
         os.makedirs(output_repeat_dirpath, exist_ok=True)
         learning.create_data_split_record(split, output_repeat_dirpath)

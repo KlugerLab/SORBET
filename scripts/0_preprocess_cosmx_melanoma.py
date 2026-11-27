@@ -5,27 +5,27 @@ Inputs (--processed_data_dir):
     tma_<t>_run_<r>_processed.csv          per cell (fov, cell_ID, genes..., 20 trailing columns): gene counts
     metadata_tma_<t>_run<r>.csv            per cell: fov, cell_ID and (last 10 columns) cell-level stains / metadata,
                                            stored as the graphs' metadata (e.g. Mean.S100B, the anchor marker)
-    graph_tma_<t>_run<r>_dist_3xradius.csv the native cell graph (fov, cell_ID_1, cell_ID_2), as the paper;
+    graph_tma_<t>_run<r>_dist_3xradius.csv the native cell graph (fov, cell_ID_1, cell_ID_2), the default;
                                            --native_edges: e.g. the 4x-radius files
-    TMA_376_sample_mapping_simplified.csv  FOV -> patient (CPID) per TMA
-    TMA_376_clinical_metadata.xlsx (or .csv, --clinical_metadata)   CPID -> BEST_RESPONSE_BY_SCAN
+    cosmx_patient_metadata.csv (--patients) one row per patient (no identifier: the row is the patient): the study's
+                                           clinical columns, BEST_RESPONSE_BY_RECIST among them, and the patient's FOVs
+                                           in each run (TMA_5612, TMA_5619; empty when not on that TMA, several
+                                           separated by ";"). The only clinical input
     --polygons_files Run<r>_TMA<t>-polygons.csv   cell polygons (fov, cell id, x, y per vertex; for --graph)
 Excluded FOVs: run 5612 FOV 10 (duplicate), run 5619 FOV 18 (insufficient sequencing depth) and 23 (insufficient cell
 density / poor tissue quality).
 
 Graphs (the current analysis defaults):
     cells   the cells of the native 3x-radius graph (with at least one edge): the radius graph defines the cell set, as
-            a cell without a neighbour within the radius is dropped. The 3x radius reproduces the paper's and the screens'
-            cell set (75,160 cells); the 4x-radius files (--native_edges) keep 280 more, small low-count cells, all in run
-            5619, with the same performance (sgc, 3 seeds x 10 repeats: AUROC 0.814 vs 0.816, logloss 0.559 vs 0.558)
+            a cell without a neighbour within the radius is dropped. The 3x radius gives the cohort's cell set (75,160
+            cells); the 4x-radius files (--native_edges) keep 280 more, small low-count cells, all in run 5619
     edges   --graph knn:6 (default): each cell joined to its 6 nearest cells by the mean of its polygon vertices
             (symmetrized; the same edges the fit's --graph knn:6 builds from combined_polygons.p); native:
             the 3x-radius graph; any SORBET.data_handling.spatial_edges spec (radius:R in pixels, delaunay)
 Node data keys:
-    pearson_c5   per-graph analytic Pearson residuals of the counts (theta 100), clipped to +-5 (the current analysis key;
-                 = the key of the screens)
+    pearson_c5   per-graph analytic Pearson residuals of the counts (theta 100), clipped to +-5 (the analysis key)
     --legacy_keys: also log_normalize, total_count, z-normalize, to-range, spanorm, lognorm_t100, lognorm_t100_rq995,
-                 lognorm_t100_zc5 (the paper's / earlier keys)
+                 lognorm_t100_zc5 (the keys of the original SORBET release)
 Output: <output_data_dir>/run_<r>_fov_<f>.h5py. Then write the cell polygons of these graphs' cells
 (combined_polygons.p, for the fit's --locations).
 
@@ -65,32 +65,53 @@ def load_cosmx_patient(fov: int, metadata: pd.DataFrame, marker_data: pd.DataFra
     cells = set(cell_list)
     edge_list = [e for e in edges[edges['fov'] == fov][['cell_ID_1', 'cell_ID_2']].values if e[0] in cells and e[1] in cells]
 
-    # metadata in the order of the cell list (the first row per cell, as before)
+    # metadata in the order of the cell list (the first row per cell)
     md = metadata[metadata['fov'] == fov].drop_duplicates('cell_ID').set_index('cell_ID')
     metadata_marker_data = md.loc[cell_list, list(metadata_markers)].values
 
     return data_handling.OmicsGraph(cell_list, edge_list, np.array(marker_list), markers, graph_label, (metadata_markers, metadata_marker_data))
 
-def load_fov_labels(processed_data_dir: str, clinical_fpath: str):
-    """(run, fov) -> label: FOV -> patient (sample mapping) -> best response (clinical metadata); PR / CR -> 1, SD / PD
-    -> 0. Stops on a response outside these (missing, NE, ...), on a patient with conflicting rows and on a FOV mapped
-    to two patients. Also returns (run, fov) -> patient (main checks one written graph per patient)
+PATIENTS_FILE = "cosmx_patient_metadata.csv"
+RESPONSE_COLUMN = "BEST_RESPONSE_BY_RECIST"
+TMA_COLUMN = {run: f"TMA_{run}" for run, _ in RUNS} # run -> its FOV column in the patient table
+
+def load_patient_table(fpath: str) -> pd.DataFrame:
+    """The patient table (cosmx_patient_metadata.csv): one row per patient, values as text with surrounding spaces
+    removed, empty cells as ""; the patient is the row number (1-based, column "patient"), so the table carries no
+    identifier of its own
     """
-    mapping = pd.read_csv(os.path.join(processed_data_dir, "TMA_376_sample_mapping_simplified.csv"), dtype=str)
-    clinical = pd.read_csv(clinical_fpath) if clinical_fpath.endswith('.csv') else pd.read_excel(clinical_fpath)
-    clinical['_resp'] = clinical['BEST_RESPONSE_BY_SCAN'].astype(str).str.strip().str.upper()
-    conflict = clinical.groupby('CPID')['_resp'].nunique()
-    assert (conflict <= 1).all(), f'patients with conflicting best responses: {list(conflict[conflict > 1].index)}'
-    response = dict(zip(clinical['CPID'].astype(int), clinical['_resp']))
-    labels, patient = dict(), dict()
-    for run, tma in RUNS:
-        col = f'TMA{tma}_{run}'
-        for cpid, fov in mapping[mapping[col].str.strip() != 'X'][['CPID', col]].values:
-            key, cpid = (run, int(fov)), int(cpid)
-            assert key not in patient or patient[key] == cpid, f'run {run} FOV {fov} mapped to patients {patient.get(key)} and {cpid}'
-            r = response.get(cpid)
-            assert r in RESPONDERS | NON_RESPONDERS, f'patient {cpid} (run {run} FOV {fov}): best response {r!r} is not one of {sorted(RESPONDERS | NON_RESPONDERS)}'
-            labels[key], patient[key] = (1 if r in RESPONDERS else 0), cpid
+    t = pd.read_csv(fpath, dtype=str).fillna("").apply(lambda s: s.str.strip())
+    missing = [c for c in [RESPONSE_COLUMN, *TMA_COLUMN.values()] if c not in t.columns]
+    assert not missing, f'{fpath}: no column(s) {missing}'
+    return t.assign(patient=np.arange(1, len(t) + 1))
+
+def fov_patients(table: pd.DataFrame) -> dict:
+    """(run, fov) -> patient (the row number) from the table's TMA columns (";" separates several FOVs of one run).
+    Stops on a FOV given to two patients
+    """
+    out = dict()
+    for run, col in TMA_COLUMN.items():
+        for p, v in zip(table["patient"], table[col]):
+            for f in filter(None, (x.strip() for x in v.replace(",", ";").split(";"))):
+                key = (run, int(f))
+                assert key not in out, f'run {run} FOV {f} given to patients {out[key]} and {p}'
+                out[key] = int(p)
+    return out
+
+def load_fov_labels(processed_data_dir: str, patients_fpath: str = None):
+    """(run, fov) -> label: FOV -> patient -> best response (the patient table, default
+    <processed_data_dir>/cosmx_patient_metadata.csv); PR / CR -> 1, SD / PD -> 0. Stops on a response outside these
+    (missing, NE, ...) and on a FOV given to two patients. Also returns (run, fov) -> patient (the table's row number;
+    main checks one written graph per patient)
+    """
+    table = load_patient_table(patients_fpath or os.path.join(processed_data_dir, PATIENTS_FILE))
+    response = dict(zip(table["patient"], table[RESPONSE_COLUMN].str.upper()))
+    patient = fov_patients(table)
+    labels = dict()
+    for key, p in patient.items():
+        r = response[p]
+        assert r in RESPONDERS | NON_RESPONDERS, f'patient {p} (run {key[0]} FOV {key[1]}): best response {r!r} is not one of {sorted(RESPONDERS | NON_RESPONDERS)}'
+        labels[key] = 1 if r in RESPONDERS else 0
     return labels, patient
 
 def load_polygon_means(polygons_fpath: str) -> dict:
@@ -125,7 +146,7 @@ def main(opts):
     """Builds, normalizes and writes all FOV graphs (see module docstring)
     """
     os.makedirs(opts.output_data_dir, exist_ok=True)
-    labels, patient = load_fov_labels(opts.processed_data_dir, opts.clinical_metadata or os.path.join(opts.processed_data_dir, "TMA_376_clinical_metadata.xlsx"))
+    labels, patient = load_fov_labels(opts.processed_data_dir, opts.patients)
     written = list() # (run, fov) of the graphs: one per patient (the splits are by graph)
     markers_list = mdata_markers_list = None
     graphs, fpaths, lengths = list(), list(), list()
@@ -170,9 +191,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--processed_data_dir", default="data/CosMx/processed_data")
     parser.add_argument("--output_data_dir", default="data/CosMx/graphs")
-    parser.add_argument("--clinical_metadata", default=None, help="Clinical table (.xlsx or .csv; default <processed_data_dir>/TMA_376_clinical_metadata.xlsx)")
+    parser.add_argument("--patients", default=None, help=f"The patient table (default <processed_data_dir>/{PATIENTS_FILE})")
     parser.add_argument("--polygons_files", default=None, help="Polygon CSVs ({0}: run, {1}: TMA; default <processed_data_dir>/Run{0}_TMA{1}-polygons.csv)")
-    parser.add_argument("--native_edges", default="graph_tma_{tma}_run{run}_dist_3xradius.csv", help="Native graph files ({tma}, {run}); default: the paper's 3x radius (4x: graph_tma_{tma}_run{run}_dist_4xradius.csv)")
+    parser.add_argument("--native_edges", default="graph_tma_{tma}_run{run}_dist_3xradius.csv", help="Native graph files ({tma}, {run}); default: the 3x radius (4x: graph_tma_{tma}_run{run}_dist_4xradius.csv)")
     parser.add_argument("--graph", default="knn:6", help="Cell graph: knn:K (default knn:6), native (the --native_edges graph), radius:R (pixels), delaunay[:L]")
-    parser.add_argument("--legacy_keys", action="store_true", help="Also write the paper's / earlier keys")
+    parser.add_argument("--legacy_keys", action="store_true", help="Also write the keys of the original SORBET release")
     main(parser.parse_args())

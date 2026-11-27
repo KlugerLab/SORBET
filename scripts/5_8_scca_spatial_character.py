@@ -6,8 +6,9 @@ Spatial weights: each tissue's k-nearest-neighbour cell graph (--k, default 6 as
 row-standardized. Positions: 2_2's cell file (um).
 
 1. Global Moran's I (does the component form domains?), per tissue and pooled over tissues (each centred on its own
-   mean: sum_g z_g' W_g z_g / sum_g z_g' z_g), against two nulls: the variate permuted within the tissue (random; z, p,
-   character clustered / random / dispersive) and within each cell type (4_0 states, --states; layout: what the
+   mean: sum_g z_g' W_g z_g / sum_g z_g' z_g), against two nulls: the variate permuted within the tissue (random; z, p;
+   per tissue q, BH over the tissues of each component, and the character clustered / random /
+   dispersive at q < --alpha; the pooled row's character at p < --alpha) and within each cell type (4_0 states, --states; layout: what the
    cell-type layout alone gives; excess = I - I_layout). Note: across tissues the global I tracks 5_3's coupling rho
    closely (a smooth variate makes its patch mean follow it), so its label association is not separate evidence.
    Cohort heterogeneity (do tissues differ in how much the component forms domains?): the per-tissue I with each
@@ -31,13 +32,14 @@ row-standardized. Positions: 2_2's cell file (um).
 Label tests (units: tissues; Mann-Whitney, Cliff's delta label 1 vs 0):
     primary     the hotspot fraction of each pole of every non-technical component (named from 5_7's
                 scca_component_summary.csv, poles named "Unclear" included; technical components left out), BH over the
-                poles. Pre-specified
+                poles
     secondary   the outlier fraction, the domain size and the global I and its excess per component (BH within each).
                 Right-censored domain sizes stay in the test, ranked above every observed size and tied with each other
 
 Outputs (the reasoning directory):
     statistics/scca_moran.csv          global Moran's I: per scope (overall / graph) and component: graph, label, cells, I,
-                                       expected, z, p, character, se, deviation, I_layout, excess, z_layout, p_layout; the
+                                       expected, z, p, q (tissues: BH over the tissues per component), character, se,
+                                       deviation, I_layout, excess, z_layout, p_layout, q_layout; the
                                        overall rows with the heterogeneity (weighted_mean_I, Q, Q_df, I2, between_tissue_sd,
                                        median_within_se, tissues_above, tissues_below)
     statistics/scca_lisa.csv           per graph and component: label, cells, fraction of + hotspots, - hotspots, outliers
@@ -72,7 +74,10 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.colors import ListedColormap
 
+import json
+from pathlib import Path
 from SORBET.reasoning import kept_components
+from SORBET.data_handling import file_digest
 from SORBET.reasoning.enrichment import bh
 from SORBET.reasoning.niches import ring_matrices
 from _style import COLOR, POS, NEG, DARK_GREY, LIGHT_GREY, frame, refline, add_label_args, label_names, add_tissue_args, \
@@ -86,7 +91,11 @@ def knn_adjacency(xy: np.ndarray, k: int) -> sp.csr_matrix:
     """
     n = len(xy); k = min(k, n - 1)
     _, idx = cKDTree(xy).query(xy, k=k + 1)
-    A = sp.csr_matrix((np.ones(n * k), (np.repeat(np.arange(n), k), idx[:, 1:].ravel())), shape=(n, n))
+    idx = idx.reshape(n, -1)
+    own = idx == np.arange(n)[:, None] # the cell among its k + 1 nearest: first unless another cell shares its coordinates
+    own[~own.any(1), -1] = True # not among them (more than k cells at its coordinates): drop the farthest
+    nb = idx[~own].reshape(n, k)
+    A = sp.csr_matrix((np.ones(n * k), (np.repeat(np.arange(n), k), nb.ravel())), shape=(n, n))
     return ((A + A.T) > 0).astype(float).tocsr()
 
 def row_standardize(A: sp.csr_matrix) -> sp.csr_matrix:
@@ -151,20 +160,43 @@ def domain_size(I: np.ndarray, dist: np.ndarray) -> float:
     return np.inf
 
 # ---------------------------------------------------------------------------------------------------------------- names
-def component_names(rd: str, Cn: int):
-    """Per component: row label, pole names {+: , -: }, technical (from 5_7's scca_component_summary.csv when present)
+def component_names(rd: str, Cn: int, no_summary: bool = False, model_sha256=None):
+    """Per component: row label, pole names {+: , -: }, technical, from 5_7's scca_component_summary.csv. The technical
+    flag decides which poles enter the primary test family, so the summary must be that of the fitted components: stops
+    when it is missing or lists other components than the Cn kept ones (run 5_7 first, after any refit of 5_2).
+    no_summary: without it, the poles named by sign and every component in the primary family
     """
     fp = os.path.join(rd, 'statistics', 'scca_component_summary.csv')
-    S = pd.read_csv(fp).fillna('') if os.path.exists(fp) else None
+    if no_summary: S = None
+    else:
+        if not os.path.exists(fp):
+            raise SystemExit(f'no {fp}: 5_7_scca_component_summary.py names the components and flags the technical ones, which are '
+                             f'left out of the primary family; run it first (--no_summary: every component in the family, poles by sign)')
+        S = pd.read_csv(fp).fillna('')
+        have, want = sorted(set(S.component)), [f'C{c + 1}' for c in range(Cn)]
+        if have != sorted(want):
+            raise SystemExit(f'{fp} lists components {", ".join(have)}, the fit kept {", ".join(want) or "none"}: the summary is from another '
+                             f'fit; rerun 5_7_scca_component_summary.py (--no_summary: ignore it)')
     out = []
     for c in range(Cn):
         if S is None: # no 5_7 summary: the poles by sign
             out.append({"label": f'C{c + 1}', "poles": {"+": "+ pole", "-": "- pole"}, "technical": False}); continue
         s = S[S.component == f'C{c + 1}']
-        tech = bool(len(s) and int(s.technical.iloc[0]))
+        if sorted(s.pole.tolist()) != ['+', '-'] or not s.technical.isin([0, 1]).all() or s.technical.nunique() != 1:
+            raise SystemExit(f'{fp}: C{c + 1} needs one row per pole and a consistent binary technical flag')
+        tech = bool(s.technical.iloc[0])
         poles = {p: (s[s.pole == p].name.iloc[0] if len(s[s.pole == p]) else f'{p} pole') for p in ("+", "-")}
         label = f'C{c + 1} (technical)' if tech else (f'C{c + 1}\n+ {poles["+"]}\n− {poles["-"]}' if S is not None else f'C{c + 1}')
         out.append({"label": label, "poles": poles, "technical": tech})
+    if S is not None:
+        signature = model_sha256 or file_digest(Path(rd) / 'models' / 'scca_model.p')
+        provenance = Path(fp).with_name('scca_component_summary_provenance.json')
+        expected = {"model_sha256": signature, "summary_sha256": file_digest(fp)}
+        if not provenance.exists() or json.loads(provenance.read_text()) != expected:
+            raise SystemExit(f'{fp}: run 5_7 again for the current fitted model (missing or different summary/model fingerprint)')
+    tech = [f'C{c + 1}' for c, o in enumerate(out) if o["technical"]]
+    print(f'components: {Cn} kept; technical (left out of the primary family): {", ".join(tech) if tech else "none"}'
+          + (' [--no_summary: no 5_7 summary read]' if S is None else f' [{fp}]'))
     return out
 
 # ---------------------------------------------------------------------------------------------------------------- tests
@@ -293,7 +325,7 @@ def plot_correlogram(Cg, comp, names, fpath):
             axb.scatter(v, lab + rng.uniform(-0.2, 0.2, len(v)), s=8, color=COLOR[lab], linewidths=0)
         axb.set_yticks([0, 1]); axb.set_yticklabels([names[0], names[1]] if j == 0 else ['', ''], fontsize=6); axb.set_ylim(1.6, -0.6)
         axb.set_xlim(ax.get_xlim()); axb.tick_params(labelsize=6); frame(axb)
-        axb.set_xlabel('Distance (um)' if j else 'Distance (um); below: domain size', fontsize=6.5)
+        axb.set_xlabel('Distance (µm)' if j else 'Distance (µm); below: domain size', fontsize=6.5)
     legend(fig, names, [Line2D([], [], color='k', lw=2.0, label='label median')])
     fig.tight_layout(); savefig(fig, fpath)
 
@@ -313,6 +345,33 @@ def plot_maps(graphs_sel, cells, comp, outlines, fpath):
     fig.legend(handles=h, fontsize=7, frameon=False, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=4)
     fig.tight_layout(); savefig(fig, fpath)
 
+TEST_COLUMNS = 'family component pole name quantity n_1 n_0 mean_label0 mean_label1 delta p censored_label0 censored_label1 q'.split()
+
+
+def remove_spatial_plots(rd, names):
+    for name in names:
+        for ext in ('png', 'svg', 'pdf'):
+            (Path(rd) / 'plots' / f'{name}.{ext}').unlink(missing_ok=True)
+
+
+def empty_spatial_outputs(rd):
+    """Publish empty tables and cell arrays for a completed zero-component selection."""
+    stats_dir = Path(rd) / 'statistics'
+    stats_dir.mkdir(exist_ok=True)
+    columns = {
+        'scca_moran': 'scope component graph label cells I expected z p character se I_layout excess z_layout p_layout q q_layout deviation weighted_mean_I Q Q_df I2 between_tissue_sd median_within_se tissues_above tissues_below',
+        'scca_lisa': 'component graph label cells frac_pos_hotspot frac_neg_hotspot frac_outlier',
+        'scca_correlogram': 'scope component graph label lag distance_um I domain_size_um',
+        'scca_spatial_tests': ' '.join(TEST_COLUMNS),
+    }
+    for name, fields in columns.items():
+        pd.DataFrame(columns=fields.split()).to_csv(stats_dir / f'{name}.csv', index=False)
+    empty = np.empty((0, 0))
+    np.savez_compressed(stats_dir / 'scca_lisa.npz', graphs=np.array([], dtype=str), vertices=np.array([], dtype=str),
+                        local_I=empty, q=empty, category=empty.astype(np.int8))
+    remove_spatial_plots(rd, ('scca_moran', 'scca_hotspots', 'scca_correlogram', 'scca_hotspot_maps'))
+
+
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("reasoning_dir")
@@ -325,13 +384,30 @@ if __name__ == '__main__':
     p.add_argument("--alpha", type=float, default=0.05)
     p.add_argument("--maps", nargs='*', default=[], help="Graphs for the hotspot maps (e.g. the 4_4 exemplars)")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--no_summary", action="store_true", help="Do not read 5_7's scca_component_summary.csv: poles named by sign, and every "
+                   "component in the primary family (default: stop when the summary is missing or from another fit)")
     add_label_args(p); add_tissue_args(p)
     a = p.parse_args()
     rd = a.reasoning_dir; S = os.path.join(rd, 'statistics')
     names = label_names(a.label_names, rd)
-    V = np.load(os.path.join(S, 'scca_variates.npz'), allow_pickle=True)
-    Cn = kept_components(os.path.join(rd, 'models'), V['u'].shape[1])
-    comp = component_names(rd, Cn)
+    models = os.path.join(rd, 'models')
+    # A zero selection can finish before 5_3 has produced any variates.
+    V = None if kept_components(models, 1) == 0 else np.load(os.path.join(S, 'scca_variates.npz'), allow_pickle=True)
+    Cn = kept_components(models, V['u'].shape[1]) if V is not None else 0
+    if Cn == 0:
+        empty_spatial_outputs(rd)
+        print('No retained sCCA components. Wrote empty spatial results.')
+        raise SystemExit(0)
+    signature = str(V['model_sha256']) if 'model_sha256' in V else None
+    model_file = Path(models) / 'scca_model.p'
+    if model_file.is_file() and (signature is not None or not a.no_summary):
+        current = file_digest(model_file)
+        if signature is not None and signature != current:
+            raise SystemExit('The saved variates belong to a different model. Rerun 5_3 for this fit.')
+        signature = current
+    if signature is None and not a.no_summary:
+        raise SystemExit('Validating this legacy variate file requires the fitted scca_model.p or new variates from 5_3.')
+    comp = component_names(rd, Cn, a.no_summary, signature)
     with np.load(os.path.join(rd, 'embeddings', 'cell_embeddings.npz'), allow_pickle=True) as Ce:
         pos = {(str(g), str(v)): xy for g, v, xy in zip(Ce["graphs"], Ce["vertices"], Ce["positions"])}
     lab = pd.read_csv(os.path.join(S, 'scca_graphs.csv')).set_index('graph')['label'].astype(int).to_dict()
@@ -402,6 +478,12 @@ if __name__ == '__main__':
             C_rows.append({"scope": "overall", "component": f'C{c + 1}', "graph": "", "label": "", "lag": h + 1, "distance_um": dist[h],
                            "I": Ih[h], "domain_size_um": ds})
     G = pd.DataFrame(G_rows)
+    for c in range(Cn): # per component, BH over the tissues of the global I's p (and of the layout p); the character from q
+        d = (G.scope == "graph") & (G.component == f'C{c + 1}')
+        G.loc[d, "q"] = bh(G.loc[d, "p"].values)
+        if "p_layout" in G: G.loc[d, "q_layout"] = bh(G.loc[d, "p_layout"].values)
+        G.loc[d, "character"] = [("clustered" if I > e else "dispersive") if q < a.alpha else "random"
+                                 for I, e, q in zip(G.loc[d, "I"], G.loc[d, "expected"], G.loc[d, "q"])]
     for c in range(Cn): # cohort heterogeneity of the per-tissue I (random-effects meta-analysis; the SE from each tissue's random null)
         d = G[(G.scope == "graph") & (G.component == f'C{c + 1}') & (G.se > 0)]
         w = 1 / d.se ** 2; Ib = float((w * d.I).sum() / w.sum()); Q = float((w * (d.I - Ib) ** 2).sum()); df = len(d) - 1
@@ -415,17 +497,25 @@ if __name__ == '__main__':
     L = pd.DataFrame(L_rows); Cg = pd.DataFrame(C_rows)
     T = pd.DataFrame(tests(G[G.scope == "graph"], L, Cg[Cg.scope == "graph"].drop_duplicates(["graph", "component"]), comp, states is not None))
     write_csv(os.path.join(S, 'scca_moran.csv'), G, digits=5); write_csv(os.path.join(S, 'scca_lisa.csv'), L, digits=5)
-    write_csv(os.path.join(S, 'scca_correlogram.csv'), Cg, digits=5); write_csv(os.path.join(S, 'scca_spatial_tests.csv'), T, digits=5)
+    write_csv(os.path.join(S, 'scca_correlogram.csv'), Cg, digits=5)
+    if T.empty:
+        pd.DataFrame(columns=TEST_COLUMNS).to_csv(os.path.join(S, 'scca_spatial_tests.csv'), index=False)
+    else:
+        write_csv(os.path.join(S, 'scca_spatial_tests.csv'), T, digits=5)
     np.savez_compressed(os.path.join(S, 'scca_lisa.npz'), graphs=graphs, vertices=np.asarray(V['vertices']), local_I=loc_I, q=loc_q, category=cat)
 
     plot_moran(G, comp, names, os.path.join(rd, 'plots', 'scca_moran'))
-    plot_hotspots(L, T, comp, names, os.path.join(rd, 'plots', 'scca_hotspots'))
-    plot_correlogram(Cg, comp, names, os.path.join(rd, 'plots', 'scca_correlogram'))
-    if a.maps:
-        miss = [g for g in a.maps if g not in set(graphs)]; assert not miss, f'--maps: unknown graphs {miss}'
-        outlines = outlines_for(rd, a) if a.polygons != "off" else None
-        plot_maps(a.maps, {"graphs": graphs, "vertices": np.asarray(V['vertices']), "xy": xy_all, "category": cat}, comp, outlines,
-                  os.path.join(rd, 'plots', 'scca_hotspot_maps'))
+    if any(not component["technical"] for component in comp):
+        plot_hotspots(L, T, comp, names, os.path.join(rd, 'plots', 'scca_hotspots'))
+        plot_correlogram(Cg, comp, names, os.path.join(rd, 'plots', 'scca_correlogram'))
+        if a.maps:
+            miss = [g for g in a.maps if g not in set(graphs)]; assert not miss, f'--maps: unknown graphs {miss}'
+            outlines = outlines_for(rd, a) if a.polygons != "off" else None
+            plot_maps(a.maps, {"graphs": graphs, "vertices": np.asarray(V['vertices']), "xy": xy_all, "category": cat}, comp, outlines,
+                      os.path.join(rd, 'plots', 'scca_hotspot_maps'))
+
+    else:
+        remove_spatial_plots(rd, ('scca_hotspots', 'scca_correlogram', 'scca_hotspot_maps'))
 
     for c in range(Cn):
         o = G[(G.scope == "overall") & (G.component == f'C{c + 1}')].iloc[0]; g = G[(G.scope == "graph") & (G.component == f'C{c + 1}')]

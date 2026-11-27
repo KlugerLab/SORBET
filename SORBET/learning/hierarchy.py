@@ -40,8 +40,10 @@ def cell_center(p) -> np.ndarray:
     Returns:
         Array of shape (2,). A point is returned as is. A polygon gives its
         area centroid, or the mean of its vertices when it is degenerate
-        (fewer than three vertices or zero area). An empty input gives
-        (nan, nan).
+        (fewer than three vertices, zero area, or an area so small against
+        its extent that the centroid falls outside the bounding box of the
+        vertices, as round-off gives for collinear vertices). An empty input
+        gives (nan, nan).
     """
     p = np.asarray(p, dtype=np.float64).reshape(-1, 2)
     if len(p) == 0: return np.full(2, np.nan)
@@ -50,7 +52,10 @@ def cell_center(p) -> np.ndarray:
         cross = x * np.roll(y, -1) - np.roll(x, -1) * y
         a = cross.sum() / 2
         if abs(a) > 1e-12:
-            return np.array([((x + np.roll(x, -1)) * cross).sum(), ((y + np.roll(y, -1)) * cross).sum()]) / (6 * a)
+            c = np.array([((x + np.roll(x, -1)) * cross).sum(), ((y + np.roll(y, -1)) * cross).sum()]) / (6 * a)
+            # The centroid of a polygon lies within the bounding box of its
+            # vertices. Outside it, the area is round-off (collinear vertices).
+            if np.all(c >= p.min(axis=0)) and np.all(c <= p.max(axis=0)): return c
     return p.mean(axis=0)
 
 def undirected_edges(edge_index: np.ndarray) -> np.ndarray:

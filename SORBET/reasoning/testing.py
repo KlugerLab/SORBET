@@ -119,7 +119,9 @@ def fit_f_dist(s2: np.ndarray, d: float, covariate: Optional[np.ndarray] = None)
         X = natural_spline_basis(a, sdf) if sdf > 2 else np.vander(a, sdf, increasing=True)
         coef, *_ = np.linalg.lstsq(X, e.T, rcond=None)
         emean = (X @ coef).T
-        k = X.shape[1]
+        # As limma: the rank of the basis (tied covariate values can make it
+        # smaller than the number of columns).
+        k = int(np.linalg.matrix_rank(X))
     else:
         emean = np.repeat(e.mean(1, keepdims=True), G, 1); k = 1
     evar = ((e - emean) ** 2).sum(1) / max(G - k, 1) - polygamma(1, d / 2)
@@ -187,10 +189,15 @@ def moderated_t(P: np.ndarray, Y: np.ndarray, trend: bool = False) -> Dict[str, 
 def filter_by_expression(counts: np.ndarray, min_units: int, min_count: float = 10, min_total: float = 15) -> np.ndarray:
     """Return the markers to keep for count pseudobulks.
 
-    Applies the rule of edgeR's filterByExpr. A marker is kept when its
-    counts per million are at least min_count / (the median library size
-    in millions) in at least min_units units, and its total count over
-    all units is at least min_total.
+    Uses the count thresholds of edgeR's filterByExpr. A marker is kept
+    when its counts per million are at least min_count / (the median
+    library size in millions) in at least min_units units, and its total
+    count over all units is at least min_total.
+
+    The number of units is applied as given. edgeR lowers it for groups of
+    more than 10 samples (to 10 + 0.7 * (n - 10)); this function does not,
+    so with min_units set to the size of the smaller group it is stricter
+    than filterByExpr above 10 units per group and equal to it otherwise.
 
     Args:
         counts: Counts of shape (n_units, n_markers).

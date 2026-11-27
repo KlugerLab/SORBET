@@ -53,6 +53,19 @@ class TestMarkerAgreement(unittest.TestCase):
         np.testing.assert_array_equal(signed, [-4, 1, 0])
         np.testing.assert_array_equal(magnitude, [4, 5, 0])
 
+    def test_selection_overlap_matches_the_exact_hypergeometric_tail(self):
+        from math import comb
+        universe = [f'm{i}' for i in range(40)]
+        top, selected = universe[:8], universe[5:20] # overlap 3 of k 8, n 15, N 40
+        r = agreement.selection_overlap(top, selected, universe)
+        exact = sum(comb(8, i) * comb(32, 15 - i) for i in range(3, 9)) / comb(40, 15)
+        self.assertEqual((r["N"], r["k"], r["n"], r["overlap"]), (40, 8, 15, 3))
+        self.assertAlmostEqual(r["expected"], 8 * 15 / 40)
+        self.assertAlmostEqual(r["p"], exact, places=12)
+        self.assertAlmostEqual(agreement.selection_overlap(top, [], universe)["p"], 1.0)        # no overlap possible: p = 1
+        self.assertAlmostEqual(agreement.selection_overlap(top, top, universe)["p"], 1 / comb(40, 8), places=15)
+        with self.assertRaises(ValueError): agreement.selection_overlap(['x'], selected, universe)
+
     def test_summary_ignores_nonfinite_values(self):
         self.assertEqual(
             agreement.summarize([np.nan, 0, 2, 4, np.inf]),

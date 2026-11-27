@@ -1,13 +1,13 @@
-"""How spatially clustered the model's evidence is, across the cohorts, from 1_8_tissue_heterogeneity.py (no fitting): per
+"""How spatially clustered the model's evidence is, across the cohorts, from 1_7_tissue_heterogeneity.py (no fitting): per
 tissue, Moran's I of the out-of-fold patch logits over adjacent patches (0: neighbouring patches disagree as much as distant
 ones, scattered evidence; high: contiguous regions of like evidence).
 
-Only the clustering is compared. The share of the tissue the readout uses (1_8's neff_cells, neff_patches) is not: the readout
+Only the clustering is compared. The share of the tissue the readout uses (1_7's neff_cells, neff_patches) is not: the readout
 weights patches by anchor mass, so it describes how the anchor marker is distributed in each cohort, not the evidence.
 
-Per tissue (1_8's heterogeneity_units.csv; units: graphs or 1_8's --groups): points coloured by label (label 1 red, label 0 blue;
+Per tissue (1_7's heterogeneity_units.csv; units: graphs or 1_7's --groups): points coloured by label (label 1 red, label 0 blue;
 each cohort's label names under its axis), the cohort's median as a bar. Tests: across the cohorts Kruskal-Wallis; within a
-cohort by label, 1_8's heterogeneity_tests.csv (Cliff's delta, q over 1_8's metrics).
+cohort by label, 1_7's heterogeneity_tests.csv (Cliff's delta, q over 1_7's metrics).
 
 Outputs (--out_dir, default outputs/report/):
     signal_location.{pdf,svg,png}   the strip plot
@@ -15,7 +15,7 @@ Outputs (--out_dir, default outputs/report/):
                                     Kruskal-Wallis test across the cohorts
 
 Usage (from the repository root):
-    python3 scripts/1_12_signal_location.py [--datasets cosmx imc codex] [--out_dir outputs/report/]
+    python3 scripts/1_11_signal_location.py [--datasets cosmx imc codex] [--out_dir outputs/report/]
 """
 import os, sys, argparse
 

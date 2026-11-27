@@ -62,6 +62,29 @@ def make_baselines(name: str, normalization_key: str, Cs: list, opts) -> dict:
             random_state=opts.seed)}
     raise ValueError(name)
 
+def audit_count_panels(directory, key):
+    """Read just the retained HDF5 marker names, before any fit or cache access."""
+    import h5py
+    from SORBET.data_handling import graph_files
+    files = graph_files(directory)
+    reference = None
+    reordered = []
+    for name in files:
+        with h5py.File(os.path.join(directory, name), 'r') as graph:
+            path = f'node_data/{key}/markers'
+            if path not in graph:
+                raise ValueError(f'{name}: missing raw marker panel {key}')
+            panel = tuple(baselines.CountPseudobulk.retained_panel(graph[path].asstr()[:]).values())
+        if reference is None:
+            reference = panel
+        elif set(panel) != set(reference):
+            raise ValueError(f'{name}: retained raw marker set differs from {files[0]} in {key}')
+        elif panel != reference:
+            reordered.append(name)
+    print(f'{len(files)} raw panels checked, {len(reference)} retained markers; '
+          f'graphs in a different order from {files[0]}: {len(reordered)} {reordered}')
+
+
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -72,6 +95,7 @@ if __name__ == '__main__':
             choices=_baseline_names, help="Default: all but pseudobulk_counts (added by --counts)")
     parser.add_argument("--counts", action="store_true", help="Also pseudobulk_counts (transcriptomic panels: CosMx)")
     parser.add_argument("--count_key", type=str, default="non_normalized", help="pseudobulk_counts: the node data of the raw counts")
+    parser.add_argument("--check_count_panel", action="store_true", help="Audit retained raw marker names and order across graphs, then exit before fitting")
     parser.add_argument("--prefix", type=str, default="bl", help="Prefix of the run names")
     parser.add_argument("--C", type=float, nargs='+', default=[0.01, 0.1, 1.0])
     parser.add_argument("--repeats", type=int, nargs='+', default=None)
@@ -91,6 +115,10 @@ if __name__ == '__main__':
     opts = parser.parse_args()
     if opts.counts and "pseudobulk_counts" not in opts.baselines: opts.baselines.append("pseudobulk_counts")
 
+    if opts.check_count_panel or "pseudobulk_counts" in opts.baselines:
+        audit_count_panels(opts.graphs_dirpath, opts.count_key)
+        if opts.check_count_panel:
+            raise SystemExit(0)
     graphs = baselines.load_graphs(opts.graphs_dirpath)
     _first = next(iter(graphs.values()))
     assert opts.normalization_key in _first.get_node_data_types(), \

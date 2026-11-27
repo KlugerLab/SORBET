@@ -56,7 +56,7 @@ def load_collections(gene_sets_dir: str, collections, symbol_map: Optional[dict]
     """Load the named gene-set collections with harmonized symbols.
 
     The curated collection is split by the primary list into
-    "curated_primary", the listed sets (the pre-specified hypotheses),
+    "curated_primary", the listed sets (the primary hypotheses),
     and "curated_secondary", every other curated set. Callers can
     compute q-values within each collection to correct the primary and
     descriptive tests separately. Listed names that are not in the

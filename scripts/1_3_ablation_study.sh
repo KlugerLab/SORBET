@@ -27,6 +27,8 @@
 #   stat_mean stat_max stat_q90 stat_q75 stat_meanmax  core  single / paired patch statistics   pooling operator
 #   mix_fixed      core   equal (not learned) statistics mixture                  is the learned mixture needed?
 #   pool_mix       core   graph readout: mixture of mean / q75 / q90 / max        stage-2 pooling (sgc_nfp)
+#   pool_softmax pool_attn  core  readout weights reweighted per patch (softmax temperature on the patch logits; gated
+#                         attention on the patch columns), fitted with the calibration   is the fixed readout weighting enough?
 #   calib_none     core   no cross-fitted calibration                             calibration (log loss, Brier)
 #   hops1 hops3 hops4, sgconv, ppr, ppr_only, agg_max, agg_maxstd, kern_sm   graph   receptive field / operator / fixed blocks
 #   knn4 knn10 knn15 delaunay                                     graph   graph construction (the model's cell graph)
@@ -62,10 +64,10 @@
 #   anchor_<name>  patch  another partition anchor marker (per dataset, below; ANCHORS adds more)   does the anchor choice matter?
 #                         imc: cd8 cd3 (T cells), dna hist3 (nuclear: ~cell density); cosmx: cd3 cd45 (T / immune
 #                         cells), dapi (nuclear); codex (reference: CD20, B cells: the CLR / DII follicles): ck
-#                         (Cytokeratin: tumour epithelium, the reference until 2026-11-05), nak (Na-K-ATPase: membrane,
+#                         (Cytokeratin: tumour epithelium), nak (Na-K-ATPase: membrane,
 #                         all cells), chga (Chromogranin: sparse, neuroendocrine, off-target), cd3 (T cells: the other
 #                         lymphocyte lineage), cd68 (macrophages: a myeloid contrast); cosmx RNA anchors (the Pearson
-#                         residuals of the gene; reviewer 3.3): axl (AXL: dedifferentiated, S100B-low, ICI-resistant
+#                         residuals of the gene): axl (AXL: dedifferentiated, S100B-low, ICI-resistant
 #                         melanoma) and cxcl9 (CXCL9: IFN-gamma-induced, T-cell-inflamed niches), associated with the
 #                         task; malat1 (MALAT1: nuclear lncRNA in every cell; raw counts, ~ the RNA density) and hbb (HBB:
 #                         erythrocytes, sparse, off-target), not associated
@@ -98,7 +100,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/presets.sh" # L G KEY LOC EXTRA MARKER GR
 SEEDS=${SEEDS:-"0 1 2"}; SEEDS_HEADLINE=${SEEDS_HEADLINE:-"0 1 2 3 4"}; HEADLINE="ref base kern"
 NULL_PERMUTATIONS=${NULL_PERMUTATIONS:-10}; SPATIAL_NULL_PERMUTATIONS=${SPATIAL_NULL_PERMUTATIONS:-20}; NULL_FROM=${NULL_FROM:-0}
 seq_() { local i; for ((i = $1; i < $2; i++)); do echo -n "$i "; done; } # seeds $1 .. $2 - 1
-NULL_SEEDS="$(seq_ 0 $NULL_PERMUTATIONS)$(seq_ 0 $SPATIAL_NULL_PERMUTATIONS)" # the summary's
 LABEL_FIT_SEEDS=$(seq_ $NULL_FROM $NULL_PERMUTATIONS); SPATIAL_FIT_SEEDS=$(seq_ $NULL_FROM $SPATIAL_NULL_PERMUTATIONS) # fitted
 LABEL_FIT_SEEDS=${LABEL_FIT_SEEDS:-none}; SPATIAL_FIT_SEEDS=${SPATIAL_FIT_SEEDS:-none} # none: no seed to fit (not the default seeds)
 PREFIX=${PREFIX:-abl_$DATASET}
@@ -113,7 +114,7 @@ ROW_LIST=(
     "null_shuffle|core|--null shuffle_cells|$SPATIAL_FIT_SEEDS" "null_rewire|core|--null rewire|$SPATIAL_FIT_SEEDS" "null_labels|core|--null permute_labels|$LABEL_FIT_SEEDS"
     "std_all|core|--standardize all|"
     "stat_mean|core|--stats mean|" "stat_max|core|--stats max|" "stat_q90|core|--stats q90|" "stat_q75|core|--stats q75|" "stat_meanmax|core|--stats mean max|"
-    "mix_fixed|core|--fixed_mixture|" "pool_mix|core|--pool_stats mean q75 q90 max|" "calib_none|core|--calibration none|"
+    "mix_fixed|core|--fixed_mixture|" "pool_mix|core|--pool_stats mean q75 q90 max|" "pool_softmax|core|--reweight softmax|" "pool_attn|core|--reweight gated|" "calib_none|core|--calibration none|"
     "hops1|graph|--hops 1|" "hops3|graph|--hops 3|" "hops4|graph|--hops 4|" "sgconv|graph|--propagation sgconv|"
     "ppr|graph|--ppr|" "ppr_only|graph|--hops 0 --ppr|" "agg_max|graph|--aggregators max|" "agg_maxstd|graph|--aggregators max std|"
     "kern_sm|graph|--model kern --bandwidths 10 25 --kernel_radius 120|"
@@ -144,11 +145,6 @@ case $DATASET in # name:marker; the reference anchor is in presets.sh (MARKER)
     imc)   ANCHOR_ROWS="cd8:Cell_162Dy_CD8 cd3:Cell_170Er_CD3 dna:Cell_193Ir_DNA2 hist3:Cell_176Yb_HIST3" ;;
     cosmx) ANCHOR_ROWS="cd3:Mean.CD3 cd45:Mean.CD45 dapi:Mean.DAPI axl:AXL cxcl9:CXCL9 malat1:MALAT1:raw hbb:HBB" ;;
     codex) ANCHOR_ROWS="ck:Cytokeratin nak:Na-K-ATPase chga:Chromogranin cd3:CD3 cd68:CD68" ;;
-    # supplementary Xenium cohorts (reference anchor EPCAM, raw counts; provisional): keratin composites and lineage genes,
-    # technical controls (rows run only when listed in ROWS)
-    xenium_brca)     ANCHOR_ROWS="basal:basal_keratins:raw luminal:luminal_keratins:raw sox10:SOX10:raw ptprc:PTPRC:raw cd3e:CD3E:raw cd68:CD68:raw nucleus:nucleus_area:raw transcripts:transcript_counts:raw" ;;
-    xenium_fibrosis) ANCHOR_ROWS="sftpc:SFTPC:raw col1a1:COL1A1:raw ptprc:PTPRC:raw transcripts:nCount_RNA:raw" ;;
-    seaad)           ANCHOR_ROWS="rbfox3:RBFOX3:raw gad2:GAD2:raw ctss:CTSS:raw mog:MOG:raw spots:number_of_spots:raw blanks:blank_counts:raw" ;;
     *) ANCHOR_ROWS="" ;;
 esac
 for anc in $ANCHOR_ROWS ${ANCHORS:-}; do # name:marker[:raw] (raw: the anchor from the raw values, --anchor_raw)
@@ -161,12 +157,13 @@ FIT=${FIT:-$ROWS}
 known_rows=" $(for e in "${ROW_LIST[@]}"; do echo -n "${e%%|*} "; done)"
 for row in $ROWS $FIT; do [[ "$known_rows" == *" $row "* ]] || { echo "unknown row '$row' (rows:$known_rows)" >&2; exit 1; }; done
 if [[ " $FIT " == *" feat_types "* ]] && [ -z "${COMPARE_ONLY:-}" ] && [ ! -f "$TYPES" ]; then
-    echo "feat_types: no cell types $TYPES (4_0_cell_states.py first, see REPRODUCE.md; or TYPES=...)" >&2; exit 1
+    echo "feat_types: no cell types $TYPES (run 4_0_cell_states.py first; or TYPES=...)" >&2; exit 1
 fi
 seeds_of() { local s=$(field $1 seeds); [ -n "$s" ] && { echo $s; return; }; [[ " $HEADLINE " == *" $1 "* ]] && echo $SEEDS_HEADLINE || echo $SEEDS; }
 LOGDIR=${LOGDIR:-$LOGS/${PREFIX}_$(date +%Y%m%d_%H%M%S)}
 source "$(dirname "${BASH_SOURCE[0]}")/gpu_pool.sh"
 
+POOL_FAILED=0 # a failed fit: the summary still runs (it shows what exists), then the script exits non-zero
 if [ -z "${COMPARE_ONLY:-}" ]; then
     : ${GPUS:?set GPUS (GPU slots, e.g. "1 1 2 2")}
     mkdir -p $LOGDIR; JOBS=$LOGDIR/jobs.txt; : > $JOBS
@@ -180,13 +177,30 @@ if [ -z "${COMPARE_ONLY:-}" ]; then
         done
     done
     echo "== $PREFIX: rows $FIT; seeds $SEEDS (headline $SEEDS_HEADLINE); repeats $REPEATS"
-    gpu_pool $JOBS $LOGDIR "$GPUS" || echo "== some jobs failed (see above); the summary below is incomplete"
+    gpu_pool $JOBS $LOGDIR "$GPUS" || { POOL_FAILED=1; echo "== some jobs failed (see above); the summary below is incomplete"; }
 fi
 
 SUMMARY_ROWS=()
-for row in $ROWS; do [ $row == ref ] && continue; SUMMARY_ROWS+=("$row|$(field $row tier)|${PREFIX}_${row}_f_s{seed}_C*"); done
+SEED_PLAN=()
+summary_methods=" $ROWS "
+[[ "$summary_methods" == *" ref "* ]] || summary_methods="ref $ROWS"
+for row in $summary_methods; do
+    case "$row" in
+        null_labels) plan=$(seq_ 0 "$NULL_PERMUTATIONS") ;;
+        null_shuffle|null_rewire) plan=$(seq_ 0 "$SPATIAL_NULL_PERMUTATIONS") ;;
+        *) plan=$(seeds_of "$row") ;;
+    esac
+    [ -z "${plan// /}" ] && continue
+    plan=$(echo $plan | tr ' ' ',')
+    SEED_PLAN+=(--row-seeds "$row=$plan")
+    [ "$row" = ref ] || SUMMARY_ROWS+=("$row|$(field "$row" tier)|${PREFIX}_${row}_f_s{seed}_C*")
+done
 for b in ${BASELINES:-}; do SUMMARY_ROWS+=("${b%%|*}|base|${b#*|}"); done
 [ -n "${WITH_BASELINES:-}" ] && while read -r b; do SUMMARY_ROWS+=("$b"); done < <(baseline_rows $L 0.1)
 mkdir -p ${LOGDIR}
 $PY $SCRIPTS/1_3_summarize_ablation.py $L --reference "ref|core|${PREFIX}_ref_f_s{seed}_C*" ${SUMMARY_ROWS[@]+--rows "${SUMMARY_ROWS[@]}"} \
-    --seeds $(echo $SEEDS $SEEDS_HEADLINE 5 6 7 $NULL_SEEDS | tr ' ' '\n' | sort -nu | tr '\n' ' ') --title "$PREFIX ($DATASET)" --csv ${LOGDIR}/${PREFIX}_summary.csv
+    "${SEED_PLAN[@]}" --repeats $REPEATS --title "$PREFIX ($DATASET)" --csv ${LOGDIR}/${PREFIX}_summary.csv || POOL_FAILED=1
+if [ $POOL_FAILED -ne 0 ]; then
+    echo "== FAILED: some fits or the summary did not finish. Runs of the same name from an earlier fit may still be on disk and are in the summary above; refit before using it"
+    exit 1
+fi

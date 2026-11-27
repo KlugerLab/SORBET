@@ -5,7 +5,7 @@ import torch
 
 from SORBET.learning.models import PatchSorbet, SGCSorbet
 from SORBET.learning.models.sorbet_sgc import (
-    khop_pairs, operator, propagate, readout_statistics, weighted_quantile,
+    khop_pairs, operator, propagate, readout_scores, readout_statistics, reweight_readout, weighted_quantile,
 )
 
 
@@ -151,3 +151,101 @@ class TestPatchEmbeddings(unittest.TestCase):
         with self.assertRaises(KeyError):
             model.patch_embedding(x, edges, batch)
         self.assertTrue(model.training)
+
+        # No cell has a niche (no edge, center excluded): every row is empty and scores the head's bias.
+        none_out = model.cell_niche_embedding(x, torch.empty((2, 0), dtype=torch.long), batch, hops=1, exclude_center=True)
+        torch.testing.assert_close(none_out["empty"], torch.tensor([True, True, True]))
+        torch.testing.assert_close(none_out["standardized"], torch.zeros(3, 1))
+        torch.testing.assert_close(none_out["weighted"], torch.zeros(3, 1))
+        torch.testing.assert_close(none_out["logit"], torch.tensor([0.5, 0.5, 0.5]))
+
+
+class TestReweightedReadout(unittest.TestCase):
+    """One cell per patch and no edges: with head weights (2, -1) the patch logit is the cell's feature."""
+
+    def setUp(self):
+        self.x = torch.tensor([[1.], [5.], [-2.]])
+        self.edges = torch.empty((2, 0), dtype=torch.long)
+        self.graphs = torch.tensor([0, 0, 1])
+        self.hierarchy = {"assign_1": torch.arange(3), "patch_mass": torch.tensor([1., 3., 7.])}
+
+    def model(self, **options):
+        with torch.random.fork_rng(devices=[]):
+            model = SGCSorbet(1, hops=1, stats=["mean"], readout="marker", head_clip=0, **options).eval()
+        with torch.no_grad():
+            model.norm.running_var.fill_(1 - model.norm.eps)
+            model.head.weight.copy_(torch.tensor([[2., -1.]]))
+            model.head.bias.zero_()
+        return model
+
+    def test_reweighting_normalizes_within_interleaved_graphs_and_is_stable_for_large_scores(self):
+        a = torch.tensor([0.25, 1., 0.75])
+        graph = torch.tensor([0, 1, 0])
+
+        torch.testing.assert_close(reweight_readout(a, torch.tensor([3., -8., 3.]), graph, 2), a)
+        result = reweight_readout(a, torch.tensor([0., 2., torch.log(torch.tensor(3.)).item()]), graph, 2)
+        torch.testing.assert_close(result, torch.tensor([0.1, 1., 0.9]))
+        large = reweight_readout(a, torch.tensor([900., -900., 0.]), graph, 2)
+        torch.testing.assert_close(large, torch.tensor([1., 1., 0.]))
+        with self.assertRaisesRegex(ValueError, "Unknown reweight"):
+            readout_scores("mean", a, None, {})
+
+    def test_unfitted_reweighting_is_the_fixed_readout_and_adds_no_buffer_without_it(self):
+        plain = self.model()
+        expected = plain.forward_full(self.x, self.edges, self.graphs, **self.hierarchy)
+        self.assertFalse([key for key in plain.state_dict() if key.startswith("rw_")])
+        self.assertEqual(plain.readout_weight_params(), {})
+        torch.testing.assert_close(expected["readout_weight"], expected["attention"])
+        torch.testing.assert_close(expected["embedding"], self.x.expand(3, 2))
+
+        for kind, names in (("softmax", {"tau", "scale"}), ("gated", {"V", "bV", "U", "bU", "w"})):
+            with self.subTest(kind=kind):
+                model = self.model(reweight=kind, reweight_hidden=3)
+                self.assertEqual(set(model.readout_weight_params()), names)
+                out = model.forward_full(self.x, self.edges, self.graphs, **self.hierarchy)
+                for key in ("instance", "graph", "readout", "readout_stats", "attention", "readout_weight"):
+                    torch.testing.assert_close(out[key], expected[key])
+
+    def test_softmax_reweighting_shifts_the_readout_toward_high_logits_in_eval_mode_only(self):
+        model = self.model(reweight="softmax")
+        model.set_readout_weights({"tau": 0.5, "scale": 2.0})
+        model.set_calibration(alpha=3, beta=-1, scale=2)
+        out = model.forward_full(self.x, self.edges, self.graphs, **self.hierarchy)
+
+        raw = torch.tensor([0.25, 0.75]) * torch.exp(torch.tensor([0.25, 1.25]))
+        weights = torch.cat([raw / raw.sum(), torch.ones(1)])
+        torch.testing.assert_close(out["readout_weight"], weights)
+        torch.testing.assert_close(out["attention"], torch.tensor([0.25, 0.75, 1.]))
+        readout = torch.stack([weights[0] * 1 + weights[1] * 5, torch.tensor(-2.)])
+        torch.testing.assert_close(out["readout"], readout)
+        self.assertGreater(out["readout"][0].item(), 4.)  # the fixed readout
+        torch.testing.assert_close(out["graph"], 3 * readout / 2 - 1)
+        fixed = self.x[:, 0].sigmoid()
+        torch.testing.assert_close(model.mean_patch_probabilities(out), torch.stack([0.25 * fixed[0] + 0.75 * fixed[1], fixed[2]]))
+        ablated = model.forward_full(self.x, self.edges, self.graphs, ablate=True, **self.hierarchy)
+        raw = torch.tensor([0.25, 0.75]) * torch.exp(torch.tensor([0.5, 2.5]))  # the ablated logits are 2 x
+        torch.testing.assert_close(ablated["readout_weight"][:2], raw / raw.sum())
+
+        model.train()
+        training = model.forward_stats(torch.stack([self.x.expand(3, 2)], 1), self.graphs, 2, self.hierarchy["patch_mass"])
+        torch.testing.assert_close(training["readout_weight"], training["attention"])
+
+    def test_gated_reweighting_scores_the_input_of_the_head(self):
+        model = self.model(reweight="gated", reweight_hidden=1)
+        model.set_readout_weights({"V": [[1., 0.]], "bV": [0.], "U": [[0., 0.]], "bU": [0.], "w": [2.]})
+        out = model.forward_full(self.x, self.edges, self.graphs, **self.hierarchy)
+
+        raw = torch.tensor([0.25, 0.75]) * torch.exp(torch.tanh(torch.tensor([1., 5.])))  # tanh(x) * sigmoid(0) * 2
+        torch.testing.assert_close(out["readout_weight"], torch.cat([raw / raw.sum(), torch.ones(1)]))
+        torch.testing.assert_close(out["readout"][0], (raw / raw.sum()) @ torch.tensor([1., 5.]))
+
+    def test_reweighting_rejects_unknown_kinds_mixture_readouts_and_wrong_parameters(self):
+        with self.assertRaisesRegex(AssertionError, "reweight: none"):
+            self.model(reweight="attention")
+        with self.assertRaisesRegex(AssertionError, "needs pool_stats"):
+            self.model(reweight="softmax", pool_stats=["mean", "max"])
+        model = self.model(reweight="softmax")
+        with self.assertRaisesRegex(AssertionError, "expected"):
+            model.set_readout_weights({"tau": 1.0})
+        with self.assertRaisesRegex(AssertionError, "shape"):
+            model.set_readout_weights({"tau": [1.0, 2.0], "scale": 1.0})

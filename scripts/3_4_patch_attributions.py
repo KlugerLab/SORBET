@@ -61,6 +61,8 @@ if __name__ == '__main__':
     names = label_names(opts.label_names, opts.reasoning_dir)
     record = reasoning.load_data_split_record(opts.reasoning_dir)
     model, info = learning.load_patch_model(os.path.join(record.model_dir, 'combined_model.pt'), torch.device('cpu'))
+    assert getattr(model, "reweight", "none") == "none", ('the combined model has a reweighted read-out (--reweight): the contributions '
+            'here are rebuilt with the fixed read-out weights (patch mass or uniform) and would not sum to its logit')
     P = reasoning.load_embeddings(record.subgraph_embedding_file)
     cols = [str(c) for c in P["columns"]]
     w, b = P["head_weight"].astype(np.float64), float(P["head_bias"])

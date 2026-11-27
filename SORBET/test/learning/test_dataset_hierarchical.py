@@ -72,6 +72,11 @@ class TestHierarchicalGraphs(unittest.TestCase):
             original = dataset.bank("a.pt")
             first_file, = Path(directory).glob("*.npz")
             self.assertIn("_s0_", first_file.name)
+            self.assertNotIn("_v1", first_file.name)
+            with patch("SORBET.learning.dataset_hierarchical.PARTITION_ALGORITHM_VERSION", 2):
+                future = self.make_dataset(cache_dirpath=directory)
+                self.assertNotEqual(Path(future._cache_fpath("a.pt")), first_file)
+                self.assertFalse(Path(future._cache_fpath("a.pt")).exists())
             reopened = self.make_dataset(cache_dirpath=directory)
             with patch("SORBET.learning.dataset_hierarchical.build_hierarchy", side_effect=AssertionError("rebuilt bank")):
                 cached = reopened.bank("a.pt")
@@ -85,6 +90,17 @@ class TestHierarchicalGraphs(unittest.TestCase):
             dataset.batch(["a.pt"], [0], CPU)
             self.assertEqual(len(list(Path(directory).glob("*.npz"))), 2)
             self.assertTrue(any("_s4_" in path.name for path in Path(directory).glob("*.npz")))
+
+    def test_fingerprint_includes_anchor_weights_only_when_set(self):
+        with_anchors, without = self.make_dataset(), HierarchicalGraphs(
+            self.graphs, self.coords, [2, 20, 30], None, anchor_floor=0.2, min_fragment=0, min_region_cells=0, bank_size=2,
+        )
+        key = "a.pt"
+        self.assertEqual(without.fingerprint(key), without.fingerprint(key))
+        self.assertNotEqual(without.fingerprint(key), with_anchors.fingerprint(key))
+        changed = self.make_dataset()
+        changed.anchor_weights = {**self.anchors, key: np.array([3, 3, 1, 1])}
+        self.assertNotEqual(changed.fingerprint(key), with_anchors.fingerprint(key))
 
     def test_partition_edges_invalidate_banks_without_changing_model_edges(self):
         dataset = self.make_dataset()

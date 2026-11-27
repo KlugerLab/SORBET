@@ -151,4 +151,7 @@ if [ -z "${REFERENCE:-}" ]; then
 fi
 echo
 $PY $SCRIPTS/1_3_summarize_ablation.py $L --reference "$REFERENCE" ${ROWS[@]+--rows "${ROWS[@]}"} \
-    --title "published baselines ($DATASET, $KEY), repeats $REPEATS" --csv $L/published_baselines_${DATASET}${TAG}.csv
+    --repeats $REPEATS --title "published baselines ($DATASET, $KEY), repeats $REPEATS" --csv $L/published_baselines_${DATASET}${TAG}.csv || rc=1
+# a failed job or summary: non-zero exit (the summary above still ran, on whatever exists; folds of an earlier run of the
+# same name may be among it, so refit the failed jobs before using the table)
+if [ ${rc:-0} -ne 0 ]; then echo "== FAILED: some jobs or the summary did not finish (python3 scripts/1_5_check_runs.py lists the incomplete runs)"; exit 1; fi

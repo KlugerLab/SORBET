@@ -6,8 +6,8 @@ Checks per dataset (IMC, CosMx, CODEX):
     cells       the kNN graphs have exactly the native graphs' cells (cells without a native edge dropped)
     edges       their edges = 1_1_fit_sgc_model.py --graph knn:6 built from the locations file (and the fit's dataset
                 gives the same edges with --graph knn:6 and --graph none)
-    keys        the analysis keys: IMC asinh_c5_rq995(_ctot; = the fit's --correct total), CosMx pearson_c5 (= the
-                Pearson residuals of archive/screen/scripts/tmp_add_normalizations.py, inlined), CODEX log_p100_zc4; --legacy_keys adds the old keys
+    keys        the analysis keys: IMC asinh_c5_rq995(_ctot; = the fit's --correct total), CosMx pearson_c5 (the
+                analytic Pearson residuals, checked against an inlined reference), CODEX log_p100_zc4; --legacy_keys adds the old keys
     data        labels, excluded FOVs (CosMx), metadata rows aligned with the cells (CosMx)
 plus: the CODEX threshold graph = the original pdist / argsort / squareform construction; label round trips are stable.
 
@@ -80,14 +80,16 @@ def make_imc(root, rng):
     return raw
 
 def make_cosmx(root, rng):
-    """Two runs: counts, metadata, 3x-radius edges, polygons; sample mapping and clinical table (csv)"""
+    """Two runs: counts, metadata, 3x-radius edges, polygons; the patient table (cosmx_patient_metadata.csv: one row per
+    patient, the best response and the FOVs per run; one patient on both runs, one with two FOVs on one run)"""
     raw = os.path.join(root, 'cosmx_raw'); os.makedirs(raw)
     genes = [f'G{i}' for i in range(20)]
     fovs = {('5612', '1'): [1, 2, 10], ('5619', '2'): [1, 3, 18]}
-    cpid = iter(range(100, 200))
-    mapping = {'CPID': [], 'TMA1_5612': [], 'TMA2_5619': []}
-    clinical = {'CPID': [], 'BEST_RESPONSE_BY_SCAN': []}
-    meta_truth = dict()
+    meta_truth, fov_patient = dict(), dict() # (run, fov) -> patient (the table's row number)
+    # patients: one per FOV, except that 5612 FOV 10 (excluded) is the second FOV of the patient of 5612 FOV 2, and
+    # 5619 FOV 18 (excluded) belongs to the patient of 5612 FOV 1 (a patient on both runs)
+    owner = {('5612', 1): 1, ('5612', 2): 2, ('5612', 10): 2, ('5619', 1): 3, ('5619', 3): 4, ('5619', 18): 1}
+    response = {1: 'PR', 2: 'SD', 3: 'CR', 4: 'PD'}
     for (run, tma), fl in fovs.items():
         cnt, md, ed, poly = [], [], [], []
         for fov in fl:
@@ -99,16 +101,16 @@ def make_cosmx(root, rng):
                 md.append([fov, ids[i], 0, *meta])
                 for dx, dy in ((-5, -5), (5, -5), (5, 5), (-5, 5)): poly.append([fov, ids[i], c[i, 0] + dx, c[i, 1] + dy])
             for i, j in cKDTree(c).query_pairs(90.0): ed.append([fov, ids[i], ids[j]])
-            p = next(cpid)
-            mapping['CPID'].append(p); clinical['CPID'].append(p); clinical['BEST_RESPONSE_BY_SCAN'].append(['PR', 'SD', 'CR', 'PD'][fov % 4])
-            mapping[f'TMA{tma}_{run}'].append(str(fov)); mapping['TMA2_5619' if tma == '1' else 'TMA1_5612'].append('X')
+            fov_patient[(run, fov)] = owner[(run, fov)]
         pd.DataFrame(cnt, columns=['fov', 'cell_ID', *genes, *[f't{i}' for i in range(20)]]).to_csv(os.path.join(raw, f'tma_{tma}_run_{run}_processed.csv'), index=False)
         pd.DataFrame(md, columns=['fov', 'cell_ID', 'Area', 'Mean.S100B', *[f'Meta{i}' for i in range(9)]]).to_csv(os.path.join(raw, f'metadata_tma_{tma}_run{run}.csv'), index=False)
         pd.DataFrame(ed, columns=['fov', 'cell_ID_1', 'cell_ID_2']).to_csv(os.path.join(raw, f'graph_tma_{tma}_run{run}_dist_3xradius.csv'), index=False)
         pd.DataFrame(poly, columns=['fov', 'cellID', 'x_global_px', 'y_global_px']).to_csv(os.path.join(raw, f'Run{run}_TMA{tma}-polygons.csv'), index=False)
-    pd.DataFrame(mapping).to_csv(os.path.join(raw, 'TMA_376_sample_mapping_simplified.csv'), index=False)
-    pd.DataFrame(clinical).to_csv(os.path.join(raw, 'clinical.csv'), index=False)
-    return raw, meta_truth, dict(zip(clinical['CPID'], clinical['BEST_RESPONSE_BY_SCAN'])), mapping
+    rows = [{"Core Type": "Tumor", "SEX": "F", "BEST_RESPONSE_BY_RECIST": response[p],
+             **{f"TMA_{run}": ";".join(str(f) for (r, f), q in sorted(fov_patient.items()) if r == run and q == p) for run in ("5612", "5619")}}
+            for p in sorted(response)]
+    pd.DataFrame(rows).to_csv(os.path.join(raw, 'cosmx_patient_metadata.csv'), index=False)
+    return raw, meta_truth, response, fov_patient
 
 def make_codex(root, rng):
     """CRC_clusters_neighborhoods_markers.csv: CellID, patients, groups (1 / 2), X:X, Y:Y, spots (4 cores per patient,
@@ -180,14 +182,14 @@ if __name__ == '__main__':
     # CosMx
     cos, meta_truth, response, mapping = make_cosmx(root, rng)
     c_knn, c_nat, cpoly = (os.path.join(root, x) for x in ('cosmx_graphs', 'cosmx_native', 'cosmx_polygons.p'))
-    common = ['--processed_data_dir', cos, '--clinical_metadata', os.path.join(cos, 'clinical.csv'), '--polygons_files', os.path.join(cos, 'Run{0}_TMA{1}-polygons.csv')]
+    common = ['--processed_data_dir', cos, '--polygons_files', os.path.join(cos, 'Run{0}_TMA{1}-polygons.csv')] # the patient table: <processed_data_dir>/cosmx_patient_metadata.csv
     check('cosmx: run', lambda: run('0_preprocess_cosmx_melanoma.py', common + ['--output_data_dir', c_knn, '--legacy_keys'])
           + ' | ' + run('0_preprocess_cosmx_melanoma.py', common + ['--output_data_dir', c_nat, '--graph', 'native'])
           + ' | ' + run('0_preprocess_cosmx_polygons.py', ['--graphs_directory', c_knn, '--polygons_files', os.path.join(cos, 'Run{0}_TMA{1}-polygons.csv'), '--output_file', cpoly]))
     def cosmx_checks():
         K, N, L = load_dir(c_knn), load_dir(c_nat), pickle.load(open(cpoly, 'rb'))
         assert set(K) == {'run_5612_fov_1', 'run_5612_fov_2', 'run_5619_fov_1', 'run_5619_fov_3'}, f'graphs {sorted(K)} (excluded FOVs: 5612/10, 5619/18)'
-        def pearson_reference(x, theta=100.0): # the pearson_c key of archive/screen/scripts/tmp_add_normalizations.py (the screens' CosMx input)
+        def pearson_reference(x, theta=100.0): # reference analytic Pearson residuals (theta 100) of the pearson_c key
             mu = x.sum(axis=1, keepdims=True) * (x.sum(axis=0) / max(x.sum(), 1e-8))[None, :]
             return np.divide(x - mu, np.sqrt(mu + mu ** 2 / theta), out=np.zeros_like(mu), where=mu > 0)
         for g in K:
@@ -198,9 +200,7 @@ if __name__ == '__main__':
             for k in ('lognorm_t100', 'lognorm_t100_rq995', 'lognorm_t100_zc5', 'spanorm'): assert k in K[g].node_attributes
             mk, md = K[g].get_node_data('metadata')
             assert list(mk)[0] == 'Mean.S100B' and all(np.allclose(md[i], meta_truth[(run_, fov, int(v))]) for i, v in enumerate(K[g].vertices)), f'{g}: metadata rows not aligned with the cells'
-            col = 'TMA1_5612' if run_ == '5612' else 'TMA2_5619'
-            cp = int(mapping['CPID'][mapping[col].index(str(fov))])
-            assert int(np.ravel(K[g].graph_label)[0]) == (1 if response[cp] in ('PR', 'CR') else 0)
+            assert int(np.ravel(K[g].graph_label)[0]) == (1 if response[mapping[(run_, fov)]] in ('PR', 'CR') else 0)
         return f'{sum(len(g.vertices) for g in K.values())} cells; pearson_c5 == the reference Pearson residuals'
     check('cosmx: cells, edges, keys, labels, metadata', cosmx_checks)
 

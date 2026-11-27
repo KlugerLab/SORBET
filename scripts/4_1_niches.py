@@ -16,7 +16,7 @@ Outputs (the reasoning directory):
     plots/niche_types_<NAME>             centroid heatmap and center-state composition per niche type
 
 Usage (from the repository root):
-    python3 scripts/4_1_niches.py REASONING_DIR GRAPHS_DIR [--states types] [--hops 3] [--k 10] [--n_perm 20]
+    python3 scripts/4_1_niches.py REASONING_DIR GRAPHS_DIR --k K [--states types] [--hops 3] [--n_perm 20]
     python3 scripts/4_1_niches.py REASONING_DIR --plots_only     # redraw the figure from the saved niches (no clustering)
 """
 import os, csv
@@ -65,19 +65,24 @@ if __name__ == '__main__':
     parser.add_argument("graphs_dir", type=str, nargs='?', default=None, help="Not needed with --plots_only")
     parser.add_argument("--plots_only", action="store_true", help="Only redraw plots/niche_types_<NAME> from the saved niches_<NAME>.npz (no clustering)")
     parser.add_argument("--states", type=str, default="types", help="The 4_0 output name (cell_states_<NAME>.csv)")
+    parser.add_argument("--tag", type=str, default="", help="Suffix of the niche outputs and inputs (niches_<states><tag>.npz etc.; "
+                        "e.g. _seed1 for another k-means seed, 4_1 --seed 1; default: none, the main result)")
     parser.add_argument("--hops", type=int, default=3)
-    parser.add_argument("--k", type=int, default=10, help="Niche types")
+    parser.add_argument("--k", type=int, default=None, help="Niche types (required unless --plots_only; no default, so that a "
+                        "cohort is never clustered at a value nobody chose; the cohorts use CosMx 6, IMC 6, CODEX 8)")
     parser.add_argument("--stability_ks", type=int, nargs='*', default=[6, 8, 10, 12, 14])
     parser.add_argument("--stability_seeds", type=int, default=5)
     parser.add_argument("--n_perm", type=int, default=20, help="Within-graph state permutations for the expected counts (0: none)")
     parser.add_argument("--seed", type=int, default=0)
     opts = parser.parse_args()
+    opts.name = opts.states + opts.tag # the niche files: niches_<name>.npz, niche_*_<name>.csv
     if opts.plots_only:
-        Z = np.load(os.path.join(opts.reasoning_dir, 'embeddings', f'niches_{opts.states}.npz'), allow_pickle=False)
+        Z = np.load(os.path.join(opts.reasoning_dir, 'embeddings', f'niches_{opts.name}.npz'), allow_pickle=False)
         plot_niche_types(Z["centroids"], [str(f) for f in Z["features"]], [str(s) for s in Z["state_names"]], Z["states"].astype(str), Z["niche"],
-                         os.path.join(opts.reasoning_dir, 'plots', f'niche_types_{opts.states}'))
+                         os.path.join(opts.reasoning_dir, 'plots', f'niche_types_{opts.name}'))
         raise SystemExit(0)
     assert opts.graphs_dir, 'GRAPHS_DIR is needed unless --plots_only'
+    if opts.k is None: parser.error('--k (the number of niche types) is required unless --plots_only (the cohorts use CosMx 6, IMC 6, CODEX 8)')
     record = reasoning.load_data_split_record(opts.reasoning_dir)
     S = niches.load_states(os.path.join(record.statistics_dir, f'cell_states_{opts.states}.csv'))
     names = sorted({s for g in S.values() for s in g.values()} - {"unassigned"})
@@ -107,7 +112,7 @@ if __name__ == '__main__':
                          if opts.n_perm > 0 else np.full(opts.k, np.nan) for g in gids])
     features = [f'{s}|hop{h + 1}' for h in range(opts.hops) for s in names]
     state_of = lambda g: np.array([names[c] if c >= 0 else "unassigned" for c in per[g]["codes"]], dtype=object)
-    np.savez(os.path.join(record.embeddings_dir, f'niches_{opts.states}.npz'),
+    np.savez(os.path.join(record.embeddings_dir, f'niches_{opts.name}.npz'),
              graphs=np.concatenate([np.full(len(per[g]["codes"]), g) for g in gids]),
              vertices=np.concatenate([np.array([niches.vertex_key(v) for v in per[g]["vertices"]]) for g in gids]),
              states=np.concatenate([state_of(g) for g in gids]).astype(str), niche=np.concatenate([per[g]["niche"] for g in gids]),
@@ -117,7 +122,7 @@ if __name__ == '__main__':
 
     niche = np.concatenate([per[g]["niche"] for g in gids]); states = np.concatenate([state_of(g) for g in gids])
     gcol = np.concatenate([np.full(len(per[g]["codes"]), g) for g in gids])
-    with open(os.path.join(record.statistics_dir, f'niche_types_{opts.states}.csv'), 'w', newline='') as f:
+    with open(os.path.join(record.statistics_dir, f'niche_types_{opts.name}.csv'), 'w', newline='') as f:
         w = csv.writer(f); w.writerow(["niche", "cells", "fraction", "graphs", "top_features", "top_center_states"])
         for k in range(opts.k):
             m = niche == k
@@ -125,8 +130,8 @@ if __name__ == '__main__':
             cs = sorted(((np.mean(states[m] == s), s) for s in set(states[m])), reverse=True)[:3] if m.any() else []
             w.writerow([k, int(m.sum()), f'{m.mean():.4f}', len(set(gcol[m])), '; '.join(f'{features[j]} {model.cluster_centers_[k, j]:.2f}' for j in top),
                         '; '.join(f'{s} {p:.2f}' for p, s in cs)])
-    with open(os.path.join(record.statistics_dir, f'niche_stability_{opts.states}.csv'), 'w', newline='') as f:
+    with open(os.path.join(record.statistics_dir, f'niche_stability_{opts.name}.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=["k", "ari_mean", "ari_min"]); w.writeheader(); w.writerows(stab)
 
-    plot_niche_types(model.cluster_centers_, features, names, states, niche, os.path.join(record.plots_dir, f'niche_types_{opts.states}'))
-    print(f'niche types -> {os.path.join(record.embeddings_dir, f"niches_{opts.states}.npz")}')
+    plot_niche_types(model.cluster_centers_, features, names, states, niche, os.path.join(record.plots_dir, f'niche_types_{opts.name}'))
+    print(f'niche types -> {os.path.join(record.embeddings_dir, f"niches_{opts.name}.npz")}')

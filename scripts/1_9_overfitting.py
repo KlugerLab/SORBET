@@ -3,16 +3,17 @@ learned parameters and the epoch selection relate to the held-out performance. R
 
 Rows (each found in the dataset's learning directory; missing rows left out):
     patch models   the ladder rows (1_3_ablation_study.sh, abl_<dataset>_<row>_f_s<seed>_C0.1): ref (SORBET), base (no
-                   graph columns), sgcproj (learned per-hop projections) and the learned
-                   convolutions sage, gcn, gin, gat, gatv2
+                   graph columns), pool_softmax and pool_attn (the read-out weights reweighted per patch), sgcproj
+                   (learned per-hop projections) and the learned convolutions sage, gcn, gin, gat, gatv2
     generic        with --include generic: the generic baselines (1_2_fit_generic_baselines.py, bl_<name>_<key>[_C0.1]),
-                   from their train_<fold>.json (written since 2026-11-06: refit older runs)
+                   from their train_<fold>.json (refit runs without it)
 Per test split (repeat, split, seed) of a run:
     test           AUROC and log loss of the split's test graphs (split_<i>.json)
     train          in-sample AUROC and log loss of the fitted model on its training graphs (train_<i>.json: the patch
                    models' calibrated probabilities on their first partition draw; the baselines' probabilities)
     gap            train - test AUROC; test - train log loss (the log loss also moves once the training AUROC is 1)
-    parameters     the trainable parameters (patch models: the mixture, head and the learned layers; baselines: the
+    parameters     the trainable parameters (patch models: the mixture, head and the learned layers, + the read-out
+                   reweighting of pool_softmax / pool_attn, readout_parameters; baselines: the
                    logistic coefficients and intercepts, MIL networks; clusterings not counted)
     selection      models fitted with epoch selection (the learned ones): the chosen epoch, the inner folds' best
                    checkpoints and held-out log-loss curves (selection_<i>.json; checkpoints every eval_step epochs,
@@ -39,7 +40,7 @@ Outputs (--out_dir, default outputs/report/):
     overfitting_<dataset>.{pdf,svg,png}   one dataset's column
 
 Usage (from the repository root):
-    python3 scripts/1_10_overfitting.py [--datasets cosmx imc codex] [--include generic] [--rows ref base sgcproj sage gcn]
+    python3 scripts/1_9_overfitting.py [--datasets cosmx imc codex] [--include generic] [--rows ref base sgcproj sage gcn]
 """
 import os, json, glob, importlib.util
 from collections import defaultdict
@@ -55,9 +56,27 @@ _spec = importlib.util.spec_from_file_location("report_performance", os.path.joi
 R = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(R) # DATASETS, PLOT_ORDER, EGYPT, frame, fmt, latex_table, GENERIC
 S = R.S # 1_3_summarize_ablation.py: find_run, load_splits, discover_seeds
 
-PATCH_ROWS = ["ref", "base", "sgcproj", "sage", "gcn", "gin", "gat", "gatv2"]
-NAMES = {"ref": "SORBET", "base": "SORBET (no graph)", "sgcproj": "SGC + projections", "sage": "SAGE", "gcn": "GCN", "gin": "GIN",
-         "gat": "GAT", "gatv2": "GATv2"}
+PATCH_ROWS = ["ref", "base", "pool_softmax", "pool_attn", "sgcproj", "sage", "gcn", "gin", "gat", "gatv2"]
+NAMES = {"ref": "SORBET", "base": "SORBET (no graph)", "pool_softmax": "Softmax read-out", "pool_attn": "Gated-attention read-out",
+         "sgcproj": "SGC + projections", "sage": "SAGE", "gcn": "GCN", "gin": "GIN", "gat": "GAT", "gatv2": "GATv2"}
+
+def readout_parameters(args: dict, n_parameters):
+    """The read-out reweighting's fitted parameters (--reweight; stored as buffers, so not in train_<i>.json's
+    n_parameters): softmax 1 (tau); gated h (2F + 3) (V and U h x F, bV, bU and w of length h; h = --reweight_hidden).
+    F is the head's input width. The trainable layers of the fixed-propagation models (sgc, kern) are the head (F + 1)
+    and, unless --fixed_mixture, the per-column mixture of the patch statistics (F x the number of --stats), so
+    F = (n_parameters - 1) / (1 + number of --stats), or n_parameters - 1 with --fixed_mixture. A count that does not
+    divide stops the script: the model then has trainable layers this does not know
+    """
+    kind = args.get("reweight", "none") or "none"
+    if kind == "none" or not n_parameters: return 0
+    if kind == "softmax": return 1
+    assert args.get("model", "sgc") in ("sgc", "kern"), f'gated read-out on {args.get("model")}: F unknown'
+    per_column = 1 if args.get("fixed_mixture") else 1 + len(args.get("stats") or ["max", "mean", "q90", "q75"])
+    F, rest = divmod(int(n_parameters) - 1, per_column)
+    assert rest == 0 and F > 0, (f'gated read-out: {n_parameters} trainable parameters are not 1 + {per_column} per head column '
+                                 f'(stats {args.get("stats")}, fixed_mixture {args.get("fixed_mixture")}): F unknown')
+    return int(args.get("reweight_hidden", 8)) * (2 * F + 3)
 # colours as 1_6's method curves (MetBrewer Egypt): SORBET red, the other spatial models gold, the non-spatial ones green;
 # within a colour told apart by marker (a, b) and line style (c)
 SPATIAL_ROWS = ["sgcproj", "sage", "gcn", "gin", "gat", "gatv2", "subgraph_mean", "cellular_neighborhoods"] # use the cell graph
@@ -76,30 +95,35 @@ def row_style(row: str, order: list) -> dict:
 def runs_of(L: str, pattern: str):
     """(seed, repeat, run directory) of a run pattern ({seed}: every seed found; else seed None)
     """
-    seeds = S.discover_seeds(L, pattern) if '{seed}' in pattern else [None]
-    out = []
-    for rd in sorted(glob.glob(os.path.join(L, 'repeat_*')), key=lambda d: int(d.rsplit('_', 1)[-1])):
-        for s in seeds:
-            run = S.find_run(os.path.join(rd, 'perf'), pattern.format(seed=s) if s is not None else pattern)
-            if run: out.append((s, int(rd.rsplit('_', 1)[-1]), run))
-    return out
+    return [(s, r, run) for s, r, _, run in S.iter_runs(L, pattern)]
 
 def logloss(y, p):
     y, p = np.asarray(y, float), np.clip(np.asarray(p, float), 1e-6, 1 - 1e-6)
     return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
 
+def run_settings(L: str, pattern: str) -> dict:
+    """{(seed, repeat): {"settings", "run_dir"}} of a run pattern, as S.check_guarded_settings reads a row"""
+    return {(s, r): {"settings": S.read_settings(run), "run_dir": run} for s, r, run in runs_of(L, pattern)}
+
 def split_records(L: str, pattern: str) -> list:
     """Per (seed, repeat, split) with a train file: the test and train metrics, parameters and selection (module docstring)
     """
     out = []
-    for s, r, run in runs_of(L, pattern):
+    for s, r, rd, run in S.iter_runs(L, pattern):
         args = json.load(open(os.path.join(run, 'args.json'))) if os.path.exists(os.path.join(run, 'args.json')) else {}
-        for i, (_, y, p) in S.load_splits(run).items():
+        splits = S.load_splits(run)
+        S.check_folds(os.path.join(L, f'repeat_{r}'), run, splits) # a complete set of folds of the repeat's splits (1_3_summarize_ablation.py)
+        for i, (_, y, p) in splits.items():
             tf = os.path.join(run, f'train_{i}.json')
-            if not os.path.exists(tf) or len(set(y.tolist())) < 2: continue
+            if not len(y): continue  # a recorded fold with zero eligible patients
+            if not os.path.exists(tf): raise ValueError(f'{run}: missing train_{i}.json')
+            if S.run_state_path(run) and not os.path.isfile(os.path.join(run, f'selection_{i}.json')):
+                raise ValueError(f'{run}: missing selection_{i}.json')
+            if len(set(y.tolist())) < 2: continue
             t = json.load(open(tf))
             rec = {"seed": s, "repeat": r, "split": i, "test_auroc": float(roc_auc_score(y, p)), "test_logloss": logloss(y, p),
-                   "train_auroc": t.get("train_auroc"), "train_logloss": t.get("train_data_loss"), "n_parameters": t.get("n_parameters"),
+                   "train_auroc": t.get("train_auroc"), "train_logloss": t.get("train_data_loss"),
+                   "n_parameters": (t.get("n_parameters") or 0) + readout_parameters(args, t.get("n_parameters")) or t.get("n_parameters"),
                    "epoch": None, "fold_best": [], "curves": [], "eval_step": int(args.get("eval_step", 5))}
             sf = os.path.join(run, f'selection_{i}.json')
             if os.path.exists(sf):
@@ -152,7 +176,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--datasets", nargs='+', default=list(R.PLOT_ORDER), choices=list(R.DATASETS))
     p.add_argument("--learning_dir", nargs='*', default=[], help="DATASET=PATH overrides of the learning directories")
-    p.add_argument("--rows", nargs='+', default=PATCH_ROWS, help="Ladder rows (abl_<dataset>_<row>_f_s{seed}_C0.1)")
+    p.add_argument("--rows", nargs='+', default=None, help="Ladder rows (abl_<dataset>_<row>_f_s{seed}_C0.1)")
     p.add_argument("--prefix", default="abl_{dataset}", help="Ladder run prefix")
     p.add_argument("--include", nargs='*', default=[], choices=["generic"], help="Also the generic baselines")
     p.add_argument("--out_dir", default="outputs/report/")
@@ -163,14 +187,22 @@ if __name__ == '__main__':
     rows, data = [], {}
     for ds in a.datasets:
         name, L, key = R.DATASETS[ds]; L = over.get(ds, L)
-        if not os.path.isdir(L): print(f'== {name}: no learning directory {L}; skipped'); continue
+        if not os.path.isdir(L): raise ValueError(f'{name}: no learning directory {L}')
         print(f'== {name}: {L}')
-        cands = [(r, NAMES.get(r, r), "patch", f'{a.prefix.format(dataset=ds)}_{r}_f_s{{seed}}_C0.1') for r in a.rows]
+        cands = [(r, NAMES.get(r, r), "patch", f'{a.prefix.format(dataset=ds)}_{r}_f_s{{seed}}_C0.1') for r in (a.rows or PATCH_ROWS)]
         if "generic" in a.include:
             for g in R.GENERIC:
                 pat = next((pt for pt in (f'bl_{g}_{key}_C0.1', f'bl_{g}_{key}') if runs_of(L, pt)), None)
                 if pat: cands.append((g, g.replace('_', ' '), "generic", pat))
+        ref_settings = run_settings(L, f'{a.prefix.format(dataset=ds)}_ref_f_s{{seed}}_C0.1') # the guard's reference (1_3, 1_6, 1_10)
         for row, label, kind, pattern in cands:
+            # the model rows must share the reference's standardize / correct (learned convolutions are not invariant
+            # to the standardization): stops on a row left from earlier defaults
+            if kind == "patch":
+                if not ref_settings: raise ValueError(f'{L}: no reference settings for the overfitting comparison')
+                settings = run_settings(L, pattern)
+                if a.rows is not None and not settings: raise ValueError(f'{L}: no runs for requested row {row}')
+                S.check_guarded_settings(row, settings, ref_settings)
             recs = split_records(L, pattern)
             if not recs:
                 if runs_of(L, pattern): print(f'  {label}: runs without train_<i>.json (fitted before they were written); left out')

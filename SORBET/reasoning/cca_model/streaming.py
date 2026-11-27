@@ -311,7 +311,10 @@ class StreamingL0SparseCCA(L0SparseCCA):
                 held-out fold.
 
         Returns:
-            Array of length C', the number of fitted components.
+            Array of length C', the number of fitted components. A
+            component whose variate has zero variance on stats on either
+            side (for example, every selected marker constant in the
+            held-out fold) gives 0, not nan.
 
         Raises:
             ValueError: If no component has been fitted.

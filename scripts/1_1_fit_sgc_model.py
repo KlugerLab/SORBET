@@ -11,8 +11,8 @@ Data:
       (its normalized values, or raw with --anchor_raw; none: uniform); cached in --partition_cache
       (default <learning_dirpath>/partition_cache)
     - standardization: --standardize train (default: mean / sd over the cells of each split's training graphs; no test
-      graph enters them) or all (over all cells of all graphs: label-free but transductive; the default until
-      2026-11-20, now only the ladder's std_all row). --all_graphs has no held-out graphs and uses all cells
+      graph enters them) or all (over all cells of all graphs: label-free but transductive; the ladder's std_all
+      row). --all_graphs has no held-out graphs and uses all cells
 Model: --model
     sgc     fixed propagation: --hops, --propagation; + --ppr (personalized PageRank, --alpha, --ppr_steps), + fixed
             neighbour --aggregators (max, min, std)
@@ -43,9 +43,15 @@ Controls and sensitivity options (the ablation study):
     --fixed_mixture: equal weights over --stats instead of the learned per-column mixture
     --pool_stats mean q75 q90 max: the graph readout as a mixture of statistics of the patch logits, fitted with the
         calibration (default mean: the weighted mean)
+    --reweight softmax | gated: the readout weights reweighted per patch, fitted with the calibration on the patches of
+        the inner held-out graphs (fit_readout_weights). softmax: weight x exp(tau x patch logit / sd), one parameter
+        (tau 0: the fixed weights). gated: weight x exp(gated attention on the patch columns; Ilse et al. 2018), hidden
+        width --reweight_hidden, penalty --reweight_l2; sgc and kern only. The inner fits and the refit are unchanged.
+        No oof_<i>.json is written: the weights are fitted on the inner held-out graphs, so their probabilities are
+        fitted values, and the Youden threshold of these runs comes from the other splits (1_3_summarize_ablation.py)
     --train_fraction f: a stratified fraction of each split's training graphs (the test graphs unchanged)
     --label_file F: the labels of a CSV graph,label (0 / 1) instead of the graphs' own, e.g. the slide: the batch signal
-        the model could use (1_9_clinical_confounding.py writes the CosMx slide labels); the splits are kept
+        the model could use (1_8_clinical_confounding.py writes the CosMx slide labels); the splits are kept
     --label_noise f: per split, the labels of round(f x n) training graphs of each class flipped (numpy generator
         [seed, repeat, split, 2]; the test labels true): robustness to label noise
     --drop_markers / --drop_markers_file: input markers removed after the intensity correction
@@ -57,7 +63,7 @@ Controls and sensitivity options (the ablation study):
         patch weights unless --marker none) (SORBET.learning.data_loading.cell_features)
     --graph knn:K | radius:R | delaunay with --partition_graph <the reference's graph>: the model's cell graph changed, the
         patches kept (without it the partitions are cut on the new graph too)
-    --correct none, --standardize train, --graph knn:K | radius:R | delaunay, --partition, --marker none, --readout,
+    --correct total, --standardize all, --graph knn:K | radius:R | delaunay, --partition, --marker none, --readout,
         --instance_weight, --C, --epochs, --head_clip, --bn_momentum, --calibration none (see above)
 
 Combined model (--all_graphs --reasoning_dir DIR): one model
@@ -67,11 +73,13 @@ interpretability analyses (cell / patch embeddings, attributions); no split outp
 
 Output (per seed s and C c): perf runs <output_dirname>_{f,p,a}_s<s>_C<c>/split_<i>.json (graph ids,
 labels, probabilities, AUROC; p also the test patches'), train_<i>.json (train AUROC, the loss per epoch, trainable parameters, flipped labels), selection_<i>.json (f:
-the calibration, chosen epochs, the inner folds' best / last checkpoints and curves); f the model, p the uncalibrated mean patch probability, a the model with the graph-derived columns
+the calibration, chosen epochs, the inner folds' best / last checkpoints and curves), oof_<i>.json (f, with --calibration crossfit and
+no --reweight: the training graphs' ids, labels and inner out-of-fold probabilities, for the split's Youden threshold; a file left by an
+earlier fit of the name is removed otherwise); f the model, p the uncalibrated mean patch probability, a the model with the graph-derived columns
 ablated (f - a: what the graph adds). --save_models: models_dir/<output_dirname>_s<s>_C<c>/split_<i>.pt (model class,
 arguments, state dict).
 
-Example (IMC, the screened sgc_nf):
+Example (IMC):
     python3 scripts/1_1_fit_sgc_model.py outputs/IMC/learning/ data/IMC/graphs/ asinh_c5_rq995 sgc_imc \\
         --locations data/IMC/cell_locations.p --graph knn:6 --marker Cell_148Nd_PANCK --anchor_raw \\
         --model sgc --seed 0 1 2 --C 0.1
@@ -83,6 +91,7 @@ import numpy as np
 import torch
 from sklearn.metrics import roc_auc_score
 
+from _fold_io import fit_repeat # the fit's record on disk
 import SORBET.learning as learning
 import SORBET.baselines.evaluation as baseline_eval # the perf format
 
@@ -139,10 +148,10 @@ def build_parser():
                  "partitions keep the spatial graph); per repeat, labels permuted within each test fold")
     parser.add_argument("--null_seed", type=int, default=0, help="Seed of the null's randomization")
     parser.add_argument("--rewire_swaps", type=float, default=10, help="--null rewire: double-edge swaps per edge (1: ~13%% of the "
-                        "edges survive, the default before 2026-11-05; 10: ~0.2%%)")
+                        "edges survive; 10: ~0.2%%)")
     parser.add_argument("--train_fraction", type=float, default=1.0, help="Stratified fraction of each split's training graphs (learning curves)")
     parser.add_argument("--label_file", type=str, default=None, help="CSV graph,label: fit these 0 / 1 graph labels instead of the "
-                        "graphs' (e.g. the slide, 1_9_clinical_confounding.py: can the model tell the batches apart?); the splits are kept")
+                        "graphs' (e.g. the slide, 1_8_clinical_confounding.py: can the model tell the batches apart?); the splits are kept")
     parser.add_argument("--label_noise", type=float, default=0.0, help="Fraction of each class's training graphs with flipped labels "
                         "(per split; the test labels unchanged)")
     # model
@@ -175,6 +184,10 @@ def build_parser():
     parser.add_argument("--pool_stats", type=str, nargs='+', default=["mean"], help="Readout statistics of the patch logits (several: a mixture fitted with the calibration)")
     parser.add_argument("--bn_momentum", type=float, default=None, help="default 0.1 (sgc, kern), 1 (learned models, or with --select)")
     # training
+    parser.add_argument("--reweight", type=str, default="none", choices=["none", "softmax", "gated"],
+            help="Reweight the readout weights per patch, fitted with the calibration (see module docstring)")
+    parser.add_argument("--reweight_hidden", type=int, default=8, help="--reweight gated: hidden width")
+    parser.add_argument("--reweight_l2", type=float, default=1e-2, help="--reweight gated: penalty of its weights")
     parser.add_argument("--calibration", type=str, default="crossfit", choices=["crossfit", "none"])
     parser.add_argument("--epochs", type=int, default=300)
     parser.add_argument("--lr", type=float, default=0.01)
@@ -200,7 +213,7 @@ def build_parser():
 
 def model_spec(opts):
     """The model class and its architecture options (the model's parameters but the input size and standardization),
-    whether it is a learned model, and whether epochs are selected (also read by 1_7_reproducibility_tables.py)
+    whether it is a learned model, and whether epochs are selected (also read by R_reproducibility_tables.py)
     """
     learned = opts.model not in ('sgc', 'kern')
     if opts.model == 'sgc':
@@ -226,6 +239,11 @@ def model_spec(opts):
     bn = opts.bn_momentum if opts.bn_momentum is not None else (1.0 if learned or select else 0.1)
     arch.update(stats=opts.stats, readout=opts.readout, instance_weight=opts.instance_weight, head_clip=opts.head_clip, bn_momentum=bn,
             learn_mixture=not opts.fixed_mixture, pool_stats=opts.pool_stats)
+    # only when set: the saved arguments of every other model stay as they were
+    if getattr(opts, "reweight", "none") != "none":
+        assert opts.calibration == 'crossfit', '--reweight: needs --calibration crossfit (fitted on the inner folds)'
+        assert not (learned and opts.reweight == 'gated'), '--reweight gated: sgc and kern only (the learned patch columns differ between fits)'
+        arch.update(reweight=opts.reweight, reweight_hidden=opts.reweight_hidden)
     return model_type, arch, learned, select
 
 def noisy_labels(labels: dict, train_ids: list, fraction: float, seed) -> dict:
@@ -285,7 +303,7 @@ if __name__ == '__main__':
         out = learning.fit_sgc_crossfit(model_type, params, dataset, all_ids, [], C, opts.c_draws, opts.epochs, opts.lr, opts.folds,
                 opts.oof_draws, opts.test_draws, opts.calibration_steps, opts.calibration_lr, np.random.default_rng([seed, 999]), cache, device,
                 calibrate=opts.calibration == 'crossfit', select_epochs=select, eval_step=opts.eval_step, smooth=opts.smooth,
-                patience=opts.patience, conv_C=opts.conv_C)
+                patience=opts.patience, conv_C=opts.conv_C, reweight_l2=opts.reweight_l2)
         record = reasoning.create_data_split_record(opts.reasoning_dir)
         y = [label(gf) for gf in all_ids]
         fpath = os.path.join(record.model_dir, 'combined_model.pt')
@@ -296,7 +314,10 @@ if __name__ == '__main__':
         raise SystemExit(0)
 
     repeat_dirpaths = sorted(glob.glob(os.path.join(opts.learning_dirpath, 'repeat_*')), key=lambda d: int(d.rsplit('_', 1)[-1]))
-    if opts.repeats is not None: repeat_dirpaths = [d for d in repeat_dirpaths if int(d.rsplit('_', 1)[-1]) in opts.repeats]
+    if opts.repeats is not None:
+        missing = set(opts.repeats) - {int(d.rsplit('_', 1)[-1]) for d in repeat_dirpaths}
+        if missing: raise ValueError(f'{opts.learning_dirpath}: missing requested repeats {sorted(missing)}')
+        repeat_dirpaths = [d for d in repeat_dirpaths if int(d.rsplit('_', 1)[-1]) in opts.repeats]
     assert repeat_dirpaths, f'no repeat_* split records in {opts.learning_dirpath}'
     cache = None # --standardize train: one per split
     for seed in opts.seed:
@@ -316,66 +337,75 @@ if __name__ == '__main__':
                     dataset.set_labels(perm)
                     if cache is not None: cache.set_labels(perm)
                     print(f'null labels, repeat_{r}: {sum(perm[gf] != true_labels[gf] for gf in perm)} of {len(perm)} graphs relabelled')
-                for idx in (range(len(split)) if opts.split_idx is None else opts.split_idx):
-                    train, val, test = split[idx]
-                    train_ids, test_ids = [f'{gi}.pt' for gi in [*train, *val]], [f'{gi}.pt' for gi in test]
-                    if opts.train_fraction < 1: # learning curves: the same test graphs, fewer training graphs
-                        train_ids = subsample_train(train_ids, [label(gf) for gf in train_ids], opts.train_fraction, [seed, r, idx, 1])
-                    assert not set(train_ids) & set(test_ids), 'test graphs in the training split'
-                    if opts.standardize == 'train': # its own statistics: a new cache per split
-                        mu, sd = learning.input_standardization(dataset, train_ids)
-                        cache = None if opts.slow or learned else learning.SGCStatisticsCache(dataset, device, store)
-                    params = dict(in_channel=in_channel, input_mean=mu, input_sd=sd, **arch)
-                    if opts.label_noise > 0: # the training labels flipped for this fit only
-                        flipped = noisy_labels({gf: label(gf) for gf in train_ids}, train_ids, opts.label_noise, [seed, r, idx, 2])
-                        dataset.set_labels(flipped)
-                        if cache is not None: cache.set_labels(flipped)
-                    torch.manual_seed(seed * 1000 + r * 10 + idx)
-                    out = learning.fit_sgc_crossfit(model_type, params, dataset, train_ids, test_ids, C, opts.c_draws, opts.epochs, opts.lr,
-                            opts.folds, opts.oof_draws, opts.test_draws, opts.calibration_steps, opts.calibration_lr,
-                            np.random.default_rng([seed, r, idx]), cache, device, calibrate=opts.calibration == 'crossfit',
-                            select_epochs=select, eval_step=opts.eval_step, smooth=opts.smooth, patience=opts.patience, conv_C=opts.conv_C)
-                    y_tr = np.array([label(gf) for gf in train_ids]) # the labels trained on
-                    if opts.label_noise > 0:
-                        restore = {gf: true_labels[gf] for gf in flipped}
-                        dataset.set_labels(restore)
-                        if cache is not None: cache.set_labels(restore)
-                    chosen.append(out['epochs'])
-                    labs = [label(gf) for gf in test_ids]
-                    for k in 'fpa':
-                        name = f'{opts.output_dirname}_{k}_s{seed}_C{C:g}'
-                        perf = os.path.join(record.perf_dir, name)
-                        write_perf(perf, idx, test_ids, labs, [out['test'][gf][k] for gf in test_ids], out['patches'] if k == 'p' else ((), (), ()))
-                        with open(os.path.join(perf, 'args.json'), 'w') as ofile: # the run's settings (1_3_summarize_ablation.py compares them)
-                            json.dump({**vars(opts), "run_seed": seed, "run_C": C, "model_class": model_type.__name__,
-                                    **({"null_permutation": "test_folds"} if opts.null == 'permute_labels' else {})}, ofile, default=str)
-                        tp = np.clip([out['train'][gf][k] for gf in train_ids], 1e-6, 1 - 1e-6)
-                        with open(os.path.join(perf, f'train_{idx}.json'), 'w') as ofile:
-                            json.dump({"train_auroc": float(roc_auc_score(y_tr, tp)) if len(set(y_tr.tolist())) > 1 else None,
-                                    "final_loss": out['losses'][-1], "epochs": out['epochs'], "losses": [round(float(x), 6) for x in out['losses']],
-                                    "n_parameters": sum(p_.numel() for p_ in out['model'].parameters() if p_.requires_grad),
-                                    "flipped_labels": len(flipped) if opts.label_noise > 0 else 0,
-                                    "train_data_loss": float(-np.mean(y_tr * np.log(tp) + (1 - y_tr) * np.log(1 - tp))),
-                                    "solver": f"{model_type.__name__} {opts.calibration}"}, ofile)
-                        if k == 'f' and out.get('inner_oof'): # the training graphs' inner out-of-fold predictions: [ids, labels, probabilities]
-                            with open(os.path.join(perf, f'oof_{idx}.json'), 'w') as ofile: # (1_3_summarize_ablation.py: the Youden threshold of this split)
-                                json.dump([[gf for gf in train_ids if gf in out['inner_oof']], [out['inner_oof'][gf]['y'] for gf in train_ids if gf in out['inner_oof']],
-                                        [out['inner_oof'][gf]['p'] for gf in train_ids if gf in out['inner_oof']]], ofile)
-                        if k == 'f':
-                            cal = out['calibration']
-                            with open(os.path.join(perf, f'selection_{idx}.json'), 'w') as ofile:
-                                sel = out['selection'] or dict()
-                                json.dump({"chosen": [{"epoch": out['epochs'], "calibration": opts.calibration,
-                                        "fold_best": sel.get("fold_best"), "fold_last": sel.get("fold_last"), "fold_oof_loss": sel.get("curves"),
-                                        "alpha": None if cal is None else cal[0], "beta": None if cal is None else cal[1],
-                                        "scale": None if cal is None else cal[2], "pool_weights": None if cal is None else cal[3],
-                                        "folds": out['folds']}]}, ofile)
-                        a = baseline_eval.auroc(labs, [out['test'][gf][k] for gf in test_ids])
-                        aucs[k].append(np.nan if a is None else a)
-                    if opts.save_models:
-                        learning.save_patch_model(os.path.join(record.models_dir, f'{opts.output_dirname}_s{seed}_C{C:g}', f'split_{idx}.pt'),
-                                out['model'], model_type, params, data_opts=vars(opts), markers=dataset.markers, seed=seed, C=C, epochs=out['epochs'],
-                                train_ids=train_ids, test_ids=test_ids)
+                indices = list(range(len(split))) if opts.split_idx is None else opts.split_idx
+                args = {**vars(opts), "run_seed": seed, "run_C": C, "model_class": model_type.__name__}
+                if opts.null == "permute_labels":
+                    args["null_permutation"] = "test_folds"
+                with fit_repeat(record.perf_dir, record.models_dir, opts.output_dirname, seed, C, args, split, perm if opts.null == "permute_labels" else true_labels, indices) as finished:
+                    for idx in indices:
+                        train, val, test = split[idx]
+                        train_ids, test_ids = [f'{gi}.pt' for gi in [*train, *val]], [f'{gi}.pt' for gi in test]
+                        if opts.train_fraction < 1: # learning curves: the same test graphs, fewer training graphs
+                            train_ids = subsample_train(train_ids, [label(gf) for gf in train_ids], opts.train_fraction, [seed, r, idx, 1])
+                        assert not set(train_ids) & set(test_ids), 'test graphs in the training split'
+                        if opts.standardize == 'train': # its own statistics: a new cache per split
+                            mu, sd = learning.input_standardization(dataset, train_ids)
+                            cache = None if opts.slow or learned else learning.SGCStatisticsCache(dataset, device, store)
+                        params = dict(in_channel=in_channel, input_mean=mu, input_sd=sd, **arch)
+                        if opts.label_noise > 0: # the training labels flipped for this fit only
+                            flipped = noisy_labels({gf: label(gf) for gf in train_ids}, train_ids, opts.label_noise, [seed, r, idx, 2])
+                            dataset.set_labels(flipped)
+                            if cache is not None: cache.set_labels(flipped)
+                        torch.manual_seed(seed * 1000 + r * 10 + idx)
+                        out = learning.fit_sgc_crossfit(model_type, params, dataset, train_ids, test_ids, C, opts.c_draws, opts.epochs, opts.lr,
+                                opts.folds, opts.oof_draws, opts.test_draws, opts.calibration_steps, opts.calibration_lr,
+                                np.random.default_rng([seed, r, idx]), cache, device, calibrate=opts.calibration == 'crossfit',
+                                select_epochs=select, eval_step=opts.eval_step, smooth=opts.smooth, patience=opts.patience, conv_C=opts.conv_C, reweight_l2=opts.reweight_l2)
+                        y_tr = np.array([label(gf) for gf in train_ids]) # the labels trained on
+                        if opts.label_noise > 0:
+                            restore = {gf: true_labels[gf] for gf in flipped}
+                            dataset.set_labels(restore)
+                            if cache is not None: cache.set_labels(restore)
+                        chosen.append(out['epochs'])
+                        labs = [label(gf) for gf in test_ids]
+                        for k in 'fpa':
+                            name = f'{opts.output_dirname}_{k}_s{seed}_C{C:g}'
+                            perf = os.path.join(record.perf_dir, name)
+                            write_perf(perf, idx, test_ids, labs, [out['test'][gf][k] for gf in test_ids], out['patches'] if k == 'p' else ((), (), ()))
+                            tp = np.clip([out['train'][gf][k] for gf in train_ids], 1e-6, 1 - 1e-6)
+                            with open(os.path.join(perf, f'train_{idx}.json'), 'w') as ofile:
+                                json.dump({"training_labels": dict(zip(train_ids, y_tr.tolist())), "train_auroc": float(roc_auc_score(y_tr, tp)) if len(set(y_tr.tolist())) > 1 else None,
+                                        "final_loss": out['losses'][-1], "epochs": out['epochs'], "losses": [round(float(x), 6) for x in out['losses']],
+                                        "n_parameters": sum(p_.numel() for p_ in out['model'].parameters() if p_.requires_grad),
+                                        "flipped_labels": len(flipped) if opts.label_noise > 0 else 0,
+                                        "train_data_loss": float(-np.mean(y_tr * np.log(tp) + (1 - y_tr) * np.log(1 - tp))),
+                                        "solver": f"{model_type.__name__} {opts.calibration}"}, ofile)
+                            if k == 'f': # the training graphs' inner out-of-fold predictions: [ids, labels, probabilities]
+                                fp_oof = os.path.join(perf, f'oof_{idx}.json') # (1_3_summarize_ablation.py: the Youden threshold of this split)
+                                if out.get('inner_oof'):
+                                    with open(fp_oof, 'w') as ofile:
+                                        json.dump([[gf for gf in train_ids if gf in out['inner_oof']], [out['inner_oof'][gf]['y'] for gf in train_ids if gf in out['inner_oof']],
+                                                [out['inner_oof'][gf]['p'] for gf in train_ids if gf in out['inner_oof']]], ofile)
+                                elif os.path.exists(fp_oof): # none for this fit (--calibration other than crossfit, or --reweight, whose inner
+                                    os.remove(fp_oof)        # values are fitted on those graphs): a file left by an earlier fit of the name must not stay
+                            if k == 'f':
+                                cal = out['calibration']
+                                with open(os.path.join(perf, f'selection_{idx}.json'), 'w') as ofile:
+                                    sel = out['selection'] or dict()
+                                    json.dump({"chosen": [{"epoch": out['epochs'], "calibration": opts.calibration,
+                                            "fold_best": sel.get("fold_best"), "fold_last": sel.get("fold_last"), "fold_oof_loss": sel.get("curves"),
+                                            "alpha": None if cal is None else cal[0], "beta": None if cal is None else cal[1],
+                                            "scale": None if cal is None else cal[2], "pool_weights": None if cal is None else cal[3],
+                                            "reweight": None if not out.get('readout_weights') else {"kind": opts.reweight,
+                                                    **{k_: v_ for k_, v_ in out['readout_weights'].items() if k_ in ("tau", "scale")}},
+                                            "folds": out['folds']}]}, ofile)
+                            a = baseline_eval.auroc(labs, [out['test'][gf][k] for gf in test_ids])
+                            aucs[k].append(np.nan if a is None else a)
+                        if opts.save_models:
+                            learning.save_patch_model(os.path.join(record.models_dir, f'{opts.output_dirname}_s{seed}_C{C:g}', f'split_{idx}.pt'),
+                                    out['model'], model_type, params, data_opts=vars(opts), markers=dataset.markers, seed=seed, C=C, epochs=out['epochs'],
+                                    train_ids=train_ids, test_ids=test_ids)
+                        finished(idx)
                 n = len(split) if opts.split_idx is None else len(opts.split_idx)
                 print(f'Seed {seed}, C {C:g}, finished repeat_{r}: ' + ' '.join(f'{k} {np.nanmean(v[-n:]):.3f}' for k, v in aucs.items()) +
                       f'; epochs {chosen[-n:]}')

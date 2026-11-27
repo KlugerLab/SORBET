@@ -117,6 +117,49 @@ def auroc(labels, probs):
     """
     return float(roc_auc_score(labels, probs)) if len(set(map(int, labels))) > 1 else None
 
+def fold_auroc(labels, probs) -> float:
+    """Return the AUROC of one fold, or nan when the labels have a single class.
+
+    The nan form of auroc, for lists of fold values that are averaged with
+    numpy.nanmean.
+
+    Args:
+        labels: Binary labels.
+        probs: Scores or probabilities in the same order.
+    """
+    value = auroc(labels, probs)
+    return float("nan") if value is None else value
+
+def clear_run(perf_dirpath: str, patterns=("split_*.json", "train_*.json"), *, exclude_graphs=()) -> int:
+    """Remove the fold files of an earlier fit of a run.
+
+    Call it once before the folds of a run are written. A fit that stops
+    part-way then leaves fewer folds than the split has, which the readers
+    report as an incomplete run. Without it the remaining folds of an
+    earlier fit of the same name would be read as part of the new one.
+    Other files of the directory (args.json and others) are kept.
+
+    Args:
+        perf_dirpath: The run directory (<repeat>/perf/<run>). It may not
+            exist yet.
+        patterns: Glob patterns of the files to remove.
+
+    Returns:
+        The number of files removed.
+    """
+    eligibility = os.path.join(perf_dirpath, 'eligibility.json')
+    if exclude_graphs:
+        from ..learning.experiment_management import atomic_json
+        os.makedirs(perf_dirpath, exist_ok=True)
+        atomic_json(eligibility, {"excluded": sorted(exclude_graphs)})
+    elif os.path.exists(eligibility):
+        os.remove(eligibility)
+    removed = 0
+    for pattern in patterns:
+        for fpath in glob.glob(os.path.join(perf_dirpath, pattern)):
+            os.remove(fpath); removed += 1
+    return removed
+
 def write_perf(perf_dirpath: str, fold: int, graph_ids, labs, preds, sub_ids=(), sub_labs=(), sub_probs=()):
     """Write the predictions of one fold to split_<fold>.json.
 
@@ -183,10 +226,16 @@ def run_splits(baseline, graphs: Dict[str, object], learning_dirpath: str, outpu
     for repeat_dirpath in repeat_dirpaths:
         r = int(repeat_dirpath.rsplit('_', 1)[-1])
         split, split_record = load_data_split_record(repeat_dirpath)
+        # The folds of an earlier fit of this run (see clear_run).
+        clear_run(os.path.join(split_record.perf_dir, output_dirname), exclude_graphs=exclude_graphs)
         aurocs[r] = list()
         for fold, (train, val, test) in enumerate(split):
             train = [gi for gi in [*train, *val] if gi not in exclude_graphs]
             test = sorted(gi for gi in test if gi not in exclude_graphs)
+            if not test:
+                write_perf(os.path.join(split_record.perf_dir, output_dirname), fold, [], [], [])
+                aurocs[r].append(np.nan)
+                continue
             model = clone(baseline).fit([graphs[gi] for gi in train])
             test_samples = model._samples([graphs[gi] for gi in test])
             labs = [s.label for s in test_samples]

@@ -21,6 +21,10 @@ Checks:
     prior       the training label rate
     test graphs every baseline's prediction for a graph does not depend on the other test graphs, and a refit gives the
                 same predictions (determinism)
+    clinical    1_4_clinical_biomarker.py: the Otsu threshold of the protein _frac scores and the signature z-scores
+                fitted on every graph reproduce the pooled step; fitted on training graphs they do not move with the
+                test graphs' cells; run_splits refits them per fold, and shifting one test graph's cells leaves the
+                other predictions of its fold unchanged
     signal      pseudobulk_mean separates the labels (AUROC > 0.8); prior AUROC 0.5
 
 Usage (from the repository root): python3 scripts/smoke_test_baselines.py [--keep DIR]
@@ -227,6 +231,80 @@ if __name__ == '__main__':
         assert not bad, '; '.join(bad)
         return f'{len(all_baselines())} baselines: per-graph predictions, deterministic refits'
     check('test-graph independence and determinism', test_graph_independence)
+
+    def clinical_biomarkers():
+        import importlib.util as iu
+        sp = iu.spec_from_file_location('cb', os.path.join(HERE, '1_4_clinical_biomarker.py'))
+        cb = iu.module_from_spec(sp); sp.loader.exec_module(cb)
+        rng = np.random.default_rng(5)
+        vals = {g: rng.normal(1.0 * (i % 2), 1, int(rng.integers(50, 150))) for i, g in enumerate(gids)}
+        moved = {**vals, **{g: vals[g] + 50 for g in test}} # test graphs' cells shifted far beyond the others
+        # _frac fitted on every graph = the pooled Otsu threshold (the rows before the refit per fold)
+        frac_all, t_all = cb.fit_frac(vals, gids)
+        t_pooled = cb.otsu(np.concatenate(list(vals.values())))
+        assert t_all == t_pooled and all(frac_all[g] == float(np.mean(vals[g] > t_pooled)) for g in gids)
+        # fitted on the training graphs: the test graphs' cells move neither the threshold nor the training scores
+        (a, ta), (b, tb) = cb.fit_frac(vals, train), cb.fit_frac(moved, train)
+        assert ta == tb and all(a[g] == b[g] for g in train), 'the test graphs moved the training threshold'
+        assert cb.fit_frac(moved, gids)[1] != ta, 'the pooled threshold should move with the test cells (the step removed)'
+        # signatures: fitted on every graph = the gene z-scores across all graphs; on the training graphs, test-independent
+        X = {g: rng.normal(0, 1, 5) * np.arange(1, 6) for g in gids}
+        Xm = {**X, **{g: X[g] + 10 for g in test}}
+        F = np.array([X[g] for g in gids]); Z = (F - F.mean(0)) / F.std(0)
+        s_all, _ = cb.fit_signature(X, gids)
+        assert np.allclose([s_all[g] for g in gids], Z.mean(1), atol=1e-12)
+        (sa, _), (sb, _) = cb.fit_signature(X, train), cb.fit_signature(Xm, train)
+        assert all(abs(sa[g] - sb[g]) < 1e-12 for g in train), 'the test graphs moved the signature z-scores'
+        # run_splits: refit per fold; shifting one test graph's cells changes no other prediction of its fold
+        labels = dict(zip(gids, y_all.tolist()))
+        sc = cb.RefitScore(vals, cb.fit_frac, 'Otsu threshold')
+        cb.run_splits(sc, labels, ldir, 'cb_smoke', None)
+        split = json.load(open(os.path.join(ldir, 'repeat_0', 'data_split.json')))
+        n_folds = sum(len(json.load(open(os.path.join(rd, 'data_split.json')))) for rd in glob.glob(os.path.join(ldir, 'repeat_*')))
+        assert len(sc.steps) == n_folds and len(set(sc.steps)) > 1, f'{len(sc.steps)} fits for {n_folds} folds: {sc.steps}'
+        g = split[0][2][0]
+        sc2 = cb.RefitScore({**vals, g: vals[g] + 50}, cb.fit_frac, 'Otsu threshold')
+        cb.run_splits(sc2, labels, ldir, 'cb_smoke_moved', [0])
+        read = lambda r: dict(zip(*[json.load(open(os.path.join(ldir, 'repeat_0', 'perf', r, 'split_0.json')))[0][i] for i in (0, 2)]))
+        p1, p2 = read('cb_smoke'), read('cb_smoke_moved')
+        assert set(p1) == set(split[0][2]) and all(abs(p1[h] - p2[h]) < 1e-12 for h in p1 if h != g), 'a test graph moved its fold\'s other predictions'
+        # the run's record (args.json) and the reports' guard (1_3 check_clinical_runs): the current runs pass; a run
+        # without the record (an earlier version of the code), with a learned direction, or left with an earlier fit's
+        # folds does not. A rerun removes the fold files of the earlier fit
+        s3 = iu.spec_from_file_location('summarize', os.path.join(HERE, '1_3_summarize_ablation.py'))
+        sm = iu.module_from_spec(s3); s3.loader.exec_module(sm)
+        perf0 = os.path.join(ldir, 'repeat_0', 'perf', 'cb_smoke')
+        rec = json.load(open(os.path.join(perf0, 'args.json')))
+        assert rec["method"] == "clinical_biomarker" and rec["direction"] == "fixed" and rec["cohort_step"] == "fold", rec
+        data = sm.collect(ldir, 'cb_smoke', None, 0.5)
+        sm.check_clinical_runs('cb_smoke', data)
+        def rejected(d, why):
+            try: sm.check_clinical_runs('cb_smoke', d)
+            except AssertionError: return
+            raise RuntimeError(f'check_clinical_runs accepted {why}')
+        rejected({k: {**v, "settings": None} for k, v in data.items()}, 'runs without args.json')
+        cb.run_splits(sc, labels, ldir, 'cb_smoke_learned', [0], 'learned')
+        rejected(sm.collect(ldir, 'cb_smoke_learned', None, 0.5, repeats=[0]), 'a learned direction')
+        stale = os.path.join(perf0, 'split_99.json'); open(stale, 'w').write('[]')
+        cb.run_splits(sc, labels, ldir, 'cb_smoke', [0])
+        assert not os.path.exists(stale) and os.path.exists(os.path.join(perf0, 'split_0.json')), 'a rerun kept a fold file of the earlier fit'
+        # An eligible clinical subset may have an empty fold. Its completion must be explicit.
+        empty_test = set(json.load(open(os.path.join(ldir, 'repeat_0', 'data_split.json')))[0][-1])
+        subset = {g: float(np.mean(v)) for g, v in vals.items() if g not in empty_test}
+        cb.run_splits(subset, labels, ldir, 'cb_subset', [0])
+        result = sm.collect(ldir, 'cb_subset', None, 0.5, repeats=[0])
+        assert set(result[None, 0]['oof']) == set(subset)
+        empty_file = os.path.join(ldir, 'repeat_0', 'perf', 'cb_subset', 'split_0.json')
+        assert json.load(open(empty_file))[0][0] == []
+        os.remove(empty_file)
+        try: sm.collect(ldir, 'cb_subset', None, 0.5, repeats=[0])
+        except AssertionError as e: assert 'no split file' in str(e)
+        else: raise AssertionError('missing clinical fold passed as an eligible empty fold')
+        # a fixed score (the _mean rows) passes through unchanged
+        fixed = {h: float(np.mean(v)) for h, v in vals.items()}
+        assert cb.score_on(fixed, train) is fixed and cb.score_graphs(fixed) == gids
+        return f'Otsu threshold and signature z-scores refit on the training graphs ({n_folds} folds; thresholds {min(sc.steps):.2f}-{max(sc.steps):.2f})'
+    if RESULTS and RESULTS[0][1]: check('clinical biomarkers (1_4: fold-wise refit)', clinical_biomarkers)
 
     def signal():
         out = {}

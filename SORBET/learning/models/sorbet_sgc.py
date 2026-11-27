@@ -10,8 +10,8 @@ by all patch models.
 Structure:
     1. Standardization. The cell features are standardized by fixed
        statistics (input_mean, input_sd), for example those of
-       SORBET.learning.train_sgc.input_standardization over all cells of
-       all graphs, which is label-free.
+       SORBET.learning.train_sgc.input_standardization over the cells of
+       the training graphs.
     2. Propagation. There are no learned weights (SGC, Wu et al. 2019). The
        cell embedding is [x | S x | ... | S^K x] with K = hops. S is the
        mean over a cell's neighbors (propagation "mean"; a cell without
@@ -41,6 +41,17 @@ Structure:
        graph's patch logits (mean, max, q<percent>; weighted quantiles are
        interpolated between the weight midpoints). The mixture weights are
        fitted with the calibration and are equal before.
+       With reweight "softmax" or "gated", the readout weights are
+       reweighted per patch in eval mode (readout_scores,
+       reweight_readout): a_p is multiplied by exp(score_p) and normalized
+       within the graph. The score is tau * logit_p / scale ("softmax",
+       one parameter; tau = 0 is the fixed weights, large tau approaches
+       the maximum) or the gated attention of Ilse et al. (2018) on the
+       input of the head ("gated"), w . (tanh(V rn_p) * sigmoid(U rn_p)).
+       The readout stays additive in the patch logits (Javed et al. 2022).
+       The parameters are fitted with the calibration
+       (SORBET.learning.train_sgc.fit_readout_weights) and are 0 before,
+       which gives the fixed weights.
 
 Loss:
     The loss is the per-patch BCE with the graph's label plus l2_penalty
@@ -51,7 +62,9 @@ Loss:
 
 Output keys:
     The output dictionary of forward_full stores the patch logits under
-    "instance" and the readout weights under "attention".
+    "instance" and the fixed readout weights (uniform or patch mass) under
+    "attention". "readout_weight" holds the weights the readout used, which
+    differ from "attention" only with reweight.
 
 Ablation:
     The columns after x (S x, ...) are graph-derived.
@@ -169,6 +182,50 @@ def readout_statistics(logit: Tensor, a: Tensor, patch_graph: Tensor, n_graphs: 
             elif s.startswith("q"): out[g, k] = weighted_quantile(logit[m], a[m] / a[m].sum().clamp(min=1e-12), int(s[1:]) / 100)
             else: raise ValueError(f'Unknown readout statistic {s}; use mean, max or q<percent>')
     return out
+
+def readout_scores(kind: str, logit: Tensor, rn: Optional[Tensor], params: Dict[str, Tensor]) -> Tensor:
+    """Return the reweighting score of each patch.
+
+    Args:
+        kind: "softmax" or "gated".
+        logit: Patch logits, shape (n_patches,).
+        rn: Input of the head per patch, shape (n_patches, F). Used by
+            "gated" only.
+        params: Parameters of the scores. "softmax" uses tau and scale
+            (scalars): the score is tau * logit / scale. "gated" uses V and
+            U of shape (hidden, F), bV and bU of shape (hidden,) and w of
+            shape (hidden,): the score is
+            (tanh(rn V^T + bV) * sigmoid(rn U^T + bU)) . w.
+
+    Returns:
+        Tensor of shape (n_patches,).
+
+    Raises:
+        ValueError: If kind is unknown.
+    """
+    if kind == "softmax": return params["tau"] * logit / params["scale"]
+    if kind == "gated":
+        return (torch.tanh(rn @ params["V"].T + params["bV"]) * torch.sigmoid(rn @ params["U"].T + params["bU"])) @ params["w"]
+    raise ValueError(f'Unknown reweight {kind}; use softmax or gated')
+
+def reweight_readout(a: Tensor, score: Tensor, patch_graph: Tensor, n_graphs: int) -> Tensor:
+    """Return readout weights multiplied by exp(score) within each graph.
+
+    Args:
+        a: Readout weights, shape (n_patches,), positive.
+        score: Score of each patch, shape (n_patches,).
+        patch_graph: Graph index of each patch, shape (n_patches,).
+        n_graphs: Number of graphs.
+
+    Returns:
+        Weights proportional to a * exp(score), shape (n_patches,), summing
+        to 1 in each graph. A score that is constant within a graph returns
+        the normalized a.
+    """
+    # The largest score of each graph is subtracted before the exponential.
+    top = torch.zeros(n_graphs, device=score.device, dtype=score.dtype).scatter_reduce(0, patch_graph, score.detach(), reduce='amax', include_self=False)
+    e = a * torch.exp(score - top[patch_graph])
+    return e / torch.zeros(n_graphs, device=e.device, dtype=e.dtype).index_add_(0, patch_graph, e)[patch_graph].clamp(min=1e-12)
 
 # Elements of the mean operator's edge gather done at once (512 MB in
 # float32). Larger gathers run in column blocks.
@@ -305,7 +362,8 @@ class PatchSorbet(Module):
         raise NotImplementedError
 
     def _setup(self, in_channel, n_blocks, stats, readout, instance_weight, head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
-            n_columns: Optional[int] = None, learn_mixture: bool = True, pool_stats: List[str] = ["mean"]):
+            n_columns: Optional[int] = None, learn_mixture: bool = True, pool_stats: List[str] = ["mean"],
+            reweight: str = "none", reweight_hidden: int = 8):
         """Initialize the shared layers and the default graph-derived mask.
 
         The default layout uses in_channel own-cell columns followed by
@@ -314,9 +372,10 @@ class PatchSorbet(Module):
         The other arguments are those of SGCSorbet.
 
         Raises:
-            AssertionError: If readout, instance_weight or pool_stats has an
-                unknown value, or input_mean or input_sd does not have one
-                value per input feature.
+            AssertionError: If readout, instance_weight, pool_stats or
+                reweight has an unknown value, reweight is combined with
+                pool_stats other than ["mean"], or input_mean or input_sd
+                does not have one value per input feature.
         """
         assert readout in ("mean", "marker") and instance_weight in ("graph", "marker"), 'readout mean | marker, instance_weight graph | marker'
         self.in_channel = in_channel
@@ -336,6 +395,18 @@ class PatchSorbet(Module):
         assert self.pool_stats and all(s in ("mean", "max") or (s.startswith("q") and s[1:].isdigit()) for s in self.pool_stats), 'pool_stats: mean, max, q<percent>'
         # The readout mixture (see set_calibration).
         self.register_buffer("pool_weights", torch.full((len(self.pool_stats),), 1.0 / len(self.pool_stats)))
+        # The reweighting of the readout weights (see set_readout_weights).
+        # The buffers exist only with reweight, so the state dict of a
+        # model without it is unchanged. Zeros give the fixed weights.
+        assert reweight in ("none", "softmax", "gated"), 'reweight: none | softmax | gated'
+        assert reweight == "none" or self.pool_stats == ["mean"], 'reweight: needs pool_stats ["mean"]'
+        self.reweight, self.reweight_hidden = reweight, int(reweight_hidden)
+        if reweight == "softmax":
+            self.register_buffer("rw_tau", torch.zeros(())); self.register_buffer("rw_scale", torch.ones(()))
+        elif reweight == "gated":
+            for name, shape in (("V", (self.reweight_hidden, self.F)), ("bV", (self.reweight_hidden,)), ("U", (self.reweight_hidden, self.F)),
+                                ("bU", (self.reweight_hidden,)), ("w", (self.reweight_hidden,))):
+                self.register_buffer("rw_" + name, torch.zeros(shape))
         self.norm = BatchNorm1d(self.F, affine=False, momentum=bn_momentum)
         self.head = Linear(self.F, 1)
         # Calibration (set_calibration): the graph logit is
@@ -366,6 +437,33 @@ class PatchSorbet(Module):
             assert len(pool_weights) == len(self.pool_stats), 'pool_weights: one per pool statistic'
             self.pool_weights.copy_(torch.as_tensor(list(pool_weights), dtype=self.pool_weights.dtype))
         self.calibrated.fill_(True)
+
+    def readout_weight_params(self) -> Dict[str, Tensor]:
+        """Return the parameters of the reweighting by name.
+
+        The names are those of readout_scores: tau and scale for "softmax",
+        and V, bV, U, bU and w for "gated". The dictionary is empty without
+        reweight.
+        """
+        return {k[3:]: v for k, v in self.named_buffers() if k.startswith("rw_")}
+
+    def set_readout_weights(self, params: Dict[str, Sequence]):
+        """Set the parameters of the reweighting of the readout weights.
+
+        Args:
+            params: Values by name, as returned by readout_weight_params.
+                Every parameter of the model's reweight must be present.
+
+        Raises:
+            AssertionError: If the names are not those of the model's
+                reweight, or a value has another shape.
+        """
+        own = self.readout_weight_params()
+        assert set(params) == set(own), f'set_readout_weights: expected {sorted(own)}, got {sorted(params)}'
+        for k, buf in own.items():
+            v = torch.as_tensor(params[k], dtype=buf.dtype)
+            assert v.shape == buf.shape, f'set_readout_weights: {k} has shape {tuple(v.shape)}, expected {tuple(buf.shape)}'
+            buf.copy_(v)
 
     def patch_statistics(self, x: Tensor, edge_index: Tensor, assign_1: Tensor, n_patches: int, batch: Optional[Tensor] = None,
             pos: Optional[Tensor] = None) -> Tensor:
@@ -445,8 +543,13 @@ class PatchSorbet(Module):
                     is (n_graphs, 1), the weighted mean. In eval mode it is
                     (n_graphs, len(self.pool_stats)).
                 patch_graph: Graph index of each patch, shape (n_patches,).
-                attention: Readout weights, shape (n_patches,), summing to 1
-                    in each graph.
+                attention: Fixed readout weights (uniform or patch mass),
+                    shape (n_patches,), summing to 1 in each graph.
+                readout_weight: Weights used by the readout, shape
+                    (n_patches,), summing to 1 in each graph. They are the
+                    reweighted weights in eval mode with reweight, and
+                    attention otherwise.
+                embedding: Input of the head, shape (n_patches, self.F).
                 instance_weight: Loss weights, shape (n_patches,), summing to
                     1 in each graph.
         """
@@ -455,7 +558,11 @@ class PatchSorbet(Module):
         logit = self.head(rn)[:, 0]
         mass = patch_mass.to(logit.dtype)
         a = self._within_graph(mass if self.readout == "marker" else torch.ones_like(mass), patch_graph, n_graphs)
-        m = torch.zeros(n_graphs, device=logit.device, dtype=logit.dtype).index_add_(0, patch_graph, a * logit)
+        # The reweighting applies in eval mode only, as the readout mixture.
+        aw = a
+        if self.reweight != "none" and not self.training:
+            aw = reweight_readout(a, readout_scores(self.reweight, logit, rn, self.readout_weight_params()), patch_graph, n_graphs)
+        m = torch.zeros(n_graphs, device=logit.device, dtype=logit.dtype).index_add_(0, patch_graph, aw * logit)
         rs = m[:, None]
         # The readout mixture applies in eval mode only. The training loss is
         # per patch.
@@ -464,6 +571,7 @@ class PatchSorbet(Module):
             m = rs @ self.pool_weights.to(rs.dtype)
         graph = self.cal_alpha * m / self.cal_scale + self.cal_beta if bool(self.calibrated) else m
         return {"instance": logit, "graph": graph, "readout": m, "readout_stats": rs, "patch_graph": patch_graph, "attention": a,
+                "readout_weight": aw, "embedding": rn,
                 "instance_weight": self._within_graph(mass if self.instance_weight == "marker" else torch.ones_like(mass), patch_graph, n_graphs)}
 
     def forward_full(self, x: Tensor, edge_index: Tensor, batch: Tensor, ablate: bool = False, **hierarchy) -> Dict[str, Tensor]:
@@ -631,7 +739,8 @@ class PatchSorbet(Module):
         """Return the readout-weighted mean patch probability of each graph.
 
         The patch probabilities are the sigmoids of the patch logits and are
-        not calibrated.
+        not calibrated. The weights are the fixed readout weights, also with
+        reweight.
         """
         p = self.output_nonlin(out["instance"])
         return torch.zeros_like(out["graph"]).index_add_(0, out["patch_graph"], out["attention"] * p)
@@ -686,6 +795,12 @@ class SGCSorbet(PatchSorbet):
             among "mean", "max" and "q<percent>". ["mean"] is the weighted
             mean. Several statistics give a mixture whose weights are
             fitted with the calibration (see the module docstring).
+        reweight: Reweighting of the readout weights per patch, "none",
+            "softmax" (one temperature on the patch logits) or "gated"
+            (gated attention on the input of the head). The parameters are
+            fitted with the calibration and are 0 before, which gives the
+            fixed weights. It needs pool_stats ["mean"].
+        reweight_hidden: Hidden width of the "gated" reweighting.
         readout: Readout weights of the patches of a graph, "mean"
             (uniform) or "marker" (the patch mass).
         instance_weight: Loss weights of the patches of a graph, "graph"
@@ -704,8 +819,8 @@ class SGCSorbet(PatchSorbet):
 
     Raises:
         AssertionError: If propagation, aggregators, readout,
-            instance_weight or pool_stats has an unknown value, or
-            input_mean or input_sd does not have one value per input
+            instance_weight, pool_stats or reweight has an unknown value,
+            or input_mean or input_sd does not have one value per input
             feature.
     """
 
@@ -727,7 +842,9 @@ class SGCSorbet(PatchSorbet):
             l2_penalty: float = 0.0,
             input_mean: Optional[Sequence[float]] = None,
             input_sd: Optional[Sequence[float]] = None,
-            random_seed: Optional[int] = None
+            random_seed: Optional[int] = None,
+            reweight: str = "none",
+            reweight_hidden: int = 8
             ):
         super().__init__()
         if random_seed is not None: torch.manual_seed(random_seed)
@@ -736,7 +853,7 @@ class SGCSorbet(PatchSorbet):
         self.hops, self.propagation = hops, propagation
         self.ppr, self.alpha, self.ppr_steps, self.aggregators = bool(ppr), float(alpha), int(ppr_steps), list(aggregators)
         self._setup(in_channel, hops + int(self.ppr) + len(self.aggregators), stats, readout, instance_weight, head_clip, bn_momentum, l2_penalty, input_mean, input_sd,
-                learn_mixture=learn_mixture, pool_stats=pool_stats)
+                learn_mixture=learn_mixture, pool_stats=pool_stats, reweight=reweight, reweight_hidden=reweight_hidden)
 
     def config(self) -> tuple:
         """Return the SGC family, input width and propagation settings."""

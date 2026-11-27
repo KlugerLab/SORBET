@@ -48,13 +48,16 @@ class GraphSample:
         edge_index: Undirected edges as cell row indices, of shape (2, 2 *
             n_edges) with each edge in both directions.
         label: Binary label of the graph.
-        key: Stable integer specific to the graph. It seeds per-graph
-            randomness identically across folds (see graph_rng).
+        key: Stable integer derived from the graph's cell IDs (from its
+            edges when it has none). It seeds per-graph randomness
+            identically across folds (see graph_rng). Graphs with identical
+            cell-ID lists share it and therefore share their random draws.
     """
     x: np.ndarray
     edge_index: np.ndarray
     label: int
     key: int
+    markers: Optional[tuple] = None  # ordered raw-count features for CountPseudobulk
 
     @property
     def n_cells(self) -> int:

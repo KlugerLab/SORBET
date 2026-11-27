@@ -43,6 +43,7 @@ import matplotlib.pyplot as plt
 from scipy.stats import mannwhitneyu
 
 import SORBET.reasoning as reasoning
+from SORBET.data_handling import file_digest
 from SORBET.reasoning.marker_agreement import split_column
 from _style import POS, NEG, SIGNED_CMAP, frame, refline, marker_name, tissue_map, display_extent, add_label_args, label_names, add_tissue_args, \
         outlines_for, savefig
@@ -183,6 +184,7 @@ if __name__ == '__main__':
     # variates per graph
     V = reasoning.graph_variates(SimpleNamespace(canonical_weight_vectors=(a_in, b)), model, graphs, ids, range(draws), device, y_key)
     np.savez(os.path.join(record.statistics_dir, 'scca_variates.npz'),
+            model_sha256=file_digest(os.path.join(record.model_dir, 'scca_model.p')),
             graphs=np.concatenate([np.full(V[gf]["n_cells"], gf.rsplit('.', 1)[0]) for gf in ids]),
             vertices=np.concatenate([np.asarray(graphs.vertex_ids[gf]) for gf in ids]),
             u=np.vstack([V[gf]["u"] for gf in ids]), v=np.vstack([V[gf]["v"] for gf in ids]))

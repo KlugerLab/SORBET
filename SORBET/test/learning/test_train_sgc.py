@@ -15,6 +15,7 @@ from SORBET.learning.train_sgc import (
     _held_out_loss,
     _smooth,
     fit_calibration,
+    fit_readout_weights,
     fit_sgc_crossfit,
     inner_folds,
     input_standardization,
@@ -354,3 +355,138 @@ class TestPatchModelFiles(unittest.TestCase):
             torch.save(record, path)
             with self.assertRaisesRegex(AssertionError, "state dict mismatch"):
                 load_patch_model(path, CPU)
+
+
+class TestReadoutWeights(unittest.TestCase):
+    def setUp(self):
+        self.graphs = training_graphs()
+        self.train_ids = list(self.graphs.graphs)[:4]
+        self.test_ids = list(self.graphs.graphs)[4:]
+        self.params = {"in_channel": 2, "hops": 1, "stats": ["mean"], "random_seed": 9}
+        # The label is carried by the largest patch logit. The fixed readout (the mean: 0, 0.2, 0.2, 0) does not
+        # separate the labels.
+        logits = [[3., -1., -2.], [2.5, -0.5, -1.4], [1., 0.3, -0.7], [0.5, 0.25, -0.75]]
+        self.units = [{"logit": torch.tensor(row), "weight": torch.full((3,), 1 / 3),
+                       "embedding": torch.tensor(row)[:, None] * torch.tensor([[1., -1.]])} for row in logits]
+        self.labels = torch.tensor([1., 1., 0., 0.])
+
+    def test_softmax_fit_finds_the_informative_patches_where_the_fixed_readout_cannot(self):
+        calibration, params, readouts = fit_readout_weights(self.units, self.labels, "softmax", steps=200)
+        alpha, beta, scale, weights = calibration
+
+        self.assertIsNone(weights)
+        fixed = torch.tensor([0., 0.2, 0.2, 0.])
+        self.assertAlmostEqual(scale, float(fixed.std()), places=6)  # the sd of the fixed readouts
+        self.assertGreater(float(params["tau"]), 0)
+        self.assertAlmostEqual(float(params["scale"]), float(torch.cat([u["logit"] for u in self.units]).std()), places=6)
+        self.assertGreater(readouts[:2].min().item(), readouts[2:].max().item())
+        loss = torch.nn.functional.binary_cross_entropy_with_logits(alpha * readouts / scale + beta, self.labels)
+        a0, b0, s0, _ = fit_calibration(fixed, self.labels, steps=200)
+        before = torch.nn.functional.binary_cross_entropy_with_logits(a0 * fixed / s0 + b0, self.labels)
+        self.assertGreater(before.item(), 0.69)  # log 2: the fixed readout carries no label signal
+        self.assertLess(loss.item(), 0.2)
+
+    def test_gated_fit_is_reproducible_and_leaves_the_global_generator_alone(self):
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(3)
+            expected = torch.rand(2)
+            torch.manual_seed(3)
+            first = fit_readout_weights(self.units, self.labels, "gated", steps=100, hidden=2, l2=1e-3)
+            torch.testing.assert_close(torch.rand(2), expected)
+        second = fit_readout_weights(self.units, self.labels, "gated", steps=100, hidden=2, l2=1e-3)
+
+        self.assertEqual({name: tuple(value.shape) for name, value in first[1].items()},
+                         {"V": (2, 2), "bV": (2,), "U": (2, 2), "bU": (2,), "w": (2,)})
+        for name in first[1]:
+            torch.testing.assert_close(first[1][name], second[1][name])
+        self.assertGreater(first[2][:2].min().item(), first[2][2:].max().item())
+        with self.assertRaisesRegex(AssertionError, "softmax . gated"):
+            fit_readout_weights(self.units, self.labels, "mean")
+
+    def crossfit(self, model_type=SGCSorbetFast, params=None, **options):
+        config = dict(C=0.5, epochs=3, folds=2, oof_draws=2, test_draws=2, calibration_steps=20, device=CPU)
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(0)
+            return fit_sgc_crossfit(model_type, self.params if params is None else params, self.graphs, self.train_ids,
+                                    self.test_ids, **{**config, **options})
+
+    def test_crossfit_fits_the_reweighting_on_inner_patches_and_keeps_every_model_fit(self):
+        plain = self.crossfit()
+        self.assertIsNone(plain["readout_weights"])
+        for kind in ("softmax", "gated"):
+            with self.subTest(kind=kind):
+                result = self.crossfit(params={**self.params, "reweight": kind, "reweight_hidden": 2})
+                model = result["model"]
+
+                # the inner folds and the refit are those of the model without reweighting
+                self.assertEqual(result["folds"], plain["folds"])
+                torch.testing.assert_close(model.head.weight, plain["model"].head.weight)
+                torch.testing.assert_close(model.norm.running_mean, plain["model"].norm.running_mean)
+                self.assertEqual(result["losses"], plain["losses"])
+                for key in self.test_ids:  # p uses the fixed weights and no calibration
+                    self.assertAlmostEqual(result["test"][key]["p"], plain["test"][key]["p"], places=6)
+                # the fitted parameters are in the model and give its predictions
+                for name, value in model.readout_weight_params().items():
+                    torch.testing.assert_close(value, torch.tensor(result["readout_weights"][name]))
+                self.assertIsNone(result["calibration"][3])
+                torch.testing.assert_close(model.cal_alpha, torch.tensor(result["calibration"][0]))
+                for key in self.test_ids:
+                    outs = score_graph(model, self.graphs, key, [0, 1], CPU)
+                    for out in outs:
+                        torch.testing.assert_close(out["readout"], (out["readout_weight"] * out["instance"]).sum()[None])
+                    self.assertAlmostEqual(result["test"][key]["f"],
+                                           float(np.mean([float(model.graph_probabilities(out)[0]) for out in outs])), places=6)
+                # fitted on the inner held-out graphs themselves: not out-of-fold, so not under inner_oof
+                self.assertIsNone(result["inner_oof"])
+                self.assertCountEqual(result["inner_fitted"], self.train_ids)
+                self.assertTrue(all(0 < value["p"] < 1 for value in result["inner_fitted"].values()))
+
+    def test_inner_fitted_values_come_from_the_inner_models_through_the_fitted_reweighting(self):
+        import SORBET.learning.train_sgc as module
+        from SORBET.learning.models.sorbet_sgc import readout_scores, reweight_readout
+        scored, real_score = {}, module.score_graph
+
+        def score(model, graphs, key, draws, device, cache=None, ablate=False):
+            outs = real_score(model, graphs, key, draws, device, cache, ablate)
+            if not ablate:  # inner scoring; the final predictions ablate. The last inner call per graph is the one fitted on.
+                scored[key] = [(out["instance"].detach().clone(), out["attention"].detach().clone()) for out in outs]
+            return outs
+
+        with patch.object(module, "score_graph", score):
+            result = self.crossfit(params={**self.params, "reweight": "softmax"}, calibration_steps=50)
+
+        alpha, beta, scale, _ = result["calibration"]
+        params = {name: torch.tensor(value) for name, value in result["readout_weights"].items()}
+        for key in self.train_ids:
+            probabilities = []
+            for logit, weight in scored[key]:
+                graph = torch.zeros(len(logit), dtype=torch.long)
+                readout = (reweight_readout(weight, readout_scores("softmax", logit, None, params), graph, 1) * logit).sum()
+                probabilities.append(float(torch.sigmoid(alpha * readout / scale + beta)))
+            self.assertAlmostEqual(result["inner_fitted"][key]["p"], float(np.mean(probabilities)), places=6)
+
+    def test_reweighting_uses_the_checkpoint_of_the_selected_epoch_and_survives_saving(self):
+        params = {"in_channel": 2, "layers": 1, "hidden": 2, "stats": ["mean"], "random_seed": 7, "reweight": "softmax"}
+        result = self.crossfit(ConvSorbet, params, epochs=6, select_epochs=True, eval_step=2, smooth=1, patience=0, oof_draws=1)
+        plain = self.crossfit(ConvSorbet, {k: v for k, v in params.items() if k != "reweight"}, epochs=6, select_epochs=True,
+                              eval_step=2, smooth=1, patience=0, oof_draws=1)
+
+        self.assertEqual(result["epochs"], plain["epochs"])
+        self.assertEqual(result["selection"], plain["selection"])
+        self.assertEqual(set(result["readout_weights"]), {"tau", "scale"})
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "model.pt"
+            save_patch_model(path, result["model"], ConvSorbet, params)
+            loaded, _ = load_patch_model(path, CPU)
+        torch.testing.assert_close(loaded.state_dict(), result["model"].state_dict())
+        with self.assertRaisesRegex(AssertionError, "fixed patch columns"):
+            self.crossfit(ConvSorbet, {**params, "reweight": "gated"})
+
+    def test_without_calibration_the_reweighting_stays_unfitted(self):
+        result = self.crossfit(params={**self.params, "reweight": "softmax"}, calibrate=False)
+        plain = self.crossfit(calibrate=False)
+
+        self.assertIsNone(result["readout_weights"])
+        self.assertEqual(float(result["model"].rw_tau), 0)
+        for key in self.test_ids:
+            self.assertAlmostEqual(result["test"][key]["f"], plain["test"][key]["f"], places=6)

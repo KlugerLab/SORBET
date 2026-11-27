@@ -1,19 +1,19 @@
 """Follow-ups of the lymphoid IDWS result (3_1: CD4 T-cell niches the most label-1-typical part of label-1 tissue), in
-four parts. Units: graphs (CosMx: one FOV per patient). No fitting; reads the outputs of 1_8, 3_1 and 4_1.
+four parts. Units: graphs (CosMx: one FOV per patient). No fitting; reads the outputs of 1_7, 3_1 and 4_1.
 
 Part 1, label-1-like regions in label-0 tissue (CosMx: Responder-like regions in Non-responders). Why do they appear
 in label-0 tissue at all, and what do they do to the predictions?
     Region cells     cells of a label-0 graph with IDWS z > --z (3_1, z_p_<p>; the null keeps the cell's own label
                      fixed, so z > 2 is more label-1-like than a label-0 cell is expected to be)
     burden           per graph, the fraction of its cells that are region cells
-    Clinical (--clinical: a CSV with graph and --category_column, e.g. 1_9's clinical_cosmx.csv):
+    Clinical (--clinical: a CSV with graph and --category_column, e.g. 1_8's clinical_cosmx.csv):
         primary      burden at p = --p, --category_b (SD) against --category_a (PD) among the label-0 graphs (Mann-Whitney,
-                     Cliff's delta with a bootstrap CI; niches.patient_tests). Pre-specified, a single test
+                     Cliff's delta with a bootstrap CI; niches.patient_tests). Primary, a single test
         secondary    the same at the other p of 3_1; graphs with >= --min_region_cells region cells (Fisher); burden
                      against the --clinical_columns within label 0 (Kruskal-Wallis, Spearman for numeric columns; BH over
                      the columns; slide included as a batch check)
-    Impact on the out-of-fold predictions (1_8: per cell its readout weight w and the mean logit l of its patches; the
-    readout R = sum w l reproduces 1_8's mean_logit):
+    Impact on the out-of-fold predictions (1_7: per cell its readout weight w and the mean logit l of its patches; the
+    readout R = sum w l reproduces 1_7's mean_logit):
         weight_share     the region cells' share of the readout weight, sum over the region of w
         contribution     their part of the readout, sum over the region of w l
         R_without        the readout over the other cells, (R - contribution) / (1 - weight_share)
@@ -40,8 +40,8 @@ states (center a, neighbour b), on the 4_1 rings (k-NN graph; hop h: the typed c
 Part 3, representative tissues for the maps. Per graph: the mean IDWS z (the tissue-wide shift), the relative contrast
 of --exemplar_state (3_1's within-sample excess; the lymphoid tilt) and the out-of-fold probability; per category (else
 label), the correctly classified graphs ranked by their distance to the group's median (sum of |percentile rank - 0.5|
-over the three; percentile rank (rank - 0.5) / n, so the group's median sits at 0.5; corrected 2026-11-11 from rank / n,
-which favoured graphs just below the median). Chosen by rule, not by eye.
+over the three; percentile rank (rank - 0.5) / n, so the group's median sits at 0.5). Chosen by rule,
+not by eye.
 
 Part 4, robustness of the headline statistics: the relative IDWS of --robust_states (AUROC), the primary neighbour pairs
 (Cliff's delta) and the part-1 primary (Cliff's delta), each per stratum (--stratum_column, e.g. slide), leaving one
@@ -114,7 +114,7 @@ def region_tables(I, H, lab, clin, a):
     zs = sorted([k for k in I.files if k.startswith('z_p_')], key=lambda k: float(p_of(k)))
     assert f'z_p_{a.p:g}' in zs, f'--p {a.p:g}: 3_1 has {[p_of(k) for k in zs]}'
     hpos = {(g, str(v)): i for i, (g, v) in enumerate(zip(H['graph'], H['vertex']))}
-    idx = np.array([hpos[(g, str(v))] for g, v in zip(I['graphs'], I['vertices'])]) # 1_8 rows in the IDWS order (all present: checked by the lookup)
+    idx = np.array([hpos[(g, str(v))] for g, v in zip(I['graphs'], I['vertices'])]) # 1_7 rows in the IDWS order (all present: checked by the lookup)
     w, l = H['weight'][idx], H['logit'][idx]
     graphs = np.asarray(I['graphs'])
     het = pd.read_csv(os.path.join(a.heterogeneity_dir, 'heterogeneity_graphs.csv')).set_index('graph')
@@ -138,7 +138,7 @@ def region_tables(I, H, lab, clin, a):
     for r in rows:
         r["prob_full"], r["prob_without"] = float(sig(r["readout"])), float(sig(r["R_without"]))
         r["flip"] = int(r["label"] == 0 and r["prob_full"] >= a.threshold and r["prob_without"] < a.threshold)
-    print(f'readout -> probability: logistic fit a {A:.3f}, b {B:+.3f}, R^2 {r2:.3f}; readout vs 1_8 mean_logit max |diff| '
+    print(f'readout -> probability: logistic fit a {A:.3f}, b {B:+.3f}, R^2 {r2:.3f}; readout vs 1_7 mean_logit max |diff| '
           f'{max(abs(r["readout"] - r["mean_logit_1_8"]) for r in rows):.3f}')
     return rows, region, zs, (A, B, r2)
 
@@ -313,7 +313,7 @@ def plot_exemplars(ex, I, H, outlines, a, ln, fpath):
         polys = outlines.get(r.graph, list(v))
         xy = None if polys is not None else np.array([xy_of[(r.graph, str(x))] for x in v])
         im = tissue_map(ax, z[m], LABEL_CMAP, -3, 3, xy=xy, polys=polys, title=f'{r.category}: {r.graph}\nprob {r.prob:.2f}')
-    cb = fig.colorbar(im, ax=list(axs[0]), shrink=0.8, pad=0.02); cb.set_label(f'IDWS z (p {a.p:g})', fontsize=7); cb.ax.tick_params(labelsize=6)
+    cb = fig.colorbar(im, ax=list(axs[0]), shrink=0.8, pad=0.02); cb.set_label(f'CPS z (α = {a.p:g})', fontsize=7); cb.ax.tick_params(labelsize=6)
     cb.ax.text(0.5, 1.02, ln[1], transform=cb.ax.transAxes, ha='center', va='bottom', fontsize=6, color=COLOR[1])
     cb.ax.text(0.5, -0.02, ln[0], transform=cb.ax.transAxes, ha='center', va='top', fontsize=6, color=COLOR[0])
     savefig(fig, fpath)
@@ -337,7 +337,8 @@ def robustness(I, states, rows, oe, a, stratum: dict):
         A = auroc(e, y); an = "relative IDWS"; me = f'{st} (p {a.p:g}, AUROC)'
         U = np.stack([permute_within(u, strata_all, rng) for _ in range(a.n_robust_perm)], 1)
         Ap = np.array([auroc(D[has] @ U[:, b], (U[has, b] > 0).astype(int)) for b in range(U.shape[1])])
-        add(an, me, "all", A, (1 + np.sum(Ap >= A - 1e-12)) / (1 + len(Ap)), int(has.sum()))
+        Ap = Ap[np.isfinite(Ap)] # a draw that leaves the tested tissues with one class has no AUROC: not a valid draw
+        add(an, me, "all", A, (1 + np.sum(Ap >= A - 1e-12)) / (1 + len(Ap)) if np.isfinite(A) and len(Ap) else np.nan, int(has.sum()))
         for k in sorted(set(strata_all[has])):
             w = strata_all[has] == k
             if min((y[w] == 1).sum(), (y[w] == 0).sum()) >= 2: add(an, me, f"stratum {k}", auroc(e[w], y[w]), n=int(w.sum()))
@@ -395,7 +396,7 @@ def plot_burden(rows, a, ln, tests, fpath):
             ax.scatter(i + rng.uniform(-0.15, 0.15, len(s)), 100 * s[col], s=14, color=[COLOR[int(l)] for l in s.label], edgecolors='w', linewidths=0.4, zorder=3)
             ax.plot([i - 0.25, i + 0.25], [100 * s[col].median()] * 2, color=DARK_GREY, lw=1.2)
         ax.set_xticks(range(len(cs))); ax.set_xticklabels(cs, fontsize=8); ax.tick_params(labelsize=7); frame(ax)
-    axs[0].set_ylabel(f'{ln[1]}-like cells (%, z > {a.z:g}, p {a.p:g})', fontsize=8)
+    axs[0].set_ylabel(f'{ln[1]}-like cells (%, CPS z > {a.z:g}, α = {a.p:g})', fontsize=8)
     pt = next((t for t in tests if t.get("kind") == "primary"), None)
     axs[0].set_title(f'{ln[0]}' + (f'\n{a.category_b} vs {a.category_a}: delta {pt["delta"]:+.2f}, p {pt["p"]:.2g}' if pt else ''), fontsize=7.5)
     axs[1].set_title('All', fontsize=7.5)
@@ -428,7 +429,7 @@ def plot_maps(rows, region, I, H, outlines, a, ln, fpath):
         tissue_map(ax, region[r["graph"]].astype(float), cmap, 0, 1, xy=xy, polys=polys,
                    title=f'{r["graph"]} ({r["category"]})\n{r[f"region_cells_p{a.p:g}"]} cells, prob {r["prob"]:.2f}')
     for ax in axs.ravel()[len(sel):]: ax.axis('off')
-    fig.suptitle(f'{ln[0]}: {ln[1]}-like cells (red; IDWS z > {a.z:g}, p {a.p:g})', fontsize=8)
+    fig.suptitle(f'{ln[0]}: {ln[1]}-like cells (red; CPS z > {a.z:g}, α = {a.p:g})', fontsize=8)
     savefig(fig, fpath)
 
 def plot_primary(oe, t, a, ln, fpath):
@@ -459,7 +460,7 @@ def plot_delta(t, h, a, ln, fpath):
     ax.scatter(ii, jj, s=20, color=DARK_GREY, edgecolors='w', linewidths=0.5)
     ax.set_xticks(range(len(names))); ax.set_xticklabels([show(n) for n in names], rotation=90, fontsize=7)
     ax.set_yticks(range(len(names))); ax.set_yticklabels([show(n) for n in names], fontsize=7)
-    ax.set_xlabel('Neighbour', fontsize=8); ax.set_ylabel('Center', fontsize=8)
+    ax.set_xlabel('Neighbor', fontsize=8); ax.set_ylabel('Center', fontsize=8)
     cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02); cb.set_label(f"Cliff's delta of log2 O/E ({ln[1]} vs {ln[0]})", fontsize=7); cb.ax.tick_params(labelsize=6)
     ax.set_title(f'Hop {h} (dots: q < {a.q:g})', fontsize=8)
     savefig(fig, fpath)
@@ -469,7 +470,7 @@ if __name__ == '__main__':
     p.add_argument("reasoning_dir", type=str)
     p.add_argument("--idws_file", default="embeddings/idw_scores.npz", help="3_1's scores, relative to the reasoning directory")
     p.add_argument("--niches_file", default="embeddings/niches_types.npz", help="4_1's rings and states, relative to the reasoning directory")
-    p.add_argument("--heterogeneity_dir", default=None, help="1_8's outputs (default <reasoning_dir>/../heterogeneity/)")
+    p.add_argument("--heterogeneity_dir", default=None, help="1_7's outputs (default <reasoning_dir>/../heterogeneity/)")
     p.add_argument("--clinical", default=None, help="CSV with graph, --category_column and the --clinical_columns")
     p.add_argument("--category_column", default="best_response")
     p.add_argument("--category_a", default="PD", help="Part 1 primary: the reference label-0 category")

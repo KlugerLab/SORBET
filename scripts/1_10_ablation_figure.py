@@ -33,7 +33,7 @@ Outputs (--out_dir, default outputs/report/):
     ablation_forest_<figure>.{pdf,svg,png}      the five figures
 
 Usage (from the repository root):
-    python3 scripts/1_11_ablation_figure.py [--datasets cosmx imc codex] [--learning_dir cosmx=PATH] [--tie 0.03]
+    python3 scripts/1_10_ablation_figure.py [--datasets cosmx imc codex] [--learning_dir cosmx=PATH] [--tie 0.03]
 """
 import os, csv, importlib.util
 import numpy as np
@@ -70,7 +70,8 @@ FIGURES = [
     ("patches", "Patches", [
         ("Patch statistics", [("stat_mean", "Mean only"), ("stat_max", "Max only"), ("stat_q90", "q90 only"), ("stat_q75", "q75 only"),
                               ("stat_meanmax", "Mean and max"), ("mix_fixed", "Equal (fixed) mixture")]),
-        ("Readout and calibration", [("pool_mix", "Readout mixture (mean/q75/q90/max)"), ("readout_uniform", "Uniform readout weights"),
+        ("Readout and calibration", [("pool_mix", "Readout mixture (mean/q75/q90/max)"), ("pool_softmax", "Softmax-reweighted readout"), ("pool_attn", "Gated-attention readout"),
+                                     ("readout_uniform", "Uniform readout weights"),
                                      ("calib_none", "No calibration")]),
         ("Patch scale and resampling", [("patch40", "Patches 40 um"), ("patch120", "Patches 120 um"), ("patch160", "Patches 160 um"),
                                         ("patch320", "Patches 320 um"), ("level80", "80 um level alone"), ("patch_whole", "One patch per tissue piece"),
@@ -173,12 +174,14 @@ if __name__ == '__main__':
         pre = a.prefix.format(dataset=ds)
         ref = S.collect(L, f'{pre}_ref_f_s{{seed}}_C*', None, a.threshold) if os.path.isdir(L) else {}
         if not ref: print(f'== {name}: no reference runs ({pre}_ref) in {L}; skipped'); continue
+        S.check_guarded_settings('ref', ref, ref) # its runs agree in the guarded settings (1_3_summarize_ablation.py)
         datasets.append(ds)
         ref_auroc[ds] = float(np.mean(list(S.per_repeat(ref, "auroc").values())))
         found = []
         for r in dict.fromkeys(all_rows):
             data = S.collect(L, f'{pre}_{r}_f_s{{seed}}_C*', None, a.threshold)
             if not data: continue
+            S.check_guarded_settings(r, data, ref) # stops on a row fitted under other defaults (std_all, correct: defined to differ)
             v = row_stats(data, ref, a.threshold)
             if v is not None: results[(ds, r)] = v; found.append(r)
         print(f'== {name}: reference AUROC {ref_auroc[ds]:.3f}; {len(found)} rows' +

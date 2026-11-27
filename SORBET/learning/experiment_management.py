@@ -21,6 +21,8 @@ reasoning directory, for the interpretability outputs.
 """
 import os
 import json
+from pathlib import Path
+from uuid import uuid4
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
@@ -110,3 +112,25 @@ def _get_directory_structure(dirpath: str) -> ExperimentRecord:
             models_dir=os.path.join(dirpath, _models_dname),
             perf_dir=os.path.join(dirpath, _perf_dname),
             plots_dir=os.path.join(dirpath, _plots_dname))
+
+def atomic_json(path, data) -> None:
+    """Write data as JSON so that a reader never sees a partial file.
+
+    The data are written to a temporary file in the same directory, which
+    then replaces path in one step. An existing file keeps its permission
+    bits.
+
+    Args:
+        path: Destination file. Its directory must exist.
+        data: JSON-serializable object.
+    """
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    try:
+        with tmp.open("x") as stream:
+            if path.exists():
+                os.fchmod(stream.fileno(), path.stat().st_mode & 0o777)
+            json.dump(data, stream)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)

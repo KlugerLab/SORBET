@@ -64,9 +64,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
+from pathlib import Path
 from SORBET.reasoning import kept_components
+from SORBET.data_handling import file_digest
+from SORBET.learning import atomic_json
 from SORBET.reasoning.enrichment import bh
-from _style import POS, NEG, DARK_GREY, LIGHT_GREY, SIGNED_CMAP, SEQ_CMAP, frame, savefig, marker_name, state_name, write_csv as write
+from _style import POS, NEG, DARK_GREY, LIGHT_GREY, SIGNED_CMAP, SEQ_CMAP, frame, savefig, marker_name, state_name, write_csv as write, dataset_of
 from _enrichment_plots import set_label
 
 POLES = ((1, "+"), (-1, "-"))
@@ -207,7 +210,11 @@ def plot_summary(rows, set_rows, cat_rows, a, fpath, prof=None):
     """The dot heatmap: component poles x (leading gene sets | leading categories), top genes beside the rows
     """
     R = pd.DataFrame(rows); Sx = pd.DataFrame(set_rows) if set_rows else pd.DataFrame(columns=["component", "pole", "collection", "set", "nes", "q", "both"]); Cx = pd.DataFrame(cat_rows) if cat_rows else pd.DataFrame()
-    if a.drop_technical: R = R[R.technical == 0].reset_index(drop=True)
+    if a.drop_technical:
+        R = R[R.technical == 0].reset_index(drop=True)
+        if R.empty:
+            for ext in ('png', 'svg', 'pdf'): Path(f'{fpath}.{ext}').unlink(missing_ok=True)
+            return
     keys = list(zip(R.component, R.pole))
     sets = []
     for c, p in keys:
@@ -282,7 +289,8 @@ def plot_summary(rows, set_rows, cat_rows, a, fpath, prof=None):
         if r.pole == "+":
             ax3.text(1.0, i + 0.5, f'r {r.heldout_corr:.2f} (null {r.null_mean:.2f}); ρ AUROC {r.rho_auroc:.2f}, q {r.rho_q:.2g}',
                      fontsize=5.5, va='center', ha='right', color=DARK_GREY, transform=ax3.get_yaxis_transform())
-    ax3.set_title('Top genes (structure correlation)' + ('  |  leading niches' if prof is not None and len(prof) else ''), fontsize=7.5, loc='left')
+    feature = 'genes' if dataset_of(a.reasoning_dir) in (None, 'cosmx') else 'markers' # protein panels (IMC, CODEX)
+    ax3.set_title(f'Top {feature} (structure correlation)' + ('  |  leading niches' if prof is not None and len(prof) else ''), fontsize=7.5, loc='left')
     bars = {"sets": (SIGNED_CMAP, (-2.5, 2.5), 'NES'), "cats": (SEQ_CMAP, (0, 2), 'log2 observed / expected'),
             "cells": (SIGNED_CMAP, (-1, 1), 'within-tissue score\n(pole-aligned, SD)')}
     for k, ax in A.items(): # below the panels, outside the grid (rows stay aligned)
@@ -316,11 +324,35 @@ if __name__ == '__main__':
     p.add_argument("--profile_min_tissues", type=int, default=5, help="Tissues a cell type / niche must be counted in to name a pole")
     p.add_argument("--cells_per_pole", type=int, default=3)
     a = p.parse_args()
+    if kept_components(os.path.join(a.reasoning_dir, 'models'), 1) == 0:
+        stats_dir = Path(a.reasoning_dir) / 'statistics'
+        stats_dir.mkdir(exist_ok=True)
+        columns = {
+            "summary": "component pole name proposed_name rule reason technical selected selected_stable top_genes carried_by niches top_categories top_sets sets_gene_null sets_both heldout_corr null_mean rho_auroc rho_q",
+            "sets": "component pole collection set label size nes q q_scca both neighbourhood_blocks",
+            "categories": "component pole column category in_pole in_panel ratio p q",
+            "cells": "component kind group mean_z tissues cells",
+        }
+        for name, fields in columns.items():
+            pd.DataFrame(columns=fields.split()).to_csv(stats_dir / f'scca_component_{name}.csv', index=False)
+        (stats_dir / 'scca_component_summary_provenance.json').unlink(missing_ok=True)
+        for stem in ('scca_component_summary', 'scca_component_summary_main'):
+            for ext in ('png', 'svg', 'pdf'):
+                (Path(a.reasoning_dir) / 'plots' / f'{stem}.{ext}').unlink(missing_ok=True)
+        print('No retained sCCA components. Wrote empty component summaries.')
+        raise SystemExit(0)
     if a.set_labels and os.path.exists(a.set_labels):
         SET_LABELS.update(pd.read_csv(a.set_labels).set_index('set')['label'].to_dict())
+    model_file = Path(a.reasoning_dir) / 'models' / 'scca_model.p'
+    signature = file_digest(model_file)
     rows, set_rows, cat_rows, prof = summarize(a.reasoning_dir, a)
     S = os.path.join(a.reasoning_dir, 'statistics')
-    write(os.path.join(S, 'scca_component_summary.csv'), rows)
+    if not rows: raise ValueError('The sCCA component summary is empty despite the nonzero selection')
+    summary = Path(S) / 'scca_component_summary.csv'
+    if file_digest(model_file) != signature: raise ValueError('sCCA model changed while generating its component summary')
+    write(summary, rows)
+    atomic_json(Path(S) / 'scca_component_summary_provenance.json',
+                {"model_sha256": signature, "summary_sha256": file_digest(summary)})
     write(os.path.join(S, 'scca_component_sets.csv'), set_rows)
     if cat_rows: write(os.path.join(S, 'scca_component_categories.csv'), cat_rows)
     if prof is not None and len(prof): write(os.path.join(S, 'scca_component_cells.csv'), prof.to_dict('records'))

@@ -1,6 +1,6 @@
 """Mixed CPS evidence across the clinical classes, and what the Responder-like islands of Non-responder tissue are.
-Post hoc follow-up of 4_4 (written 2026-11-13 for the response to Reviewer 1, point 6). Units: graphs (CosMx: one FOV per
-patient). No fitting; reads the outputs of 1_8 (per-cell out-of-fold evidence and the categories), 3_1 (CPS: z and the
+Post hoc follow-up of 4_4. Units: graphs (CosMx: one FOV per
+patient). No fitting; reads the outputs of 1_7 (per-cell out-of-fold evidence and the categories), 3_1 (CPS: z and the
 share of each cell's similarity mass on every other graph) and 4_1 (cell states and niche types). The program parts
 (3b and 4) read each cell's own expression from the OmicsGraph files (--graphs_dir, node data --key: CosMx pearson_c5,
 the model's feature key); without --graphs_dir they are skipped. (2_2's cell embeddings are not used for this: their
@@ -14,7 +14,8 @@ A positive excess means the graph's niches resemble the other graphs of its labe
 
 Part 2, mixed evidence per graph at every p of 3_1: the median and the SD of the CPS z over the graph's cells (z_sd, the
 spread), the shares of cells with z > --z (Responder-like) and z < -z (Non-responder-like), and the mixing score, the
-smaller of the two shares. Tests, Mann-Whitney with Cliff's delta (a minus b): --category_b vs --category_a within
+smaller of the two shares. Tests, Mann-Whitney with Cliff's delta (class_a minus class_b of the row: the first-named
+group of the test is class_a, so median_a is its median; e.g. "SD vs PD" has class_a SD): --category_b vs --category_a within
 label 0 (SD vs PD), --category_d vs --category_c within label 1 (PR vs CR), the intermediate classes (b, d) vs the
 extreme ones (a, c), and Kruskal-Wallis over the four. BH over p within each (measure, test). Median z by state and
 class (p = --p) is written for description.
@@ -33,9 +34,10 @@ with >= --min_region_cells such cells:
                 the symmetric k-NN graph of the positions, k = --knn, not island cells themselves) against malignant
                 cells far from it (>= --far_hops hops); paired Wilcoxon over graphs with the median paired difference.
                 The same programs for T cells and malignant cells of each class are reported for reference.
-Part 0, the out-of-fold prediction by best response (1_8's heterogeneity_graphs.csv): the probability of --category_b
+Part 0, the out-of-fold prediction by best response (1_7's heterogeneity_graphs.csv): the probability of --category_b
 against --category_a (SD vs PD) and of --category_c against --category_d (CR vs PR), Mann-Whitney with Cliff's delta and
-a bootstrap 95% CI over graphs; and the class medians of 1_8's mixing index. Written to prediction_classes_tests.csv.
+a bootstrap 95% CI over graphs; and the class medians of 1_7's mixing index. Written to prediction_classes_tests.csv
+(class_a / class_b: the classes of median_a / median_b; delta = class_a minus class_b).
 
 Part 4 (--graphs_dir), the continuum without the CPS. Cytotoxic cells: T and NK cells whose cytotoxic program score is
 in the top --cyto_quantile of all T and NK cells; patch cells: cytotoxic cells with >= --patch_min other cytotoxic
@@ -84,9 +86,9 @@ PROGRAMS = {  # literature programs; genes missing from the panel are dropped (a
     "memory / naive": ["SELL", "IL7R", "CCR7"],
     "MHC class I": ["HLA-A", "HLA-B", "HLA-C", "B2M", "TAP1"],
     "MHC class II": ["HLA-DRA", "HLA-DRB1", "HLA-DPA1", "CD74"],
-    "PD-L1 / IFN signalling": ["CD274", "JAK1", "JAK2", "STAT1"],
+    "PD-L1 / IFN signaling": ["CD274", "JAK1", "JAK2", "STAT1"],
     # IFN-gamma response genes that malignant cells induce themselves, without the immune-expressed IFNG, CXCL9/10, IDO1
-    # and HLA class II of the Ayers set (2026-11-13; the panel lacks IRF1, GBP1-5, PSMB8/9)
+    # and HLA class II of the Ayers set (the panel lacks IRF1, GBP1-5, PSMB8/9)
     "IFN-gamma response, tumor-intrinsic": ["STAT1", "CIITA", "TAP1", "TAP2", "B2M", "HLA-A", "HLA-B", "HLA-C", "HLA-E", "ICAM1"],
     "STAT1 / CIITA": ["STAT1", "CIITA"],
     "proliferation": ["MKI67"],
@@ -119,8 +121,8 @@ def load(a):
     h = pd.DataFrame({"x": H["xy"][:, 0], "y": H["xy"][:, 1], "logit": H["logit"]}, index=key(H["graph"], H["vertex"]))
     cells = cells.join(h, how="left")
     cells["label"] = cells.graph.map(G.label); cells["category"] = cells.graph.map(G.category)
-    ps = [int(p) for p in I["p"]]
-    for p in ps: cells[f"z_{p}"] = I[f"z_p_{p}"]
+    ps = [int(p) if float(p).is_integer() else float(p) for p in I["p"]] # 10 -> "10", 0.5 -> "0.5": the keys 3_1 writes (:g)
+    for p in ps: cells[f"z_{p}"] = I[f"z_p_{p:g}"]
     return I, cells, G, ps, list(I["anchor_graphs"])
 
 def expression(a, index):
@@ -186,7 +188,7 @@ def continuum(a, cells, P, G):
     for m in measures:
         v = lambda cs: CG[m][CG.category.isin(cs)].dropna()
         for name, A_, B_ in [(f"{b_} vs {a_}", [b_], [a_]), (f"{d_} vs {c_}", [d_], [c_]), (f"{d_}+{c_} vs {b_}", [d_, c_], [b_]), (f"label 1 vs label 0", [c_, d_], [a_, b_])]:
-            t.append({"measure": m, "test": name, "n_a": len(v(A_)), "n_b": len(v(B_)), "median_a": v(A_).median(), "median_b": v(B_).median(),
+            t.append({"measure": m, "test": name, "class_a": "+".join(A_), "class_b": "+".join(B_), "n_a": len(v(A_)), "n_b": len(v(B_)), "median_a": v(A_).median(), "median_b": v(B_).median(),
                       "delta": cliff(v(A_), v(B_)), "pvalue": mw(v(A_), v(B_))})
         if m.startswith("Mal near-far"):
             for k_ in (a_, b_, d_, c_):
@@ -204,10 +206,10 @@ def prediction_classes(a, G):
     for x_, y_ in [(a.category_b, a.category_a), (a.category_c, a.category_d)]:
         A, B = G.prob[G.category == x_].values, G.prob[G.category == y_].values
         boot = [cliff(rng.choice(A, len(A)), rng.choice(B, len(B))) for _ in range(2000)]
-        rows.append({"test": f"probability, {x_} vs {y_}", "n_a": len(A), "n_b": len(B), "median_a": np.median(A), "median_b": np.median(B),
+        rows.append({"test": f"probability, {x_} vs {y_}", "class_a": x_, "class_b": y_, "n_a": len(A), "n_b": len(B), "median_a": np.median(A), "median_b": np.median(B),
                      "delta": cliff(A, B), "delta_lo": np.percentile(boot, 2.5), "delta_hi": np.percentile(boot, 97.5), "pvalue": mw(A, B)})
     for k in (a.category_a, a.category_b, a.category_d, a.category_c):
-        rows.append({"test": f"mixing index, median {k}", "n_a": int((G.category == k).sum()), "median_a": G.mixing[G.category == k].median()})
+        rows.append({"test": f"mixing index, median {k}", "class_a": k, "n_a": int((G.category == k).sum()), "median_a": G.mixing[G.category == k].median()})
     return pd.DataFrame(rows)
 
 def main(a):
@@ -235,12 +237,12 @@ def main(a):
             tests.append({"part": "asymmetry", "measure": "same_label_excess", "p": p, "test": f"label {l} vs 0 (Wilcoxon)",
                           "n_a": len(v), "median_a": v.median(), "pvalue": stats.wilcoxon(v).pvalue})
         v1, v0 = d.same_label_excess[d.label == 1], d.same_label_excess[d.label == 0]
-        tests.append({"part": "asymmetry", "measure": "same_label_excess", "p": p, "test": "label 1 vs label 0", "n_a": len(v1),
+        tests.append({"part": "asymmetry", "measure": "same_label_excess", "p": p, "test": "label 1 vs label 0", "class_a": "label 1", "class_b": "label 0", "n_a": len(v1),
                       "n_b": len(v0), "median_a": v1.median(), "median_b": v0.median(), "delta": cliff(v1, v0), "pvalue": mw(v1, v0)})
         for m in ("z_sd", "mixing"):
             grp = lambda cs: d[m][d.category.isin(cs)]
             for name, A_, B_ in [(f"{b_} vs {a_}", [b_], [a_]), (f"{d_} vs {c_}", [d_], [c_]), (f"{b_}+{d_} vs {a_}+{c_}", [b_, d_], [a_, c_])]:
-                tests.append({"part": "mixed evidence", "measure": m, "p": p, "test": name, "n_a": len(grp(A_)), "n_b": len(grp(B_)),
+                tests.append({"part": "mixed evidence", "measure": m, "p": p, "test": name, "class_a": "+".join(A_), "class_b": "+".join(B_), "n_a": len(grp(A_)), "n_b": len(grp(B_)),
                               "median_a": grp(A_).median(), "median_b": grp(B_).median(), "delta": cliff(grp(A_), grp(B_)), "pvalue": mw(grp(A_), grp(B_))})
             tests.append({"part": "mixed evidence", "measure": m, "p": p, "test": "Kruskal-Wallis, four classes", "n_a": len(d),
                           "pvalue": stats.kruskal(*[grp([k]) for k in (a_, b_, d_, c_)]).pvalue})
@@ -333,7 +335,8 @@ def main(a):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("reasoning_dir"); p.add_argument("--heterogeneity_dir", required=True)
-    p.add_argument("--p", type=int, default=10); p.add_argument("--z", type=float, default=2.0)
+    p.add_argument("--p", type=lambda s: int(float(s)) if float(s).is_integer() else float(s), default=10, help="CPS exponent (one of 3_1's)")
+    p.add_argument("--z", type=float, default=2.0)
     p.add_argument("--min_region_cells", type=int, default=20)
     p.add_argument("--category_a", default="PD"); p.add_argument("--category_b", default="SD")
     p.add_argument("--category_c", default="CR"); p.add_argument("--category_d", default="PR")

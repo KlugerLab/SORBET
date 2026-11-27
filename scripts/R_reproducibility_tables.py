@@ -1,4 +1,4 @@
-"""Reproducibility tables of the manuscript's supplement: what was fitted, on what, with what. Reads the reference runs'
+"""Reproducibility tables of the supplement: what was fitted, on what, with what. Reads the reference runs'
 recorded settings (args.json and train_<i>.json, 1_1_fit_sgc_model.py), the split records, the graphs and the installed
 software; no fitting.
 
@@ -16,9 +16,19 @@ Outputs (--out_dir, default outputs/report/):
                                          by the Dockerfile; copied when present)
     statistics_registry.csv, table_statistics.tex   every statistical test of the pipeline: the script, the family of
                                          tests, the test, its multiple-testing correction and its effect size
+    training_records_index.csv           every fitted split of every run in the learning directories (the deposited
+                                         training records): dataset, directory, repeat, run, family (SORBET, SORBET
+                                         slide hold-out, generic, clinical, published, other), row, seed, split, and
+                                         which records exist with their length: train_<i>.json (losses: the training
+                                         loss per epoch, SORBET only; the baselines record summaries only),
+                                         selection_<i>.json (inner-fold held-out loss curves and the chosen epoch: the
+                                         variants with early stopping), heist_selection_<i>.json (HEIST's validation
+                                         AUROC per epoch). --no_training_index: skipped
+    training_records_summary.csv         the index per dataset, family and row: runs, splits, splits with a training
+                                         loss curve, with held-out curves, with a validation curve
 
 Usage (from the repository root):
-    python3 scripts/1_7_reproducibility_tables.py [--datasets imc cosmx codex] [--reference abl_{dataset}_ref_f_s{{seed}}_C0.1]
+    python3 scripts/R_reproducibility_tables.py [--datasets imc cosmx codex] [--reference abl_{dataset}_ref_f_s{{seed}}_C0.1]
 """
 import os, sys, csv, json, glob, argparse, platform, shutil, importlib.util
 from importlib import metadata
@@ -30,6 +40,11 @@ ROOT = os.path.dirname(HERE)
 DATASETS = {"imc": ("IMC (NSCLC)", "outputs/IMC/learning/", "data/IMC/graphs/", "asinh_c5_rq995", "imc"),
             "cosmx": ("CosMx (melanoma)", "outputs/CosMx/learning/", "data/CosMx/graphs/", "pearson_c5", None),
             "codex": ("CODEX (CRC)", "outputs/CODEX/learning/", "data/CODEX/graphs/", "log_p100_zc4", "codex")}
+sys.path.insert(0, HERE)
+from _style import DATASET_LABELS # names of labels 0 and 1 per dataset
+# the anchor's source where the option name does not show it (Raw anchor: --anchor_raw, the anchor from the raw values
+# of the node data; CosMx's S100B is a protein stain of the cell metadata, Mean.S100B, which has no normalized key)
+ANCHOR_NOTES = {"cosmx": "protein stain, cell metadata"}
 SHOWN = [("Cell graph", "graph"), ("Partitions (um)", "partition"), ("Anchor marker", "marker"), ("Raw anchor", "anchor_raw"),
          ("Model", "model"), ("Hops", "hops"), ("Patch statistics", "stats"), ("Readout", "readout"), ("C", "run_C"),
          ("Epochs", "epochs"), ("Learning rate", "lr"), ("Calibration", "calibration"), ("Partition bank", "partition_bank"),
@@ -39,18 +54,19 @@ PACKAGES = ["numpy", "scipy", "scikit-learn", "pandas", "torch", "torch_geometri
 # script, family of tests, test, correction, effect size
 REGISTRY = [
     ("1_3 / 1_6", "per dataset: each method or ablation row vs SORBET", "corrected resampled t-test of the paired split AUROC "
-     "differences (Nadeau & Bengio 2003)", "none (each comparison reported; rows are not a discovery family)",
-     "dAUROC with SE; paired bootstrap 95% CI of the pooled-AUROC difference"),
-    ("1_6", "per dataset: SORBET vs each null (permuted labels, shuffled cells, rewired graph)", "Monte-Carlo permutation test "
-     "(labels: per fit; spatial nulls: per randomization seed)", "none (three pre-specified controls)",
+     "differences (Nadeau & Bengio 2003); for the published methods also DeLong's test of the pooled AUROC", "none for the "
+     "ablation rows (each reported, not a discovery family); Holm over the eight published methods per dataset (1_6)",
+     "split-mean dAUROC with the corrected t 95% CI; pooled dAUROC with the paired bootstrap 95% CI"),
+    ("1_6", "per dataset: SORBET vs each null (permuted labels, shuffled cells, rewired graph)", "add-one null tail fraction (permuted labels: descriptive comparison of individual fits with the reference mean; "
+     "spatial nulls: per randomization seed)", "none (three primary controls)",
      "SORBET minus the null mean AUROC; the null's 2.5-97.5th percentiles"),
     ("1_4", "per dataset: each clinical biomarker", "the biomarker's AUROC in the same CV splits", "none", "AUROC with bootstrap CI"),
-    ("1_8", "the heterogeneity metrics of the out-of-fold patch logits (units)", "Mann-Whitney by label; Spearman with the "
+    ("1_7", "the heterogeneity metrics of the out-of-fold patch logits (units)", "Mann-Whitney by label; Spearman with the "
      "probability and its confidence; Mann-Whitney misclassified vs correct; Kruskal-Wallis across categories",
      "Benjamini-Hochberg over the metrics (by label); permuted-label count of discoveries", "Cliff's delta with bootstrap 95% CI; Spearman rho"),
-    ("1_9", "the clinical covariates (table 1); per covariate, SORBET's score adjusted for it; the batch", "Fisher's exact / "
+    ("1_8", "the clinical covariates (table 1); per covariate, SORBET's score adjusted for it; the batch", "Fisher's exact / "
      "permutation chi-square / Mann-Whitney; likelihood-ratio test of the score in a logistic model; permutation test of the "
-     "score's batch AUROC within labels", "Benjamini-Hochberg over the covariates (table 1); none for the pre-specified adjusted models",
+     "score's batch AUROC within labels", "Benjamini-Hochberg over the covariates (table 1); none for the primary adjusted models",
      "Cramer's V, Cliff's delta; odds ratio per SD with 95% CI; AUROC within covariate levels"),
     ("3_1", "per p and direction: all cells", "label-permutation test of the IDWS score (anchor graphs' labels permuted, "
      "within --groups; own label fixed); descriptive", "Benjamini-Hochberg (q_high, q_low)", "z against the permutation null"),
@@ -69,38 +85,132 @@ REGISTRY = [
      "GSEA FDR (pooled NES null) within each group and collection", "NES, leading edge"),
     ("5_3", "all sCCA components x quantities (rho, mean u, mean v)", "label-permutation test of the units' AUROC (two-sided)",
      "Benjamini-Hochberg (permutation_q)", "AUROC with stratified bootstrap 95% CI"),
-    ("5_4", "per component, side, collection and test: the gene sets", "GSEA enrichment score against random gene sets of the "
+    ("5_4", "per collection and test: the gene sets of every component and side", "GSEA enrichment score against random gene sets of the "
      "same size (p_gene) and against the components of spatially permuted tissue (5_2 null; empirical p of |ES|, p_scca_emp); "
-     "over-representation among the selected genes (hypergeometric)", "Benjamini-Hochberg within each component, side, "
-     "collection and test (q, q_scca)", "NES, leading edge"),
+     "over-representation among the selected genes (hypergeometric)", "Benjamini-Hochberg within each collection (all "
+     "components, sides and sets of a collection together), per test (q, q_scca)", "NES, leading edge"),
     ("5_7", "per component, pole and annotation column: the marker categories", "over-representation among the pole's selected "
      "genes (hypergeometric against the annotated panel)", "Benjamini-Hochberg within the component, pole and column",
      "ratio observed / expected"),
     ("5_8", "per tissue: global Moran's I of each component's cell variate; per cell: local Moran's I", "permutation of the "
      "variate within the tissue (random) and within cell types (layout); conditional permutations for the local I (two-sided p)",
-     "none for the global I (descriptive); Benjamini-Hochberg over each tissue's cells (local I)", "I, I minus the layout "
+     "Benjamini-Hochberg over the tissues per component (global I, per tissue); over each tissue's cells (local I)", "I, I minus the layout "
      "expectation; I2 and the between-tissue SD (random-effects)"),
     ("5_8", "label tests: primary, the hotspot fraction per named pole; secondary, outlier fraction, domain size, global I "
      "and its excess per component", "Mann-Whitney U of the tissues by label (right-censored domain sizes ranked last)",
      "Benjamini-Hochberg over the poles (primary; technical components left out); within each quantity (secondary)",
      "Cliff's delta"),
     ("5_9", "SORBET refitted on k directions (sCCA, PCA, random draws) vs every marker", "corrected resampled t-test of the "
-     "paired split AUROC differences; sCCA against the random draws by rank", "none (pre-specified comparisons; the "
+     "paired split AUROC differences; sCCA against the random draws by rank", "none (primary comparisons; the "
      "empirical p of the rank is at least 1 / (draws + 1))", "dAUROC; difference from the draws' mean in their SDs"),
+    ("5_5", "the genes selected on the cell side by the kept sCCA components vs the combined model's top markers",
+     "one-sided hypergeometric test of the overlap (reasoning.marker_agreement.selection_overlap)", "none (a single test)",
+     "overlap against its expectation"),
+    ("4_6", "CosMx, post hoc and descriptive: same-label CPS excess by label; spread and mixing of the CPS z per tissue between "
+     "best-response classes; islands of Responder-like cells; program scores near and far from islands; prediction classes",
+     "Mann-Whitney U; Kruskal-Wallis over the four classes; label permutation among Responder tissues (PR share); Wilcoxon "
+     "signed-rank over tissues (programs)", "Benjamini-Hochberg over exponents within each measure and test, and within each "
+     "block of the island tests; none for the prediction classes", "Cliff's delta (first-named class minus the second), medians"),
+    ("4_7", "the 4_2 / 4_3 tests refitted at other k-means seeds, niche types matched to the reference fit by centroid",
+     "none of its own (each fit's tests as 4_2 / 4_3)", "as 4_2 / 4_3 within each fit", "fits with q < 0.05 of the fits made and "
+     "of the fits in which the niche type is matched (Jaccard >= 0.3); ARI and Jaccard against the reference"),
+    ("1_12", "per method comparison of 1_6: the smallest AUROC difference detectable with its corrected standard error",
+     "none (a power calculation from the corrected resampled t-test: two-sided alpha 0.05, power 0.8; Holm-adjusted alpha "
+     "alongside)", "not applicable", "minimal detectable difference; the patients needed to detect the observed difference"),
     ("4_4", "CosMx: Responder-like cells (IDWS z > 2) per Non-responder tissue, SD vs PD (primary); other p, region "
-     "presence, clinical columns (secondary)", "Mann-Whitney U (primary, a single pre-specified test); Fisher's exact; "
+     "presence, clinical columns (secondary)", "Mann-Whitney U (primary, a single test); Fisher's exact; "
      "Kruskal-Wallis / Spearman", "none (primary); Benjamini-Hochberg over the clinical columns", "Cliff's delta with "
      "bootstrap 95% CI; odds ratio; Spearman rho"),
     ("4_4", "CosMx: neighbour log2 observed / expected per pair of cell types and hop (expected: states permuted within the "
      "tissue)", "one-sample Wilcoxon against 0 (enrichment); Mann-Whitney U by label; Kruskal-Wallis by best response",
-     "Benjamini-Hochberg over the pre-specified primary pairs (hop 1), and separately over every pair per hop and test",
+     "Benjamini-Hochberg over the primary pairs (hop 1), and separately over every pair per hop and test",
      "Cliff's delta with bootstrap 95% CI"),
     ("4_4", "CosMx robustness of the relative IDWS and neighbour results", "per slide, leave one tissue out, labels permuted "
      "within slides (permutation p), thresholds", "none (checks of the primary results)", "Cliff's delta, AUROC"),
-    ("1_12", "Moran's I of the out-of-fold patch logits per tissue: across the cohorts", "Kruskal-Wallis across the cohorts; "
-     "by label within a cohort from 1_8", "none (one test across the cohorts); 1_8's Benjamini-Hochberg within a cohort",
+    ("1_11", "Moran's I of the out-of-fold patch logits per tissue: across the cohorts", "Kruskal-Wallis across the cohorts; "
+     "by label within a cohort from 1_7", "none (one test across the cohorts); 1_7's Benjamini-Hochberg within a cohort",
      "median Moran's I per cohort; Cliff's delta"),
+    ("4_8", "out-of-fold evidence per niche type and cell type: each group's mean out-of-fold logit minus its tissue's mean, "
+     "signed by the tissue's label; its alignment with the sCCA variates", "Wilcoxon signed-rank over tissues; Mann-Whitney U "
+     "by label (alignment)", "none (descriptive)", "signed difference, share of tissues with a positive value, AUROC of the "
+     "group's mean out-of-fold score"),
+    ("4_9", "CosMx: the share of one cell state's cells in each niche type, per tissue", "Mann-Whitney U by label",
+     "Benjamini-Hochberg over the niche types (descriptive; the state chosen after 4_2)", "Cliff's delta, medians"),
+    ("4_10", "CODEX: the cores without the defining niche, per patient (score, composition, score per cell type, markers, "
+     "contacts)", "Mann-Whitney U by label", "Benjamini-Hochberg within each family", "AUROC, medians"),
+    ("5_2", "sCCA component selection: each leading component's held-out canonical correlation against its permutation null",
+     "permutation test (each graph's profiles permuted within expression clusters), with fold stability", "sequential (the "
+     "components kept in order while p < alpha and the stability passes its threshold)", "held-out canonical correlation "
+     "against the null; fold stability"),
 ]
+
+LEARNING_DIRS = {"imc": ["outputs/IMC/learning/"], "cosmx": ["outputs/CosMx/learning/", "outputs/CosMx/learning_slides/"],
+                 "codex": ["outputs/CODEX/learning/"]}
+
+def run_family(name: str) -> tuple:
+    """(family, row, kind, seed) of a perf run name (abl_<ds>_<row>_<f|p|a>_s<seed>_C<c>: SORBET; bl_: generic; cb_:
+    clinical; ext_: published; slide_cosmx_ref_...: SORBET on the slide hold-out)
+    """
+    import re
+    m = re.match(r'^(?:abl_[a-z]+_(?P<row>.+)|(?P<slide>slide_[a-z]+_ref))_(?P<kind>[fpa])_s(?P<seed>\d+)_C[^_]+$', name)
+    if m: return ("SORBET slide hold-out" if m.group("slide") else "SORBET", m.group("row") or "ref", m.group("kind"), int(m.group("seed")))
+    for pre, fam in (("bl_", "generic"), ("cb_", "clinical"), ("ext_", "published")):
+        if name.startswith(pre): return (fam, name[len(pre):], "", None)
+    return ("other", name, "", None)
+
+def training_index(datasets: list, out_dir: str, overrides: dict = None):
+    """training_records_index.csv and training_records_summary.csv (module docstring): one row per fitted split
+    (overrides: dataset -> learning directories, for --paths)"""
+    import re
+    rows = []
+    for ds in datasets:
+        for L in (overrides or {}).get(ds, LEARNING_DIRS.get(ds, [])):
+            for rd in sorted(glob.glob(os.path.join(L, 'repeat_*'))):
+                r = int(rd.rsplit('_', 1)[-1])
+                for run in sorted(glob.glob(os.path.join(rd, 'perf', '*'))):
+                    if not os.path.isdir(run): continue
+                    fam, row, kind, seed = run_family(os.path.basename(run))
+                    splits = sorted(int(m.group(1)) for f in os.listdir(run) for m in [re.match(r'^split_(\d+)\.json$', f)] if m)
+                    for i in splits:
+                        rec = {"dataset": ds, "learning_dir": L, "repeat": r, "run": os.path.basename(run), "family": fam, "row": row,
+                               "kind": kind, "seed": "" if seed is None else seed, "split": i,
+                               "train_file": "", "loss_epochs": 0, "selection_file": "", "heldout_curves": 0, "heldout_points": 0,
+                               "chosen_epoch": "", "validation_file": "", "validation_epochs": 0}
+                        tf, sf, hf = (os.path.join(run, f'{p}_{i}.json') for p in ("train", "selection", "heist_selection"))
+                        if os.path.isfile(tf):
+                            rec["train_file"] = tf
+                            try: rec["loss_epochs"] = len(json.load(open(tf)).get("losses") or [])
+                            except (ValueError, OSError): rec["loss_epochs"] = -1
+                        if os.path.isfile(sf):
+                            rec["selection_file"] = sf
+                            try:
+                                ch = (json.load(open(sf)).get("chosen") or [{}])[0]
+                                cur = ch.get("fold_oof_loss") or []
+                                rec.update(heldout_curves=len(cur), heldout_points=int(sum(len(c) for c in cur)), chosen_epoch=ch.get("epoch", ""))
+                            except (ValueError, OSError, AttributeError, TypeError): rec["heldout_curves"] = -1
+                        if os.path.isfile(hf):
+                            rec["validation_file"] = hf
+                            try: rec["validation_epochs"] = len(json.load(open(hf)).get("val_auroc") or [])
+                            except (ValueError, OSError): rec["validation_epochs"] = -1
+                        rows.append(rec)
+    if not rows: print('training index: no runs found'); return
+    keys = list(rows[0])
+    with open(os.path.join(out_dir, 'training_records_index.csv'), 'w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=keys); w.writeheader(); w.writerows(rows)
+    summ = {}
+    for x in rows:
+        k = (x["dataset"], x["learning_dir"], x["family"], x["row"])
+        s_ = summ.setdefault(k, {"runs": set(), "splits": 0, "with_loss_curve": 0, "with_heldout_curves": 0, "with_validation_curve": 0})
+        s_["runs"].add((x["run"], x["repeat"])); s_["splits"] += 1
+        s_["with_loss_curve"] += x["loss_epochs"] > 0; s_["with_heldout_curves"] += x["heldout_curves"] > 0
+        s_["with_validation_curve"] += x["validation_epochs"] > 0
+    with open(os.path.join(out_dir, 'training_records_summary.csv'), 'w', newline='') as f:
+        w = csv.writer(f); w.writerow(["dataset", "learning_dir", "family", "row", "runs", "splits", "with_loss_curve", "with_heldout_curves", "with_validation_curve"])
+        for (d, L, fam, row), v in sorted(summ.items()):
+            w.writerow([d, L, fam, row, len(v["runs"]), v["splits"], v["with_loss_curve"], v["with_heldout_curves"], v["with_validation_curve"]])
+    print(f'training index: {len(rows)} fitted splits of {len({(x["learning_dir"], x["repeat"], x["run"]) for x in rows})} runs; '
+          f'{sum(x["loss_epochs"] > 0 for x in rows)} with a training loss curve, {sum(x["heldout_curves"] > 0 for x in rows)} with held-out '
+          f'curves, {sum(x["validation_epochs"] > 0 for x in rows)} with a validation curve')
 
 def load_fit_module():
     spec = importlib.util.spec_from_file_location("fit_sgc", os.path.join(HERE, "1_1_fit_sgc_model.py"))
@@ -156,6 +266,7 @@ if __name__ == '__main__':
     p.add_argument("--reference", default="abl_{dataset}_ref_f_s{{seed}}_C0.1")
     p.add_argument("--paths", nargs='*', default=[], help="DATASET=LEARNING_DIR,GRAPHS_DIR overrides")
     p.add_argument("--out_dir", default="outputs/report/")
+    p.add_argument("--no_training_index", action="store_true", help="Skip training_records_index.csv / _summary.csv")
     a = p.parse_args()
     os.makedirs(a.out_dir, exist_ok=True)
     over = {k: v.split(',') for k, v in (x.split('=', 1) for x in a.paths)}
@@ -179,9 +290,13 @@ if __name__ == '__main__':
             try: n_par = [count_parameters(fit, args, len(markers))]
             except (Exception, SystemExit) as e: print(f'  parameters not counted: {type(e).__name__}: {e}')
         all_args[ds] = args
-        row = {"dataset": name, "seeds": ' '.join(map(str, seeds)), "repeats_x_folds": f'{len(repeats)} x {folds}',
+        lab = DATASET_LABELS[ds]
+        row = {"dataset": name, "label 1 (positive) / 0": f'{lab[1]} / {lab[0]}', "seeds": ', '.join(map(str, seeds)), "repeats_x_folds": f'{len(repeats)} x {folds}',
                "parameters": ', '.join(map(str, n_par)) or 'n/a', **{h: json.dumps(args.get(k)) if isinstance(args.get(k), list) else args.get(k, 'n/a') for h, k in SHOWN}}
         row["Epochs"] = ', '.join(map(str, epochs)) or row["Epochs"]
+        part = args.get("partition")
+        if isinstance(part, list) and part: row["Partitions (um)"] = f'{part[0]:g}' # the model reads the first level only (the others: unused)
+        if ds in ANCHOR_NOTES: row["Anchor marker"] = f'{row["Anchor marker"]} ({ANCHOR_NOTES[ds]})'
         settings.append(row)
         if cells:
             data_rows.append({"dataset": name, "graphs": len(cells), "label_1": sum(labels), "label_0": len(labels) - sum(labels),
@@ -210,7 +325,10 @@ if __name__ == '__main__':
                   ["Setting"] + [s["dataset"] for s in settings],
                   [[k.replace('_', ' ')] + [s[k] for s in settings] for k in keys[1:]],
                   'From the runs\' recorded options (args.json); every option is in settings.csv. Parameters: trainable parameters '
-                  'of the fitted model. Epochs: as fitted (fixed unless chosen out-of-fold).')
+                  'of the fitted model. Epochs: as fitted (fixed unless chosen out-of-fold). Partitions: the subgraph spacing the '
+                  'model reads. Raw anchor: True, the anchor read from the raw values; False, from the feature key when it holds '
+                  'the marker, else from the raw values or the cell metadata (CosMx: the S100B protein stain of the cell '
+                  'metadata, which the gene feature key does not hold).')
     if data_rows:
         with open(os.path.join(a.out_dir, 'datasets.csv'), 'w', newline='') as f:
             w = csv.DictWriter(f, fieldnames=list(data_rows[0])); w.writeheader(); w.writerows(data_rows)
@@ -236,5 +354,6 @@ if __name__ == '__main__':
     write_tex(os.path.join(a.out_dir, 'table_statistics.tex'), 'Statistical tests, their families, corrections and effect sizes.',
               'tab:statistics', ["Script", "Family", "Test", "Correction", "Effect size"], REGISTRY,
               colspec='p{1.4cm}p{3.4cm}p{3.6cm}p{3.4cm}p{3cm}')
+    if not a.no_training_index: training_index(a.datasets, a.out_dir, {ds: [v[0]] for ds, v in over.items()})
     print(f'-> {a.out_dir}: settings.csv, table_settings.tex, datasets.csv, table_datasets.tex, panel_<dataset>.csv, software.csv, '
           f'statistics_registry.csv, table_statistics.tex' + ''.join(f', {n}' for n in env_files))

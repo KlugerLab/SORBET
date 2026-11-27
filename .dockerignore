@@ -1,8 +1,13 @@
-# The image needs only requirements.txt and the external baselines' runners / install scripts / published code
-# (Dockerfile COPY lines); the repository itself is bind-mounted at run time.
+# The image needs only requirements.txt, constraints.txt and, for the comparators target, the external baselines'
+# runners / install scripts / published code (Dockerfile COPY lines); the repository itself is bind-mounted at run time.
+# The core target (docker build --target core) reads requirements.txt and constraints.txt only, so it builds without
+# external/.
 *
 !requirements.txt
+!constraints.txt
 !external/run_*.py
 !external/install_*.R
 !external/requirements_*.txt
+!external/constraints_*.txt
+!external/r_packages_expected.csv
 !external/src

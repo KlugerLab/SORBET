@@ -59,6 +59,12 @@ class TestNormalizeGraph(unittest.TestCase):
             graph.get_node_data("log_normalize")[1], np.log([[2, 2], [4, 8]]) / 2,
         )
 
+    def test_log_without_a_floor_keeps_values_above_minus_the_pseudocount(self):
+        graph = make_graph([[-0.5, 0], [2, 6]])
+
+        normalize_graph(graph, "log_normalize")
+        np.testing.assert_allclose(graph.get_node_data("log_normalize")[1], np.log1p([[-0.5, 0], [2, 6]]))
+
     def test_z_normalize_scales_each_marker_and_clips_both_tails(self):
         graph = make_graph([[1, 9], [2, 9], [3, 9]])
 

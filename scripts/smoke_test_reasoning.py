@@ -265,6 +265,16 @@ if __name__ == '__main__':
         if ok.get('3_4 attributions'): check(f'{model}: attribution sums', attributions)
 
         step('2_3 embedding plots', ['2_3_plot_cell_subgraph_embeddings.py', rdir])
+        if ok.get('2_3 embedding plots'): # check-only parallel analysis: reproduces the saved map's count (both 100 permutations)
+            def pa_check():
+                out = run(['2_3_plot_cell_subgraph_embeddings.py', rdir, '--pa_check'], os.path.join(root, f'{model}_2_3_pa_check.log'))
+                import re
+                m = re.search(r'(\d+) permutations (\d+) .*?, 100 permutations (\d+) .*the saved map has (\d+)', out)
+                assert m, out.strip().splitlines()[-1][:200]
+                n_pcs = int(np.load(os.path.join(rdir, 'embeddings', 'subgraph_embedding_dimred_coords.npz'))['PCA'].shape[1])
+                assert int(m.group(3)) == int(m.group(4)) == n_pcs, f'100-permutation count {m.group(3)}, saved {m.group(4)} / {n_pcs}'
+                return f'{m.group(1)} permutations {m.group(2)} PCs, 100 permutations {m.group(3)} = the saved map'
+            check(f'{model}: 2_3 --pa_check', pa_check)
         if ok.get('2_3 embedding plots'):
             step('3_1 IDWS', ['3_1_plot_idws_embeddings.py', rdir, '10', '-p', '1', '2', '--n_permutations', '200'])
             def idws():
@@ -319,6 +329,12 @@ if __name__ == '__main__':
         step('4_0 states (model)', ['4_0_cell_states.py', rdir, gdir, '--model_states', '3'])
         if ok.get('4_0 states (gates)'):
             step('4_1 niches', ['4_1_niches.py', rdir, gdir, '--k', '4', '--stability_ks', '3', '4', '--stability_seeds', '2', '--n_perm', '3'])
+            def niches_need_k(): # no default number of niche types (an unchosen K was fitted silently before)
+                env = dict(os.environ, PYTHONPATH=ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
+                r = subprocess.run(PY + [os.path.join(HERE, '4_1_niches.py'), rdir, gdir], cwd=ROOT, capture_output=True, text=True, env=env)
+                assert r.returncode != 0 and '--k' in r.stderr and 'required' in r.stderr, f'exit {r.returncode}: {r.stderr.strip()[-200:]}'
+                return 'refused without --k'
+            check(f'{model}: 4_1 requires --k', niches_need_k)
         if ok.get('4_1 niches'):
             step('4_2 niche response', ['4_2_niche_response.py', rdir, '--n_boot', '100', '--n_perm', '20', '--n_omnibus', '199', '--draws', '2',
                                         '--device', 'cpu', '--min_cells', '5'])
@@ -328,6 +344,42 @@ if __name__ == '__main__':
                 assert os.path.exists(os.path.join(record.plots_dir, 'niche_enrichment_types.png')), 'no niche_enrichment_types.png'
                 with open(os.path.join(record.statistics_dir, 'niche_enrichment_types.csv')) as f: return f'{len(list(csv.DictReader(f)))} sets x groups; dot plot written'
             if ok.get('4_3 niche markers'): check(f'{model}: niche enrichment plot', niche_enrichment)
+            if ok.get('4_2 niche response') and ok.get('4_3 niche markers'): # S8: refits at other k-means seeds, tagged; 4_7 matches them
+                n2 = ['--n_boot', '100', '--n_perm', '20', '--n_omnibus', '199', '--draws', '2', '--device', 'cpu', '--min_cells', '5']
+                n3 = ['--values', 'key', '--key', 'norm', '--min_cells', '5', '--min_units', '2', '--n_omnibus', '199', '--n_perm', '10']
+                for sd in ('0', '1'): # seed 0 under a tag: the reference refitted, which 4_7 must match exactly
+                    step(f'4_1 niches seed {sd}', ['4_1_niches.py', rdir, gdir, '--k', '4', '--stability_ks', '--n_perm', '3', '--seed', sd, '--tag', f'_seed{sd}'])
+                    step(f'4_2 niche response seed {sd}', ['4_2_niche_response.py', rdir, '--tag', f'_seed{sd}'] + n2)
+                    step(f'4_3 niche markers seed {sd}', ['4_3_niche_markers.py', rdir, gdir, '--tag', f'_seed{sd}'] + n3)
+                def niche_seeds():
+                    import pandas as pd
+                    out = run(['4_7_niche_seeds.py', rdir, '--seeds', '0', '1', '--markers'], os.path.join(root, f'{model}_4_7.log'))
+                    M = pd.read_csv(os.path.join(record.statistics_dir, 'niche_seeds_matching_types.csv'))
+                    T = pd.read_csv(os.path.join(record.statistics_dir, 'niche_seeds_tests_types.csv'))
+                    m0 = M[M.seed == 0]
+                    assert np.allclose(m0.ari, 1) and np.allclose(m0.jaccard, 1) and (m0.niche_ref == m0.niche_seed).all(), m0.to_string()
+                    # the reference refitted at seed 0: every test identical (the main files are untouched by the tagged runs)
+                    ref = T[T.fit == "reference"].set_index(["family", "feature"]).sort_index()
+                    tag0 = T[(T.fit == "seed") & (T.seed == 0)].set_index(["family", "feature"]).sort_index()
+                    assert ref.index.equals(tag0.index), 'tagged seed 0 has other tests than the main fit'
+                    assert np.allclose(ref.delta.values, tag0.delta.values, equal_nan=True) and np.allclose(ref.q.values, tag0.q.values, equal_nan=True), \
+                        'tagged seed 0 differs from the main fit'
+                    assert {'markers_omnibus', 'composition_omnibus', 'abundance'} <= set(T.family), set(T.family)
+                    m1 = M[M.seed == 1]
+                    assert sorted(m1.niche_seed) == sorted(m1.niche_ref), 'the matching is not one to one'
+                    # match quality in the tests and the summary: a seed's test carries its niche pair's Jaccard; the reference and the
+                    # seed-0 refit are matched everywhere; matched counts never exceed the fits the test exists in; omnibus rows carry no sign
+                    Sm = pd.read_csv(os.path.join(record.statistics_dir, 'niche_seeds_summary_types.csv'))
+                    assert (T[T.fit == "reference"].jaccard == 1).all() and (tag0.jaccard == 1).all() and tag0.matched.all()
+                    t1 = T[(T.fit == "seed") & (T.seed == 1)]
+                    j1 = dict(zip(m1.niche_ref, m1.jaccard))
+                    assert np.allclose(t1.jaccard, [j1[f.split(':')[0]] for f in t1.feature], atol=1e-3), 'a seed-1 test without its niche pair\'s Jaccard'
+                    assert ((t1.jaccard >= 0.3) == t1.matched).all()
+                    assert (Sm.matched_with_q <= Sm.seeds_with_q).all() and (Sm.matched_with_q <= Sm.matched_fits).all() and (Sm.matched_fits <= Sm.seeds).all() \
+                        and (Sm.seeds <= Sm.of_seeds).all() and (Sm.of_seeds == 3).all(), 'niche_seeds_summary: inconsistent fit counts'
+                    assert Sm[Sm.family.isin(['composition_omnibus', 'markers_omnibus'])].sign_differs.isna().all(), 'sign_differs on an omnibus statistic'
+                    return f'seed 0 refit = the main fit (ARI 1); seed 1 ARI {m1.ari.iloc[0]:.2f}, {len(T)} test rows'
+                if ok.get('4_3 niche markers seed 1'): check(f'{model}: 4_7 niche seeds', niche_seeds)
             if ok.get('3_1 IDWS'):
                 step('3_1 IDWS sample tests per niche', ['3_1_plot_idws_embeddings.py', rdir, '10', '--from_scores', '--n_sample_permutations', '200',
                                                          '--min_cells', '3'])

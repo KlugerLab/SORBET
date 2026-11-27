@@ -113,25 +113,25 @@ def replot(opts):
     """
     import pandas as pd
     st, pl = os.path.join(opts.reasoning_dir, 'statistics'), os.path.join(opts.reasoning_dir, 'plots')
-    Z = np.load(os.path.join(opts.reasoning_dir, 'embeddings', f'niches_{opts.states}.npz'), allow_pickle=False)
+    Z = np.load(os.path.join(opts.reasoning_dir, 'embeddings', f'niches_{opts.name}.npz'), allow_pickle=False)
     k, names = int(Z["k"]), [str(s) for s in Z["state_names"]]
-    R = pd.read_csv(os.path.join(st, f'niche_response_{opts.states}.csv')); R["feature"] = R.feature.astype(str)
+    R = pd.read_csv(os.path.join(st, f'niche_response_{opts.name}.csv')); R["feature"] = R.feature.astype(str)
     C = R[R.family == "composition"].set_index("feature")
     get = lambda col: np.array([[C.loc[f'N{j}: {s}', col] if f'N{j}: {s}' in C.index else np.nan for s in names] for j in range(k)], dtype=float)
-    O = pd.read_csv(os.path.join(st, f'niche_composition_{opts.states}.csv')).set_index("niche")
+    O = pd.read_csv(os.path.join(st, f'niche_composition_{opts.name}.csv')).set_index("niche")
     q_omni = np.array([O.loc[f'N{j}', "q"] if f'N{j}' in O.index else np.nan for j in range(k)], dtype=float)
     ln = label_names(opts.label_names, opts.reasoning_dir)
-    plot_composition(get("delta"), get("q"), names, q_omni, np.isfinite(q_omni), opts.q, ln, os.path.join(pl, f'niche_composition_{opts.states}'))
+    plot_composition(get("delta"), get("q"), names, q_omni, np.isfinite(q_omni), opts.q, ln, os.path.join(pl, f'niche_composition_{opts.name}'))
     fams = []
     for fam in ("abundance", "oe"):
         if not (R.family == fam).any(): continue # oe absent when 4_1 ran without permutations (as the full run)
         d = R[R.family == fam].set_index("feature").loc[[f'N{j}' for j in range(k)]]
         fams.append((fam, d.delta.values.astype(float), d.delta_lo.values.astype(float), d.delta_hi.values.astype(float), d.q.values.astype(float)))
-    dk, fp = None, os.path.join(st, f'niche_readout_{opts.states}.csv')
+    dk, fp = None, os.path.join(st, f'niche_readout_{opts.name}.csv')
     if os.path.exists(fp) and not opts.no_readout_panel:
         A = pd.read_csv(fp); cols = [f'N{j}' for j in range(k)]
         dk = A[A.label == 1][cols].mean().values - A[A.label == 0][cols].mean().values
-    plot_response(fams, k, dk, opts.q, ln, os.path.join(pl, f'niche_response_{opts.states}'))
+    plot_response(fams, k, dk, opts.q, ln, os.path.join(pl, f'niche_response_{opts.name}'))
 
 @torch.no_grad()
 def readout_shares(reasoning_dir, niche_of, k, draws, device, overrides):
@@ -139,6 +139,8 @@ def readout_shares(reasoning_dir, niche_of, k, draws, device, overrides):
     """
     model, graphs, info, _ = reasoning.load_combined(reasoning_dir, device, overrides)
     model = model.to(device).eval()
+    assert getattr(model, "reweight", "none") == "none", ('the combined model has a reweighted read-out (--reweight): the niche shares '
+            'here use the fixed read-out weights ("attention") and would not sum to its read-out')
     if getattr(model, "pool_stats", ["mean"]) != ["mean"]:
         print(f'readout: pool_stats {model.pool_stats}: the shares split the weighted-mean readout statistic only')
     out = dict()
@@ -169,6 +171,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("reasoning_dir", type=str)
     parser.add_argument("--states", type=str, default="types", help="The 4_0 / 4_1 output name")
+    parser.add_argument("--tag", type=str, default="", help="Suffix of the niche outputs and inputs (niches_<states><tag>.npz etc.; "
+                        "e.g. _seed1 for another k-means seed, 4_1 --seed 1; default: none, the main result)")
     parser.add_argument("--groups", type=str, default=None, help="CSV graph,group: units = groups (e.g. patients with several ROIs)")
     parser.add_argument("--min_cells", type=int, default=20)
     parser.add_argument("--n_boot", type=int, default=2000)
@@ -187,10 +191,11 @@ if __name__ == '__main__':
     parser.add_argument("--no_readout_panel", action="store_true", help="Leave the in-sample readout panel out of plots/niche_response_<NAME> (the CSV keeps it)")
     add_label_args(parser)
     opts = parser.parse_args()
+    opts.name = opts.states + opts.tag # the niche files: niches_<name>.npz, niche_*_<name>.csv
     if opts.plots_only:
         replot(opts); raise SystemExit(0)
     record = reasoning.load_data_split_record(opts.reasoning_dir)
-    Z = np.load(os.path.join(record.embeddings_dir, f'niches_{opts.states}.npz'), allow_pickle=False)
+    Z = np.load(os.path.join(record.embeddings_dir, f'niches_{opts.name}.npz'), allow_pickle=False)
     k, gids = int(Z["k"]), [str(g) for g in Z["graph_ids"]]
     cg, niche, states = Z["graphs"].astype(str), Z["niche"], Z["states"].astype(str)
     unit_of = niches.units(gids, opts.groups)
@@ -253,7 +258,7 @@ if __name__ == '__main__':
     res_c["null_discoveries_mean"] = float(np.mean(null_c)) if null_c else np.nan
     res_c["null_discoveries_q95"] = float(np.percentile(null_c, 95)) if null_c else np.nan
     families.append(("composition", cols, res_c, None))
-    with open(os.path.join(record.statistics_dir, f'niche_composition_{opts.states}.csv'), 'w', newline='') as f:
+    with open(os.path.join(record.statistics_dir, f'niche_composition_{opts.name}.csv'), 'w', newline='') as f:
         w = csv.writer(f); w.writerow(["niche", "units_0", "units_1", "pseudo_F", "p", "q", "selected", "discoveries"])
         for j in range(k):
             w.writerow([f'N{j}', int((comp_ok[j] & (y == 0)).sum()), int((comp_ok[j] & (y == 1)).sum()), f'{F_stat[j][0]:.4g}', f'{omni[j][0]:.4g}',
@@ -295,17 +300,17 @@ if __name__ == '__main__':
         sh /= nu[:, None]; ro /= nu
         assert np.allclose(sh.sum(1), ro, atol=1e-6), 'readout shares do not sum to the readout'
         families.append(("readout", [f'N{j}' for j in range(k)], test(sh, False), None)) # descriptive (as cell_logit)
-        with open(os.path.join(record.statistics_dir, f'niche_readout_{opts.states}.csv'), 'w', newline='') as f:
+        with open(os.path.join(record.statistics_dir, f'niche_readout_{opts.name}.csv'), 'w', newline='') as f:
             w = csv.writer(f); w.writerow(["unit", "label", "readout"] + [f'N{j}' for j in range(k)])
             for u in range(len(U)): w.writerow([U[u], y[u], f'{ro[u]:.5g}'] + [f'{v:.5g}' for v in sh[u]])
         dk = sh[y == 1].mean(0) - sh[y == 0].mean(0)
         print(f'readout difference (label 1 - 0) {ro[y == 1].mean() - ro[y == 0].mean():+.3f} = sum over niche types: '
               + ', '.join(f'N{j} {dk[j]:+.3f}' for j in np.argsort(-np.abs(dk))[:5]) + ' ...')
 
-    with open(os.path.join(record.statistics_dir, f'niche_response_{opts.states}.csv'), 'w', newline='') as f:
+    with open(os.path.join(record.statistics_dir, f'niche_response_{opts.name}.csv'), 'w', newline='') as f:
         w = csv.writer(f); w.writerow(["family", "feature", "units_0", "units_1", "mean_0", "mean_1", "delta", "delta_lo", "delta_hi", "p", "q"])
         for fam, labs, res, ex in families: write_family(w, fam, labs, res, ex)
-    with open(os.path.join(record.statistics_dir, f'niche_response_{opts.states}_families.csv'), 'w', newline='') as f:
+    with open(os.path.join(record.statistics_dir, f'niche_response_{opts.name}_families.csv'), 'w', newline='') as f:
         w = csv.writer(f); w.writerow(["family", "tests", "discoveries", "null_mean", "null_q95"])
         for fam, labs, res, _ in families:
             w.writerow([fam, len(labs), res["discoveries"], f'{res["null_discoveries_mean"]:.2f}', f'{res["null_discoveries_q95"]:.1f}'])
@@ -316,7 +321,7 @@ if __name__ == '__main__':
     # the figures (the cell_logit and readout deltas are in the CSV only: in-sample by construction, they saturate)
     ln = label_names(opts.label_names, opts.reasoning_dir)
     plot_composition(res_c["delta"].reshape(k, len(names)), res_c["q"].reshape(k, len(names)), names, q_omni, testable, opts.q, ln,
-                     os.path.join(record.plots_dir, f'niche_composition_{opts.states}'))
+                     os.path.join(record.plots_dir, f'niche_composition_{opts.name}'))
     plot_response([(fam, res["delta"], res["delta_lo"], res["delta_hi"], res["q"]) for fam, labs, res, _ in families if fam in ("abundance", "oe")],
-                  k, None if (opts.no_model or opts.no_readout_panel) else dk, opts.q, ln, os.path.join(record.plots_dir, f'niche_response_{opts.states}'))
-    print(f'-> {os.path.join(record.statistics_dir, f"niche_response_{opts.states}.csv")}')
+                  k, None if (opts.no_model or opts.no_readout_panel) else dk, opts.q, ln, os.path.join(record.plots_dir, f'niche_response_{opts.name}'))
+    print(f'-> {os.path.join(record.statistics_dir, f"niche_response_{opts.name}.csv")}')

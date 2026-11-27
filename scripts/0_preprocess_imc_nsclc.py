@@ -15,7 +15,7 @@ Node data keys:
                           percentiles (the current analysis key)
     asinh_c5_rq995_ctot   asinh_c5_rq995 with the per-cell intensity factor (mean standardized marker) removed, fit on
                           the cells of all graphs (= the fit's --correct total on asinh_c5_rq995)
-    --legacy_keys: also log_normalize, total_count, z-normalize, to-range (the paper's keys)
+    --legacy_keys: also log_normalize, total_count, z-normalize, to-range (the keys of the original SORBET release)
 Output: <output_data_dir>/<roi>.h5py. Cell coordinates: data/IMC/cell_locations.p (written by the IMC locations script).
 
 Usage: python3 scripts/0_preprocess_imc_nsclc.py [--processed_data_dir data/IMC/raw_data/] [--output_data_dir data/IMC/graphs]
@@ -83,11 +83,12 @@ def main(opts):
     """
     os.makedirs(opts.output_data_dir, exist_ok=True)
     graphs, fpaths, lengths = list(), list(), list()
-    names = {sub: {os.path.splitext(f)[0] for f in os.listdir(os.path.join(opts.processed_data_dir, sub))} for sub in ("DCB", "NDB")}
+    roi_files = lambda d: sorted(f for f in os.listdir(d) if f.lower().endswith('.csv')) # the ROI cell tables only
+    names = {sub: {os.path.splitext(f)[0] for f in roi_files(os.path.join(opts.processed_data_dir, sub))} for sub in ("DCB", "NDB")}
     assert not names["DCB"] & names["NDB"], f'ROI files in both DCB/ and NDB/ (their graphs would overwrite each other): {sorted(names["DCB"] & names["NDB"])}'
     for subdir, label in (("DCB", 1), ("NDB", 0)):
         dirpath = os.path.join(opts.processed_data_dir, subdir)
-        for ifile in tqdm(sorted(os.listdir(dirpath)), desc=subdir):
+        for ifile in tqdm(roi_files(dirpath), desc=subdir):
             graph, coords = load_c1_patient(os.path.join(dirpath, ifile), label, all_cells=opts.all_cells)
             if opts.graph != 'native':
                 graph = data_handling.rebuild_graph_edges(graph, coords, opts.graph)
@@ -120,7 +121,7 @@ if __name__ == '__main__':
     parser.add_argument("--output_data_dir", default="data/IMC/graphs")
     parser.add_argument("--graph", default="knn:6", help="Cell graph: knn:K (default knn:6), native (touching cells), radius:R, delaunay[:L]")
     parser.add_argument("--all_cells", action="store_true", help="Keep cells without a touching neighbour (default: dropped, as the native graph)")
-    parser.add_argument("--legacy_keys", action="store_true", help="Also write the paper's keys (log_normalize, total_count, z-normalize, to-range)")
+    parser.add_argument("--legacy_keys", action="store_true", help="Also write the keys of the original SORBET release (log_normalize, total_count, z-normalize, to-range)")
     opts = parser.parse_args()
     assert not (opts.all_cells and opts.graph == 'native'), '--all_cells: needs rebuilt edges (--graph knn:K, ...)'
     main(opts)

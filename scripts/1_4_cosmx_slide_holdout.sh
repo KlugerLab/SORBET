@@ -11,12 +11,14 @@
 #   published  the published methods (1_2_fit_published_baselines.sh on LS: SPACE-GM, S3-CIMA, CytoCommunity, HEIST, NePSTA,
 #              CellCnn, CITRUS, Augur; their cached inputs are built anew under LS (HEIST's label-free embeddings can be
 #              shared: ARGS_HEIST="--cache_dirpath outputs/CosMx/learning/heist/counts"); GPUS / CPU_WORKERS / METHODS as there)
-#   clinical   1_4_clinical_biomarker.py (MIF=1: + the mIF CD3 score; needs openpyxl)
+#   clinical   1_4_clinical_biomarker.py
 #   summary    1_3_summarize_ablation.py on LS (reference vs the generic, clinical and published baselines; split AUROC =
-#              mean of the two test slides), the
-#              AUROC per test slide, and the standard CV reference (REF_CV, default abl_cosmx_ref) for comparison
-# Transductive steps as in the standard CV (label-free, over all graphs, so they see the test slide's cells): the
-# z-score of the model inputs (sgc is invariant to it), the per-graph Pearson residuals, the clinical score thresholds.
+#              mean of the two test slides) -> REPORT/holdout_cosmx_summary.csv, the AUROC per test slide ->
+#              REPORT/holdout_cosmx_per_slide.csv (REPORT default outputs/report/; both read by
+#              scripts/R_source_data.py), and the standard CV reference (REF_CV, default abl_cosmx_ref) for comparison
+# Fitted on the training slide only, as in the standard CV: the z-score of the model inputs (--standardize train; sgc is
+# invariant to it) and the clinical score thresholds (1_4). The per-graph Pearson residuals use each
+# graph alone.
 #
 # Usage (from the repository root): GPUS="1 2 3 4 5" bash scripts/1_4_cosmx_slide_holdout.sh 2>&1 | tee logs/slide_cosmx.log
 set -u -o pipefail
@@ -27,6 +29,7 @@ SEEDS=${SEEDS:-"0 1 2 3 4"}
 NAME=${NAME:-slide_cosmx_ref}
 REF_CV=${REF_CV:-abl_cosmx_ref}
 STEPS=${STEPS:-"split ref baselines published clinical summary"}
+REPORT=${REPORT:-outputs/report}
 step() { [[ " $STEPS " == *" $1 "* ]]; }
 
 if step split; then
@@ -50,40 +53,48 @@ for test_slide in slides:
           f'test slide {test_slide} ({len(test)} FOVs, {sum(labels[g] for g in test)} label 1)')
 create_data_split_record(split, os.path.join(LS, 'repeat_0'))
 EOF
+    [ $? -eq 0 ] || { echo "== the split step failed: stopping (the later steps would fit on an earlier data_split.json)"; exit 1; }
 fi
 
 if step ref; then
     env L=$LS REPEATS=0 SEEDS="$SEEDS" NAME=$NAME ARGS="--partition_cache $LMAIN/partition_cache" \
         bash $SCRIPTS/1_1_fit_sgc_model.sh || exit 1
 fi
-step baselines && { $PY $SCRIPTS/1_2_fit_generic_baselines.py $G $LS $BKEY || exit 1; }
+step baselines && { $PY $SCRIPTS/1_2_fit_generic_baselines.py $G $LS $BKEY --counts || exit 1; }
 if step published; then
     env L=$LS REPEATS=0 REFERENCE="sorbet|core|${NAME}_f_s{seed}_C0.1" bash $SCRIPTS/1_2_fit_published_baselines.sh || exit 1
 fi
-step clinical && { $PY $SCRIPTS/1_4_clinical_biomarker.py cosmx --graphs $G --learning_dir $LS ${MIF:+--mif} || exit 1; }
+step clinical && { $PY $SCRIPTS/1_4_clinical_biomarker.py cosmx --graphs $G --learning_dir $LS || exit 1; }
 
 if step summary; then
     ROWS=(); while read -r b; do ROWS+=("$b"); done < <(baseline_rows $LS 0.1)
-    mkdir -p $LOGS
+    mkdir -p $REPORT
     $PY $SCRIPTS/1_3_summarize_ablation.py $LS --reference "ref|core|${NAME}_f_s{seed}_C0.1" ${ROWS[@]+--rows "${ROWS[@]}"} \
-        --seeds $SEEDS --title "CosMx slide hold-out ($LS)" --csv $LOGS/${NAME}_summary.csv
+        --seeds $SEEDS --title "CosMx slide hold-out ($LS)" --csv $REPORT/holdout_cosmx_summary.csv || exit 1
     echo; echo "== AUROC per test slide (reference: mean over seeds)"
-    $PY - "$LS/repeat_0" "${NAME}_f_s*_C0.1" ${ROWS[@]+"${ROWS[@]}"} <<'EOF'
-import os, sys, glob, json, numpy as np
+    $PY - "$LS/repeat_0" "$REPORT/holdout_cosmx_per_slide.csv" "${NAME}_f_s*_C0.1" ${ROWS[@]+"${ROWS[@]}"} <<'EOF'
+import os, sys, csv, glob, json, numpy as np
 from sklearn.metrics import roc_auc_score
-rd, ref, rows = sys.argv[1], sys.argv[2], sys.argv[3:]
+rd, out, ref, rows = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 split = json.load(open(os.path.join(rd, 'data_split.json')))
 tests = [t[2][0].split('_')[1] for t in split]
 print(f'{"row":36s} ' + ' '.join(f'{"test " + s:>10s}' for s in tests))
+table = [] # per row: the AUROC on each test slide (the mean over the row's runs, e.g. the reference's seeds)
 for label, pattern in [('ref', ref)] + [(r.split('|')[0], r.split('|')[2]) for r in rows]:
     runs = sorted(glob.glob(os.path.join(rd, 'perf', pattern)))
-    vals = []
+    vals, rec = [], {"row": label, "pattern": pattern, "runs": len(runs)}
     for fold in range(len(split)):
         a = [roc_auc_score(*json.load(open(f))[0][1:3]) for f in (os.path.join(r, f'split_{fold}.json') for r in runs)
              if os.path.exists(f) and len(set(json.load(open(f))[0][1])) > 1]
         vals.append(f'{np.mean(a):10.3f}' if a else f'{"-":>10s}')
+        rec[f'auroc_test_{tests[fold]}'] = float(np.mean(a)) if a else float('nan')
     print(f'{label:36s} ' + ' '.join(vals))
+    table.append(rec)
+with open(out, 'w', newline='') as f:
+    w = csv.DictWriter(f, fieldnames=list(table[0])); w.writeheader(); w.writerows(table)
+print(f'-> {out}')
 EOF
+    [ $? -eq 0 ] || { echo "== the per-slide table failed"; exit 1; }
     echo
     $PY $SCRIPTS/1_3_summarize_ablation.py $LMAIN --reference "ref|core|${REF_CV}_f_s{seed}_C0.1" --seeds $SEEDS \
         --title "CosMx standard CV reference ($LMAIN), for comparison"

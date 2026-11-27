@@ -26,7 +26,7 @@ def main(opts):
     cell_locations = dict()
     for subdir in ("DCB", "NDB"):
         dirpath = os.path.join(opts.processed_data_dir, subdir)
-        for ifile in sorted(os.listdir(dirpath)):
+        for ifile in sorted(f for f in os.listdir(dirpath) if f.lower().endswith('.csv')): # the ROI cell tables only
             roi = os.path.splitext(ifile)[0]
             assert roi not in cell_locations, f'{roi}: in both DCB/ and NDB/'
             cell_locations[roi] = load_c1_locations(os.path.join(dirpath, ifile))
