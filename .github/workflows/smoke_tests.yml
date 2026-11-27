@@ -1,0 +1,35 @@
+# Unit tests of the package (SORBET/test) and smoke tests of SORBET on synthetic data (CPU; no data files): preprocessing, the patch models, the generic baselines and the
+# interpretability pipeline (scripts/smoke_test_*.py). Runs on every push and pull request, and by hand.
+name: smoke tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Install (CPU builds of torch 1.13.1 and PyG, as the docker image's versions)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==1.13.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+          pip install torch-geometric==2.8.1
+      - name: Unit tests (SORBET/test)
+        run: python -m unittest discover -s SORBET/test -t .
+      - name: Preprocessing
+        run: python scripts/smoke_test_preprocessing.py
+      - name: Patch models (quick)
+        run: python scripts/smoke_test_patch_models.py --device cpu --quick
+      - name: Generic baselines
+        run: python scripts/smoke_test_baselines.py
+      - name: Interpretability
+        run: python scripts/smoke_test_reasoning.py
