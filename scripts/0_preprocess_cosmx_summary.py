@@ -1,4 +1,4 @@
-"""Cohort summary and quality control of the CosMx melanoma cohort (Supplementary Fig. S2), from the raw CosMx exports,
+"""Cohort summary and quality control of the CosMx melanoma cohort (Supplementary Figs. 2 and 3), from the raw CosMx exports,
 and the upstream processing of those exports into the tables that 0_preprocess_cosmx_melanoma.py reads.
 
 Processing (per run; run 5612 = TMA 1, run 5619 = TMA 2):
@@ -36,15 +36,16 @@ patient without a status or a duration is left out and reported. Kaplan-Meier me
 from the log-log pointwise band (Greenwood variance), as R's survfit(conf.type = "log-log"); NR, not reached. Log-rank
 test, responders (PR / CR) against non-responders (SD / PD). --selftest checks these against R's survival package.
 
---write_processed DIR writes the processed tables (tma_<t>_run_<r>_processed.csv, metadata_tma_<t>_run<r>.csv,
-graph_tma_<t>_run<r>_dist_{3x,4x}radius.csv) to DIR; --check compares them (cells and edges, as sets) with the tables in
+The processed tables (tma_<t>_run_<r>_processed.csv, metadata_tma_<t>_run<r>.csv,
+graph_tma_<t>_run<r>_dist_{3x,4x}radius.csv) are written to --processed_data_dir (the default), or to --write_processed DIR;
+--no_write writes none. --check (with --write_processed DIR) compares them (cells and edges, as sets) with the tables in
 --processed_data_dir.
 
 Usage (from the repository root, on the machine with data/):
     python3 scripts/0_preprocess_cosmx_summary.py [--raw_dir "data/CosMx/raw_data/3_raw_data"]
         [--patients data/CosMx/raw_data/4_metadata/cosmx_patient_metadata.csv]
         [--processed_data_dir data/CosMx/processed_data] [--fig_dir outputs/CosMx/qc]
-        [--write_processed data/CosMx/processed_data_rebuilt [--check]] [--selftest]
+        [--write_processed data/CosMx/processed_data_rebuilt [--check] | --no_write] [--selftest]
 """
 import os, sys, argparse
 from collections import defaultdict
@@ -446,10 +447,14 @@ if __name__ == "__main__":
     p.add_argument("--processed_data_dir", default="data/CosMx/processed_data")
     p.add_argument("--fig_dir", default="outputs/CosMx/qc")
     p.add_argument("--min_counts", type=int, default=100)
-    p.add_argument("--write_processed", default=None, help="Directory for the rebuilt processed tables")
+    p.add_argument("--write_processed", default=None, help="Directory for the processed tables (default: --processed_data_dir)")
+    p.add_argument("--no_write", action="store_true", help="Write no processed tables (cohort summary and figure panels only)")
     p.add_argument("--check", action="store_true", help="With --write_processed: compare with --processed_data_dir")
     p.add_argument("--selftest", action="store_true", help="Check the survival statistics against R and stop")
     o = p.parse_args()
+    assert not (o.no_write and (o.write_processed or o.check)), '--no_write excludes --write_processed and --check'
+    assert not (o.check and not o.write_processed), '--check needs --write_processed DIR (a directory other than --processed_data_dir)'
+    if not o.no_write and not o.write_processed: o.write_processed = o.processed_data_dir
     assert not (o.check and o.write_processed and os.path.abspath(o.write_processed) == os.path.abspath(o.processed_data_dir)), \
         '--check compares with --processed_data_dir: write the rebuilt tables elsewhere'
     selftest()
