@@ -84,7 +84,7 @@ REGISTRY = [
     ("Classification and its controls", "0 / 1_8", "clinical covariates by label (CosMx)", "patient",
      "Fisher's exact test, permutation chi-square test or Mann-Whitney U test; log-rank test (progression-free survival)",
      "BH over the covariates; none (log-rank)", "Cramer's V, Cliff's delta; median progression-free survival",
-     "Supp. Table {stab:clinical}; Supp. Fig. {sfig:qc}d; Supp. Note (CosMx cohort)"),
+     "Supp. Table {stab:clinical}; Supp. Fig. {sfig:cohort}d; Supp. Note (CosMx cohort)"),
     ("Classification and its controls", "1_8", "SORBET's score adjusted for each covariate; its association with each covariate within labels; "
      "the slide (CosMx)", "patient",
      "likelihood-ratio test of the score (logistic regression); Kruskal-Wallis test or Spearman correlation; "
@@ -391,7 +391,14 @@ if __name__ == '__main__':
     for n in env_files: shutil.copy(os.path.join('/opt/sorbet', n), os.path.join(a.out_dir, n))
 
     with open(os.path.join(a.out_dir, 'statistics_registry.csv'), 'w', newline='') as f:
-        w = csv.writer(f); w.writerow(REGISTRY_FIELDS); w.writerows(REGISTRY)
+        # reported_in names the Supplementary items by label ({stab:<label>}, {sfig:<label>}); written by number when
+        # R_si_numbers.json (docs/revision/build_si.sh, from the supplement's .aux) is present, by label otherwise
+        import re
+        nf = os.path.join(os.path.dirname(os.path.abspath(__file__)), "R_si_numbers.json")
+        num = json.load(open(nf)) if os.path.exists(nf) else {}
+        if not num: print("WARN: R_si_numbers.json not found: statistics_registry.csv names the Supplementary items by label")
+        res = lambda v: re.sub(r"\{((?:stab|sfig):[^}]+)\}", lambda m: str(num.get(m.group(1), m.group(0))), v) if isinstance(v, str) else v
+        w = csv.writer(f); w.writerow(REGISTRY_FIELDS); w.writerows([[res(v) for v in r] for r in REGISTRY])
     write_tex(os.path.join(a.out_dir, 'table_statistics.tex'), 'Statistical tests, all analyses.',
               'tab:statistics', ["Script", "Family", "Unit", "Test", "Correction", "Effect size"], [r[1:7] for r in REGISTRY],
               colspec='p{1.2cm}p{3.2cm}p{1.4cm}p{3.4cm}p{3.2cm}p{2.8cm}')

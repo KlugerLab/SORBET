@@ -60,6 +60,73 @@ PRIMARY_PAIRS = [("T.CD4", "T.CD8"), ("T.CD4", "Mal"), ("T.CD4", "B.cell"), ("T.
 
 SCHEMA_FILE = os.path.join(HERE, "R_source_data_schema.json") # the columns each file may hold (--schema)
 
+# Supplementary numbering. The index names each Supplementary item by its label in the supplement's source (e.g.
+# "Supplementary Table cps_sample_cosmx"); si_display() replaces the labels with the numbers of the current build, read
+# from SI_NUMBERS_FILE (written by docs/revision/build_si.sh from the supplement's .aux). Without that file the labels stay.
+SI_NUMBERS_FILE = os.path.join(HERE, "R_si_numbers.json")
+# labels of the index that are not a label of the supplement -> where their data is shown ({label}: that item's number)
+SI_EXTRA = {
+    # further files of one typeset table (per cohort, per tissue, all columns)
+    **{f"stab:heterogeneity_{k}": "Supplementary Table {stab:heterogeneity}" for k in ("cosmx", "imc", "codex")},
+    **{f"stab:partition_variance_{k}": "Supplementary Table {stab:partition_variance}" for k in ("cosmx", "imc", "codex")},
+    **{f"stab:scca_spatial_{k}_moran": "Supplementary Table {stab:scca_spatial_%s}" % k for k in ("cosmx", "imc", "codex")},
+    **{f"stab:tcn_markers_{k}": "Supplementary Table {stab:tcn_marker_groups_%s}" % k for k in ("cosmx", "imc", "codex")},
+    "stab:holdout_cosmx": "Supplementary Table {stab:holdout}", "stab:holdout_cosmx_per_slide": "Supplementary Table {stab:holdout}",
+    "stab:performance_all_rows": "Supplementary Tables {stab:performance_all}, {stab:roc_comparison} and {stab:operating}",
+    "stab:mixed_evidence_cosmx_states": "Supplementary Table {stab:mixed_evidence_cosmx}",
+    "stab:mixed_evidence_cosmx_graphs": "Supplementary Table {stab:mixed_evidence_cosmx}",
+    "stab:continuum_cosmx_graphs": "Supplementary Table {stab:continuum_cosmx}",
+    "stab:scca_directions_cosmx_comparison": "Supplementary Table {stab:scca_directions_cosmx}",
+    "stab:core_scores_codex": "Supplementary Table {stab:core_tests_codex}", "stab:r_packages": "Supplementary Table {stab:software}",
+    # shown in the Supplementary Data
+    **{f"stab:panel_{k}": "Supplementary Data 1" for k in ("cosmx", "imc", "codex")},
+    **{f"stab:marker_concordance_{k}": "Supplementary Data 3" for k in ("cosmx", "imc", "codex")},
+    "stab:overfitting": "Supplementary Fig. {sfig:overfitting}; Supplementary Data 2",
+    # no display item of their own in the supplement: the item that shows or states them
+    "stab:signal_location": "Supplementary Fig. {sfig:signal_location}b", "stab:clinical_batch": "Supplementary Note (CosMx cohort)",
+    "stab:prediction_classes_cosmx": "Results 2.2", "sfig:regions_cosmx": "Fig. 2g,h",
+    "sfig:tcn_types_cosmx": "Fig. 3b", "sfig:tcn_composition_cosmx": "Fig. 3c,d", "sfig:tcn_types_codex": "Fig. 5f,g",
+}
+
+def load_si_numbers(path: str = SI_NUMBERS_FILE) -> dict:
+    """The supplement's label -> number map (stab:<label>, sfig:<label>), or {} if the file is absent."""
+    if not os.path.exists(path): return {}
+    with open(path) as f: return {k: str(v) for k, v in json.load(f).items()}
+
+def si_display(text: str, numbers: dict, unresolved: set = None) -> str:
+    """text with every "Supplementary Table <labels>" / "Supplementary Fig. <labels>" given by number.
+
+    Labels are lower-case names separated by ", " or " and ". A label of the supplement becomes its number; a label of
+    SI_EXTRA becomes the item named there; any other label is kept and added to unresolved. numbers empty: text unchanged.
+    """
+    import re
+    if not numbers or not isinstance(text, str): return text
+    def fill(t, missing):
+        def one(m):
+            if m.group(1) in numbers: return numbers[m.group(1)]
+            missing.append(m.group(1)); return m.group(0)
+        return re.sub(r"\{((?:stab|sfig):[^}]+)\}", one, t)
+    def item(m):
+        fig = m.group(1).startswith("Fig"); pre = "sfig:" if fig else "stab:"
+        nums, others, kept = [], [], []
+        for key in re.split(r", | and ", m.group(2)):
+            if pre + key in numbers: nums.append(int(numbers[pre + key]))
+            elif pre + key in SI_EXTRA:
+                miss = []; t = fill(SI_EXTRA[pre + key], miss)
+                if miss: kept.append(key); (unresolved is not None) and unresolved.update(miss)
+                elif t not in others: others.append(t)
+            else:
+                kept.append(key); (unresolved is not None) and unresolved.add(pre + key)
+        nums = sorted(set(nums)); parts = []
+        if nums: parts.append(("Supplementary Fig" + ("s. " if len(nums) > 1 else ". ") if fig else "Supplementary Table" + ("s " if len(nums) > 1 else " ")) + ", ".join(map(str, nums)))
+        parts += others
+        if kept: parts.append(("Supplementary Fig. " if fig else "Supplementary Table ") + ", ".join(kept))
+        return "; ".join(parts)
+    out = re.sub(r"Supplementary (Figs?\.|Tables?) ([a-z][a-z0-9_]*(?:(?:, | and )[a-z][a-z0-9_]*)*)(?![a-z0-9_<])", item, text)
+    # notes that named other labels of the same table
+    out = out.replace(" (performance, roc_comparison, uncertainty_calibration, operating_points, graph_contribution)", " (all rows and columns)")
+    return out.replace(" (holdout_cosmx: the test 5612 / 5619 columns)", " (the test 5612 / 5619 columns)")
+
 class Missing(Exception):
     """An item that cannot be written from what is on disk (the reason is its message)
     """
@@ -451,7 +518,7 @@ def table1(b, a, perf):
         b.add("Table 1", "classification rows", "Table1/Table1_classification.csv", d, "SORBET and the published methods per cohort: every reported metric with its s.e. or interval; best_published marks the method named in the table",
               "outputs/report/performance.csv", "1_6_report_performance.py")
     yield "classification", classification
-    yield "reasoning", lambda: b.skip("Table 1", "reasoning rows", "see Fig2d, Fig3c, Fig3d, Fig4b, Fig5e, Fig5f files and Supplementary Tables cps_sample_<cohort>, SuppMethods/cps_diagnostic_<cohort> and evidence_niche_<cohort>", "The leading pattern of each reasoning analysis is read from the panel files of Figs 2-5 and the per-cohort Supplementary tables")
+    yield "reasoning", lambda: b.skip("Table 1", "reasoning rows", "see Fig2d, Fig3c, Fig3d, Fig4b, Fig5e, Fig5f files, SuppMethods/cps_diagnostic_<cohort> and Supplementary Tables cps_sample_cosmx, cps_sample_imc, cps_sample_codex, evidence_niche_cosmx, evidence_niche_imc and evidence_niche_codex", "The leading pattern of each reasoning analysis is read from the panel files of Figs 2-5 and the per-cohort Supplementary tables")
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Supplementary figures and tables
@@ -468,9 +535,9 @@ def supp_figures(b, a, perf):
     # panels a-c are patient-level clinical values (left out, as the covariates elsewhere unless --clinical_covariates);
     # e, f and h-j are distributions and images of the raw cells
     Q = ("CosMx", "qc")
-    yield copy(b, "Supplementary Fig. qc", "g", F + "qc/cohort_accounting.csv", Q + ("cohort_accounting.csv",),
+    yield copy(b, "Supplementary Note (CosMx cohort); Supplementary Fig. qc", "cell accounting; c", F + "qc/cohort_accounting.csv", Q + ("cohort_accounting.csv",),
                "Per run and in total, over the analysed and all FOVs: segmented cells, cells removed by the crop and by the minimum counts (in either order), kept, in the graphs, isolated", "0_preprocess_cosmx_summary.py")
-    yield copy(b, "Supplementary Fig. qc", "d", F + "qc/pfs_km.csv", Q + ("pfs_km.csv",),
+    yield copy(b, "Supplementary Fig. cohort", "d", F + "qc/pfs_km.csv", Q + ("pfs_km.csv",),
                "Progression-free survival by response group: patients, progressions, censored, Kaplan-Meier median (days) with its Brookmeyer-Crowley 95% CI, and the log-rank p", "0_preprocess_cosmx_summary.py")
     yield copy(b, "Supplementary Fig. clinical", "", F + "clinical/clinical_cosmx.csv", R + ("clinical_cosmx.csv",), "Per patient: label, out-of-fold probability, slide, best response (the clinical covariates only with --clinical_covariates)", "1_8_clinical_confounding.py")
     S1 = "1_6_report_performance.py (curve_stats / reliability), from the runs' out-of-fold predictions"
@@ -565,21 +632,24 @@ SUPP_TABLES = [
 # Supplementary Tables, dissolved into the Methods and the TCN tables)
 _CPS = "The data behind a statement of the Supplementary Methods (secondary analyses: does the CPS map keep the model's score?)"
 SUPP_METHODS = [
-    ("cps_diagnostic_<k>", "<D>/reasoning/statistics/cps_diagnostic_summary.csv", "3_6", _CPS),
-    ("cps_diagnostic_<k>_tissues", "<D>/reasoning/statistics/cps_diagnostic_tissues.csv", "3_6", _CPS),
+    ("cps_diagnostic_<k>", "<D>/reasoning/statistics/cps_diagnostic_summary.csv", "3_6", _CPS, "Supplementary Methods (CPS analysis)", "<k>"),
+    ("cps_diagnostic_<k>_tissues", "<D>/reasoning/statistics/cps_diagnostic_tissues.csv", "3_6", _CPS, "Supplementary Methods (CPS analysis)", "<k>, per tissue"),
     ("tcn_families_<k>", "<D>/reasoning/statistics/niche_response_types_families.csv", "4_2",
-     "The TCN test families: discoveries per family against the permuted-label null and across the k-means seeds (summarized in the TCN Supplementary Tables)"),
+     "The TCN test families: discoveries per family against the permuted-label null and across the k-means seeds (summarized in the TCN Supplementary Tables)",
+     "Methods 4.6.3; Supplementary Tables tcn_abundance_<k>, tcn_composition_<k> and tcn_marker_groups_<k>", "<k>, test families"),
     ("tcn_stability_<k>", "<D>/reasoning/statistics/niche_stability_types.csv", "4_1",
-     "The stability of the TCN clustering per number of niche types K (adjusted Rand index across seeds; the choice of K in Methods 4.6.3)"),
+     "The stability of the TCN clustering per number of niche types K (adjusted Rand index across seeds; the choice of K in Methods 4.6.3)", "Methods 4.6.3", "<k>, number of niche types"),
     ("evidence_scca_<k>", "<D>/reasoning/statistics/evidence_scca_alignment.csv", "4_8",
-     "The within-tissue correlation of each sCCA component score with the out-of-fold score, by label and in the core niche type (formerly an IMC-only Supplementary Table)"),
+     "The within-tissue correlation of each sCCA component score with the out-of-fold score, by label and in the core niche type (formerly an IMC-only Supplementary Table)",
+     "Supplementary Methods (out-of-fold evidence by niche type)", "<k>, sCCA components"),
 ]
 
 def supp_methods(b, a, perf):
-    for label, src, script, desc in SUPP_METHODS:
+    # display, panel: where the statement is made (Supplementary labels become numbers in the index, see si_display)
+    for label, src, script, desc, display, panel in SUPP_METHODS:
         for D, k, _ in COHORTS:
             lab, s = label.replace("<k>", k), src.replace("<D>", D)
-            yield copy(b, f'Methods {lab}', "", f'SuppMethods/{lab}.csv', tuple(s.split("/")), desc, script)
+            yield copy(b, display.replace("<k>", k), panel.replace("<k>", k), f'SuppMethods/{lab}.csv', tuple(s.split("/")), desc, script)
 
 def supp_tables(b, a, perf):
     for label, src, script in SUPP_TABLES:
@@ -603,7 +673,8 @@ README = """Source Data.
 README.csv lists every display item and panel with its file, columns, the analysis output it comes from and the script
 that produced that output. Rows with status "deposit" are per-cell quantities of every tissue (UMAPs, tissue atlases):
 they are in the data deposit named in the Data availability statement, not here. Rows with status "no data" are
-schematics or images.
+schematics or images. Supplementary figures and tables are given by their numbers in the Supplementary Information;
+a file that holds further rows or columns of a table, or data shown elsewhere, names the item that shows it.
 
 Identifiers. graph: the tissue (melanoma: slide and field of view, one per patient; NSCLC: region of interest, one per
 patient; CRC: patient, four cores). cell: the cell identifier within the tissue, as in Supplementary Data 4.
@@ -668,6 +739,11 @@ def build_tree(a, root):
     for fn in supp_tables(b, a, perf): run("Supplementary table", fn)
     for fn in supp_methods(b, a, perf): run("Supplementary Methods", fn)
     index = pd.DataFrame(b.rows)
+    si_numbers, si_unresolved = load_si_numbers(), set()
+    if si_numbers:
+        for c in ("display_item", "status"): index[c] = [si_display(v, si_numbers, si_unresolved) for v in index[c]]
+        if si_unresolved: print("WARN: Supplementary labels without a number in " + SI_NUMBERS_FILE + " (kept as labels): " + ", ".join(sorted(si_unresolved)))
+    else: print("WARN: " + SI_NUMBERS_FILE + " not found: the index names the Supplementary items by label, not by number")
     index.to_csv(os.path.join(root, "README.csv"), index=False)
     with open(os.path.join(root, "README.txt"), "w") as f: f.write(README + clinical_note(index, a.clinical_covariates))
     written = index[index.status.str.startswith("written")]
