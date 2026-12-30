@@ -15,7 +15,7 @@ Run everything **from the repository root** in the Docker image (README), with t
     export PYTHONPATH=$(pwd)        # the image sets it
     mkdir -p logs
 
-**`external/` and `resources/`** are not part of the GitHub repository, because of the licenses of the published code and data they hold. Both are distributed with the code archive (README). Place both at the repository root. Their READMEs give the sources, versions and checksums (`external/README.md`, `resources/gene_sets/README.md`, `resources/marker_categories/README.md`).
+**`external/` and `resources/`** are not part of the GitHub repository, because of the licenses of the published code and data they hold. Both are distributed with the code archive (README). Place both at the repository root. Their READMEs give the sources, versions and checksums (`external/README.md`, `resources/README.md`).
 
 **Threads.** The `.sh` drivers set the BLAS / OpenMP threads of each job. Before running a script directly with `python3` on a machine with more than 128 cores, cap them: the OpenBLAS bundled with numpy / scipy aborts above 128 threads.
 
