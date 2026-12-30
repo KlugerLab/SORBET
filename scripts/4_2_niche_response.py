@@ -58,7 +58,7 @@ from SORBET.reasoning import testing
 from _style import COLOR, DARK_GREY, LABEL_CMAP, frame, refline, add_label_args, label_names, state_name, savefig
 
 FAMILY_TITLES = {"abundance": "Abundance", "oe": "Observed / expected", "composition": "Composition", "conditional": "Conditional",
-                 "cell_logit": "Cell logit", "readout": "Readout"}
+                 "cell_logit": "Cell logit", "readout": "Prediction"}
 
 def plot_composition(D, Q, names, q_omni, testable, q, ln, fpath):
     """Cliff's delta (label 1 vs 0) of each center state's share (columns) in each niche type (rows); q_bb < q marked,
@@ -71,10 +71,9 @@ def plot_composition(D, Q, names, q_omni, testable, q, ln, fpath):
     ax.scatter(ii, jj, s=30, color=DARK_GREY, edgecolors='w', linewidths=0.6, zorder=3)
     ax.set_xticks(range(len(names))); ax.set_xticklabels([state_name(n) for n in names], rotation=90, fontsize=7)
     ax.set_yticks(range(k)); ax.set_yticklabels([f'N{j} (q {q_omni[j]:.2g})' if testable[j] else f'N{j} (not tested)' for j in range(k)], fontsize=7)
-    ax.set_xlabel('Center state', fontsize=8); ax.set_ylabel('Niche type (omnibus q)', fontsize=8)
-    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02); cb.set_label(f"Cliff's delta of the share ({ln[1]} vs {ln[0]})", fontsize=7)
+    ax.set_xlabel('Center cell type', fontsize=8); ax.set_ylabel('Niche type (omnibus q)', fontsize=8)
+    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02); cb.set_label("Cliff's $\\delta$ (proportion)", fontsize=7)
     cb.ax.tick_params(labelsize=6)
-    ax.set_title(f'Niche make-up (dots: hierarchical q < {q:g})', fontsize=9)
     savefig(fig, fpath)
 
 def plot_response(fams, k, dk, q, ln, fpath):
@@ -90,15 +89,15 @@ def plot_response(fams, k, dk, q, ln, fpath):
         sig = np.nan_to_num(qq, nan=np.inf) < q
         ax.plot(d[sig], yy[sig], 'o', color=DARK_GREY, mec='k', ms=5, zorder=3)
         frame(ax); ax.set_xlim(-1.05, 1.05); ax.set_title(FAMILY_TITLES.get(fam, fam), fontsize=9)
-        ax.set_xlabel(f"Cliff's delta ({ln[1]} vs {ln[0]})", fontsize=8); ax.tick_params(labelsize=7)
+        ax.set_xlabel(f"Cliff's $\\delta$ ({ln[1]} vs {ln[0]})", fontsize=8); ax.tick_params(labelsize=7)
     if dk is not None:
         ax = axes[0][-1]
         ax.barh(yy, dk, color=[COLOR[1] if v > 0 else COLOR[0] for v in dk], height=0.6, zorder=2)
         refline(ax, x=0); frame(ax); ax.tick_params(labelsize=7)
         lo_, hi_ = min(float(dk.min()), 0.0), max(float(dk.max()), 0.0); pad = 0.12 * max(hi_ - lo_, 1e-9)
         ax.set_xlim(lo_ - pad, hi_ + pad)
-        ax.set_title('Readout difference (model fit in-sample)', fontsize=9)
-        ax.set_xlabel(f'Mean readout share, {ln[1]} − {ln[0]}', fontsize=8)
+        ax.set_title('Tissue-score difference (combined model)', fontsize=9)
+        ax.set_xlabel(f'Mean contribution to the tissue score, {ln[1]} − {ln[0]}', fontsize=8)
     axes[0][0].set_yticks(yy); axes[0][0].set_yticklabels([f'N{j}' for j in range(k)], fontsize=7); axes[0][0].set_ylim(k - 0.5, -0.5)
     axes[0][0].set_ylabel('Niche type', fontsize=8)
     if any((np.nan_to_num(f[4], nan=np.inf) < q).any() for f in fams):

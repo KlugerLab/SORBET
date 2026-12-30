@@ -211,7 +211,7 @@ def plot_umap_embeddings(embedding_pcs: np.ndarray, embedding_id: str, subgraph_
 
         ax = axes[i]
         ax.scatter(coords[:,0], coords[:,1], c=DARK_GREY, s=1, linewidths=0, rasterized=True)
-        ax.set_title(f'n_neighbors = {k}', fontsize=10); frame(ax)
+        ax.set_title(f'k = {k}', fontsize=10); frame(ax)
         ax.tick_params(labelleft=False, labelbottom=False, length=0)
         ax.set_xlabel("UMAP 1")
         if i == 0: ax.set_ylabel("UMAP 2")

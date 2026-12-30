@@ -41,6 +41,8 @@ import pandas as pd
 import SORBET.data_handling as data_handling
 
 RUNS = [("5612", "1"), ("5619", "2")] # (run, TMA)
+# 5612 FOV 10 and FOV 15 are two cores of one patient. Which of the two to drop was drawn at random once and then fixed
+# here (FOV 15 kept), so that every patient has one FOV.
 EXCLUDED_FOVS = {"5612": {10: "duplicate"}, "5619": {18: "insufficient sequencing depth", 23: "insufficient cell density / poor tissue quality"}}
 RESPONDERS = {"PR", "CR"}
 NON_RESPONDERS = {"SD", "PD"} # any other best response (e.g. missing, NE) stops the preprocessing (load_fov_labels)

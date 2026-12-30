@@ -13,7 +13,7 @@ Analyses (units: graphs; CosMx: one graph per patient):
     table 1     per covariate by label: n (%) or median [IQR]; Fisher's exact test (2 x 2) or a permutation chi-square
                 test (--n_perm), Mann-Whitney for continuous ones; Cramer's V / Cliff's delta; BH q over the covariates
     adjusted    per covariate: logistic regression of the label on the covariate with and without SORBET's score
-                (standardized logit): the likelihood-ratio p of the score, its odds ratio per SD with a 95% CI, with and
+                (standardized logit): the likelihood-ratio statistic (1 df) and p of the score, its odds ratio per SD with a 95% CI, with and
                 without the covariate; the in-sample AUROC of the covariate alone and with the score (the covariate's
                 is optimistic: fitted on the units it scores); SORBET's AUROC within the covariate's levels (pairs of
                 units of one level only: does it discriminate within stage?), and the score's association with the
@@ -44,6 +44,7 @@ from scipy import stats
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+matplotlib.rcParams.update({'svg.fonttype': 'none', 'pdf.fonttype': 42, 'ps.fonttype': 42}) # SVG text as text (as _style.py)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATASETS = {"imc": ("outputs/IMC/learning/", "abl_imc_ref_f_s{seed}_C0.1"), "cosmx": ("outputs/CosMx/learning/", "abl_cosmx_ref_f_s{seed}_C0.1"),
@@ -54,6 +55,7 @@ def module(fname, name):
     mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
     return mod
 
+COVARIATE_TITLES = {"prior_icb": "prior checkpoint blockade"} # panel titles where the column name is a code
 LABEL_NAMES = {"cosmx": {1: "Responder", 0: "Non-responder"}} # the labels' names in the plot (others: label 0 / 1)
 
 def cosmx_covariates(processed_dir: str, patients_fpath: str = None) -> dict:
@@ -229,7 +231,8 @@ if __name__ == '__main__':
         Xc, _ = design(vv, cont[c])
         m0, m1, ms = logit_fit(Xc, yy), logit_fit(np.column_stack([Xc, zz]), yy), logit_fit(zz[:, None], yy)
         row = {"covariate": c, "units": int(ok.sum())}
-        row["lr_p_score"] = float(stats.chi2.sf(2 * (m1.llf - m0.llf), 1)) if m0 is not None and m1 is not None else np.nan
+        row["lr_chi2_score"] = float(2 * (m1.llf - m0.llf)) if m0 is not None and m1 is not None else np.nan # 1 df: the score
+        row["lr_p_score"] = float(stats.chi2.sf(row["lr_chi2_score"], 1)) if np.isfinite(row["lr_chi2_score"]) else np.nan
         for tag, m in (("adjusted", m1), ("unadjusted", ms)):
             if m is not None:
                 b, se = m.params[-1], m.bse[-1]
@@ -246,7 +249,7 @@ if __name__ == '__main__':
                 gs = [pp[m & np.array([s == lv for s in vv])] for lv in sorted(set(vv))]; gs = [g_ for g_ in gs if len(g_) >= 2]
                 row[f'p_score_vs_cov_label{l}'] = stats.kruskal(*gs).pvalue if len(gs) >= 2 else np.nan
         adj.append(row)
-    keys = ["covariate", "units", "lr_p_score", "or_adjusted", "or_adjusted_lo", "or_adjusted_hi", "or_unadjusted", "or_unadjusted_lo", "or_unadjusted_hi",
+    keys = ["covariate", "units", "lr_chi2_score", "lr_p_score", "or_adjusted", "or_adjusted_lo", "or_adjusted_hi", "or_unadjusted", "or_unadjusted_lo", "or_unadjusted_hi",
             "auroc_covariate", "auroc_covariate_score", "auroc_score", "auroc_score_within", "p_score_vs_cov_label0", "p_score_vs_cov_label1"]
     with open(os.path.join(a.out_dir, f'clinical_adjusted_{ds}.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=keys); w.writeheader()
@@ -254,7 +257,7 @@ if __name__ == '__main__':
     fmt = lambda v, d=2: f'{v:.{d}f}' if isinstance(v, float) and np.isfinite(v) else '-'
     print('\n== SORBET adjusted for each covariate (score: standardized out-of-fold logit; OR per SD)')
     for r in adj:
-        print(f'  {r["covariate"]:10s} n {r["units"]}: LR p(score | covariate) {r["lr_p_score"]:.3g}; OR {fmt(r.get("or_adjusted"))} '
+        print(f'  {r["covariate"]:10s} n {r["units"]}: LR chi2(score | covariate) {r["lr_chi2_score"]:.2f}, p {r["lr_p_score"]:.3g}; OR {fmt(r.get("or_adjusted"))} '
               f'[{fmt(r.get("or_adjusted_lo"))}, {fmt(r.get("or_adjusted_hi"))}] (unadjusted {fmt(r.get("or_unadjusted"))}); AUROC covariate '
               f'{fmt(r["auroc_covariate"], 3)}, + score {fmt(r["auroc_covariate_score"], 3)}, score {fmt(r["auroc_score"], 3)}, score within levels '
               f'{fmt(r["auroc_score_within"], 3)}; score vs covariate within label 0 / 1: p {fmt(r["p_score_vs_cov_label0"], 3)} / {fmt(r["p_score_vs_cov_label1"], 3)}')
@@ -303,7 +306,7 @@ if __name__ == '__main__':
                                label=LABEL_NAMES.get(ds, {}).get(l, f'label {l}') if i == 0 else None)
             ax.axhline(0.5, color='0.6', lw=0.6, ls='--'); ax.set_xticks(range(len(levels))); ax.set_xticklabels(levels, rotation=45, ha='right', fontsize=7)
             r = next((r for r in adj if r["covariate"] == c), {})
-            ax.set_title(f'{c}\nStratified AUROC {fmt(r.get("auroc_score_within", np.nan), 2)}', fontsize=8); ax.spines[['top', 'right']].set_visible(False)
+            ax.set_title(f'{COVARIATE_TITLES.get(c, c)}\nStratified AUROC {fmt(r.get("auroc_score_within", np.nan), 2)}', fontsize=8); ax.spines[['top', 'right']].set_visible(False)
         axes[0][0].set_ylabel('Probability (mean, out of fold)')
         # one boxed legend for the figure, centred below the panels (below their rotated tick labels)
         fig.canvas.draw(); rend = fig.canvas.get_renderer()

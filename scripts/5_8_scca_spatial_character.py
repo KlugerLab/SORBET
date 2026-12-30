@@ -81,7 +81,7 @@ from SORBET.data_handling import file_digest
 from SORBET.reasoning.enrichment import bh
 from SORBET.reasoning.niches import ring_matrices
 from _style import COLOR, POS, NEG, DARK_GREY, LIGHT_GREY, frame, refline, add_label_args, label_names, add_tissue_args, \
-    outlines_for, tissue_map, natural_key, savefig, write_csv
+    outlines_for, tissue_map, natural_key, savefig, write_csv, tissue_name
 
 CATEGORIES = ["none", "+ hotspot", "- hotspot", "outlier"]
 
@@ -269,7 +269,7 @@ def plot_moran(G, comp, names, fpath):
     refline(ax, x=0, color=DARK_GREY, lw=0.6)
     ax.set_yticks(range(Cn)); ax.set_yticklabels([x["label"] for x in comp], fontsize=6.5); ax.set_ylim(Cn - 0.5, -0.5)
     for t, x in zip(ax.get_yticklabels(), comp): t.set_color('#9AA5AB' if x["technical"] else 'k')
-    ax.set_xlabel("Global Moran's I of the cell variate (k-NN, within tissue)", fontsize=8); ax.tick_params(labelsize=7); frame(ax); ax.grid(False)
+    ax.set_xlabel("Global Moran's I of the component score", fontsize=8); ax.tick_params(labelsize=7); frame(ax); ax.grid(False)
     legend(fig, names, [Line2D([], [], marker='D', ls='', color='k', markersize=5, label='All tissues (pooled)'),
                         Line2D([], [], color=DARK_GREY, lw=2.2, alpha=0.6, label='Expected from cell-type layout')])
     fig.text(0.99, 0.005, 'Tissues clustered / random / dispersive', fontsize=6, ha='right', color=DARK_GREY)
@@ -325,7 +325,7 @@ def plot_correlogram(Cg, comp, names, fpath):
             axb.scatter(v, lab + rng.uniform(-0.2, 0.2, len(v)), s=8, color=COLOR[lab], linewidths=0)
         axb.set_yticks([0, 1]); axb.set_yticklabels([names[0], names[1]] if j == 0 else ['', ''], fontsize=6); axb.set_ylim(1.6, -0.6)
         axb.set_xlim(ax.get_xlim()); axb.tick_params(labelsize=6); frame(axb)
-        axb.set_xlabel('Distance (µm)' if j else 'Distance (µm); below: domain size', fontsize=6.5)
+        axb.set_xlabel('Distance (µm)', fontsize=6.5)
     legend(fig, names, [Line2D([], [], color='k', lw=2.0, label='label median')])
     fig.tight_layout(); savefig(fig, fpath)
 
@@ -339,7 +339,7 @@ def plot_maps(graphs_sel, cells, comp, outlines, fpath):
         for j, c in enumerate(named):
             tissue_map(axes[i, j], cells["category"][m, c].astype(float), cmap, -0.5, 3.5, xy=None if polys is not None else cells["xy"][m], polys=polys,
                        title=(f'C{c + 1}' if i == 0 else None))
-        axes[i, 0].set_ylabel(g, fontsize=6.5); axes[i, 0].yaxis.set_visible(True); axes[i, 0].set_yticks([])
+        axes[i, 0].set_ylabel(tissue_name(g), fontsize=6.5); axes[i, 0].yaxis.set_visible(True); axes[i, 0].set_yticks([])
     h = [Line2D([], [], marker='s', ls='', color=col, markersize=6, label=lab) for col, lab in
          ((POS, '+ pole hotspot'), (NEG, '− pole hotspot'), (DARK_GREY, 'outlier (dispersive)'), (LIGHT_GREY, 'neither'))]
     fig.legend(handles=h, fontsize=7, frameon=False, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=4)

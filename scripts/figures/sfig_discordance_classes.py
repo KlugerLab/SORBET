@@ -29,7 +29,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) # scripts/ (t
 sys.path.insert(0, HERE)
 from _style import COLOR, DARK_GREY, frame, savefig
 
-METRICS = [("prob", "Probability\n(out of fold)"), ("sd_logit", "Spread of the evidence\n(SD of patch logits)"),
+METRICS = [("prob", "Probability\n(out of fold)"), ("sd_logit", "Spread of the evidence\n(s.d. of subgraph logits)"),
            ("moran_i", "Clustering of the evidence\n(Moran's I)")]
 
 def bh(p):
@@ -63,7 +63,7 @@ if __name__ == '__main__':
             ax.axhline(0.5, color=DARK_GREY, lw=0.6, ls='--')
         else:
             lab = f'δ {T.loc[m, "delta_label"]:+.2f}, q {T.loc[m, "q_label"]:.2g}'
-        ax.set_title(f'{title}\nby label: {lab}\nacross response: q {q_kw:.2g}', fontsize=6.5)
+        ax.set_title(f'{title}\nby label: {lab}\nKruskal–Wallis test q {q_kw:.2g}', fontsize=6.5)
         ax.set_xticks(range(len(cats))); ax.set_xticklabels(cats, fontsize=7); ax.tick_params(axis='y', labelsize=6.5); frame(ax)
     fig.legend(handles=[Line2D([], [], marker='o', ls='', color=COLOR[l], markersize=4, label=a.label_names[l]) for l in (0, 1)],
                fontsize=7, frameon=False, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=2)

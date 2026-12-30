@@ -74,6 +74,10 @@ from scipy import stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 METRICS = ["mean_logit", "sd_logit", "iqr_logit", "frac_pos", "mixing", "moran_i", "neff_patches", "neff_cells", "gini_cells"]
+METRIC_NAMES = {"mean_logit": "Mean subgraph\nlogit", "sd_logit": "s.d. of\nsubgraph logits", "iqr_logit": "IQR of\nsubgraph logits",
+                "frac_pos": "Proportion of\npositive subgraphs", "mixing": "Mixing index", "moran_i": "Moran's I",
+                "neff_patches": "Effective proportion\nof subgraphs", "neff_cells": "Effective proportion\nof cells",
+                "gini_cells": "Gini index of\ncell weights"} # figure titles (the SI tables' names)
 PREDICTION = ["mean_logit", "frac_pos"] # the prediction itself: they differ by label whenever the model works, so they are
                                         # described (delta, CI, p) but left out of the BH family of the tests by label
 BINS = np.linspace(-8, 8, 65)
@@ -184,7 +188,7 @@ def draw_metrics(logit: np.ndarray, a: np.ndarray, edges: np.ndarray, prob: np.n
             "frac_pos": fp, "mixing": max(0.0, 1 - abs(2 * fp - 1)), "moran_i": moran(logit, edges), "neff_patches": float(1 / (a ** 2).sum() / len(a))}
 
 sys.path.insert(0, HERE)
-from _style import GDV, COLOR, frame, savefig, tissue_map, Outlines, safe as SAFE, LABEL_CMAP as PROB_CMAP, SIGNED_CMAP as WEIGHT_CMAP # the figures' shared style
+from _style import GDV, COLOR, frame, savefig, tissue_map, Outlines, safe as SAFE, LABEL_CMAP as PROB_CMAP, SIGNED_CMAP as WEIGHT_CMAP, tissue_name # the figures' shared style
 LABELS = {0: "label 0", 1: "label 1"} # --label_names
 
 def plot_by_label(urows, q, out, category_order=None):
@@ -209,7 +213,7 @@ def plot_by_label(urows, q, out, category_order=None):
         for i, (_, g) in enumerate(groups):
             ax.scatter(np.full(len(g), i + 1) + np.random.default_rng(i).uniform(-0.15, 0.15, len(g)), [r[m] for r in g], s=7,
                        color=[COLOR[int(r["label"])] for r in g], alpha=0.8, linewidths=0, zorder=3)
-        ax.set_title(f'{m}\n' + (f'q(label) {q[j]:.2g}' if np.isfinite(q[j]) else 'the prediction (no test)'), fontsize=7); ax.tick_params(labelsize=6)
+        ax.set_title(f'{METRIC_NAMES.get(m, m)}\n' + (f'q(label) {q[j]:.2g}' if np.isfinite(q[j]) else 'the prediction (no test)'), fontsize=7); ax.tick_params(labelsize=6)
         frame(ax)
     from matplotlib.lines import Line2D
     fig.legend(handles=[Line2D([], [], marker='o', ls='', color=COLOR[l], markersize=4, label=name(l)) for l in (0, 1)], fontsize=7,
@@ -387,19 +391,24 @@ if __name__ == '__main__':
     order = sorted(rows, key=lambda r: r["prob"])
     H = np.array([hist[r["graph"] + '.pt'] / max(hist[r["graph"] + '.pt'].sum(), 1e-12) for r in order])
     fig, (ax, axl) = plt.subplots(1, 2, figsize=(7, 0.16 * len(order) + 1.5), gridspec_kw=dict(width_ratios=[5, 1.2]), sharey=True)
-    ax.imshow(H, aspect='auto', cmap='Greys', extent=[BINS[0], BINS[-1], len(order) - 0.5, -0.5], interpolation='nearest')
+    vmax = float(np.percentile(H[:, 1:-1], 99)) if H.shape[1] > 2 and np.any(H[:, 1:-1] > 0) else None # interior bins set the scale; the clipped edge bins saturate
+    im = ax.imshow(H, aspect='auto', cmap='Greys', vmin=0, vmax=vmax, extent=[BINS[0], BINS[-1], len(order) - 0.5, -0.5], interpolation='nearest')
+    cax = ax.inset_axes([0.3, 1.0 + 0.25 / fig.get_figheight(), 0.4, 0.08 / fig.get_figheight()]) # above the panel; keeps its rows aligned with the bars
+    cb = fig.colorbar(im, cax=cax, orientation='horizontal', extend='max' if vmax is not None else 'neither')
+    cb.ax.xaxis.set_ticks_position('top'); cb.ax.xaxis.set_label_position('top')
+    cb.set_label('Proportion of subgraph weight', fontsize=7); cb.ax.tick_params(labelsize=6)
     ax.axvline(0, color='k', lw=0.8, ls='--')
-    ax.set(xlabel='patch logit (out-of-fold; readout-weighted share)', yticks=range(len(order)))
-    ax.set_yticklabels([r["graph"] for r in order], fontsize=max(3, min(7, 400 / len(order))))
+    ax.set(xlabel='Subgraph score (out-of-fold logit)', yticks=range(len(order)))
+    ax.set_yticklabels([tissue_name(r["graph"]) for r in order], fontsize=max(3, min(7, 400 / len(order))))
     axl.barh(range(len(order)), [r["prob"] for r in order], color=[COLOR[r["label"]] for r in order])
-    axl.axvline(a.threshold, color='k', lw=0.8, ls='--'); axl.set(xlim=(0, 1), xlabel='probability')
+    axl.axvline(a.threshold, color='k', lw=0.8, ls='--'); axl.set(xlim=(0, 1), xlabel='Out-of-fold probability')
     from matplotlib.patches import Patch
     axl.legend(handles=[Patch(color=COLOR[1], label=name(1)), Patch(color=COLOR[0], label=name(0))], fontsize=6, frameon=False,
                loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=2)
     for x in (ax, axl): frame(x)
     savefig(fig, os.path.join(out, 'plots', 'heterogeneity_patches'))
 
-    fig, axes = plt.subplots(1, 3, figsize=(11, 3.4))
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.4), layout='constrained') # constrained: the y labels clear the neighbor panel
     for ax, m in zip(axes, ("sd_logit", "mixing", "moran_i")):
         for lab in (1, 0):
             for ok, mk in ((1, 'o'), (0, 'x')):
@@ -408,7 +417,7 @@ if __name__ == '__main__':
                            label=name(lab) + ('' if ok else ', misclassified'))
         t = next(t for t in tests if t["metric"] == m)
         ax.axvline(a.threshold, color='k', lw=0.8, ls='--')
-        ax.set(xlabel='probability (mean, out of fold)', ylabel=m, title=f'rho(confidence) {t["rho_confidence"]:+.2f}')
+        ax.set(xlabel='Out-of-fold probability', ylabel=METRIC_NAMES.get(m, m), title=f'ρ (confidence) {t["rho_confidence"]:+.2f}')
         frame(ax)
     axes[0].legend(fontsize=6, frameon=True, framealpha=0.85, edgecolor='0.8')
     savefig(fig, os.path.join(out, 'plots', 'heterogeneity_scatter'))
@@ -456,7 +465,7 @@ if __name__ == '__main__':
             sc = prob_map(axes[2 * q, c], r["graph"] + '.pt', f'{r["graph"]}\np {r["prob"]:.2f}')
             sw = weight_map(axes[2 * q + 1, c], r["graph"] + '.pt', f'Gini {r["gini_cells"]:.2f}')
         height = 4.3 * nr
-        fig.suptitle(f'{name(lab)} ({len(rs)}), by probability: probability (upper) and readout weight (lower)', fontsize=9, y=1 - 0.1 / height)
+        fig.suptitle(f'{name(lab)} ({len(rs)}), by probability: probability (upper) and subgraph weight (lower)', fontsize=9, y=1 - 0.1 / height)
         fig.subplots_adjust(right=0.86, top=1 - 0.75 / height, hspace=0.25, wspace=0.08) # the two colour bars, one above the other
         fig.colorbar(sc, cax=fig.add_axes([0.89, 0.55, 0.015, 0.3]), label='probability (mean, out of fold)')
         fig.colorbar(sw, cax=fig.add_axes([0.89, 0.15, 0.015, 0.3]), label='log2 weight / uniform')
@@ -473,8 +482,8 @@ if __name__ == '__main__':
     if a.all_maps:
         for r in rows:
             fig, axes = plt.subplots(1, 2, figsize=(7, 3.8))
-            sc = prob_map(axes[0], r["graph"] + '.pt', head(r) + f'\nsd {r["sd_logit"]:.2f}, mixing {r["mixing"]:.2f}, I {r["moran_i"]:.2f}', outlines=True)
-            sw = weight_map(axes[1], r["graph"] + '.pt', f'readout weight\nneff {r["neff_cells"]:.2f}, Gini {r["gini_cells"]:.2f}', outlines=True)
-            fig.colorbar(sc, ax=axes[0], shrink=0.7, label='probability'); fig.colorbar(sw, ax=axes[1], shrink=0.7, label='log2 weight / uniform')
+            sc = prob_map(axes[0], r["graph"] + '.pt', f'{name(r["label"])}, p {r["prob"]:.2f}\nsd {r["sd_logit"]:.2f}, mixing {r["mixing"]:.2f}, I {r["moran_i"]:.2f}', outlines=True) # the tissue ID is the SI tile label
+            sw = weight_map(axes[1], r["graph"] + '.pt', f'Subgraph weight\nneff {r["neff_cells"]:.2f}, Gini {r["gini_cells"]:.2f}', outlines=True)
+            fig.colorbar(sc, ax=axes[0], shrink=0.7, label='Out-of-fold probability'); fig.colorbar(sw, ax=axes[1], shrink=0.7, label='log$_2$ weight / uniform')
             savefig(fig, os.path.join(out, 'plots', 'maps', r["graph"]))
     print(f'-> {out}: heterogeneity_graphs.csv, heterogeneity_units.csv, heterogeneity_tests.csv, heterogeneity_cells.npz, plots/')

@@ -101,14 +101,14 @@ def plot_variate_maps(Vg: dict, mc: int, title: str, fpath: str, xy=None, polys=
     fig, axes = plt.subplots(nr, nc, figsize=(nc * pw + 1.4 * nc, nr * (ph + 0.5) + 0.4), squeeze=False, constrained_layout=True)
     axes = axes.reshape(mc, 2)
     for c in range(mc):
-        for j, (key, name) in enumerate((("u", "cell (u)"), ("v", "patch (v)"))):
+        for j, (key, name) in enumerate((("u", "cell (u)"), ("v", "subgraph (v)"))):
             vals = Vg[key][:, c] - Vg[key][:, c].mean()
             lim = float(np.percentile(np.abs(vals), 99)) or 1.0
             m = tissue_map(axes[c, j], vals, SIGNED_CMAP, -lim, lim, xy=xy, polys=polys,
                            title=f'C{c + 1} {name}' + (f', ρ = {Vg["rho"][c]:.2f}' if j == 0 else ''))
             axes[c, j].title.set_fontsize(8)
-            cb = fig.colorbar(m, ax=axes[c, j], shrink=0.8, pad=0.02); cb.set_label(f'{key} (centred)', fontsize=7); cb.ax.tick_params(labelsize=6)
-    fig.suptitle(title, fontsize=9)
+            cb = fig.colorbar(m, ax=axes[c, j], shrink=0.8, pad=0.02); cb.set_label(f'{key} (centered)', fontsize=7); cb.ax.tick_params(labelsize=6)
+    if title: fig.suptitle(title, fontsize=9)
     savefig(fig, fpath)
 
 def kept_components(model_dir: str, n_fitted: int, all_components: bool) -> int:
@@ -169,7 +169,7 @@ if __name__ == '__main__':
             stem = gf.rsplit('.', 1)[0]; m = zg == stem
             verts = [str(v) for v in Z["vertices"][m]]
             Vg = {"u": Z["u"][m][:, :Cn], "v": Z["v"][m][:, :Cn], "rho": [float(G[stem][f'rho_C{c + 1}']) for c in range(Cn)]}
-            plot_variate_maps(Vg, mc, f'{graph_title(stem)} ({lname[int(G[stem]["label"])]})', os.path.join(record.plots_dir, 'scca_maps', stem),
+            plot_variate_maps(Vg, mc, None, os.path.join(record.plots_dir, 'scca_maps', stem),
                     xy=np.array([pos[(stem, v)] for v in verts]), polys=outlines.get(gf, list(Z["vertices"][m])))
         print(f'plots redrawn in {record.plots_dir} (loadings, {len(chosen)} maps)'); raise SystemExit(0)
     model, graphs, info, _ = reasoning.load_combined(opts.reasoning_dir, device, dict(graphs_dirpath=opts.graphs_dirpath,
@@ -242,6 +242,6 @@ if __name__ == '__main__':
     mc = min(opts.map_components, Cn)
     for gf in chosen:
         stem = gf.rsplit('.', 1)[0]
-        plot_variate_maps(V[gf], mc, f'{graph_title(stem)} ({lname[labels[gf]]})', os.path.join(record.plots_dir, 'scca_maps', stem),
+        plot_variate_maps(V[gf], mc, None, os.path.join(record.plots_dir, 'scca_maps', stem),
                 xy=np.asarray(graphs.coords[gf]), polys=outlines.get(gf, graphs.vertex_ids[gf]))
     print(f'outputs in {record.statistics_dir} and {record.plots_dir}')

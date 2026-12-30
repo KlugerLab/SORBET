@@ -52,7 +52,7 @@ ID_COLUMNS = re.compile(r"(^|_)(cpid|mrn|dob|date_of_birth|birth_date|patient_na
                         r"surgical_path|medical_record)(_|$)", re.I)
 CPID_VALUE = re.compile(r"\bCPID", re.I)
 P_COLUMN = re.compile(r"(^|_)(p|q|pvalue|fdr)(_|$)")
-P_POWER_FILES = re.compile(r"^(idws_|mixed_evidence_)")  # their column p is the IDWS power, not a p-value
+P_POWER_FILES = re.compile(r"^(idws_|mixed_evidence_|cps_out_of_fold)")  # their column p is the CPS exponent (IDWS power), not a p-value
 P_COUNT = re.compile(r"^(discoveries|n_|count)|_with_(p|q)$")  # counts of q < threshold, not q-values
 AUROC_COLUMN = re.compile(r"auroc")
 AUROC_NOT_A_VALUE = re.compile(r"((^|_)d_|delta|minus|gap|(^|_)s[de](_|$)|rank|step|diff|below|above|in_random|^p_|_p$|_q$|"
@@ -79,7 +79,7 @@ def report_files():
     f += fig("clinical_cosmx")
     f += ["ablation_forest.csv", "batch_labels_cosmx.csv", "cell_accounting.csv", "clinical_adjusted_cosmx.csv",
           "clinical_batch_cosmx.csv", "clinical_cosmx.csv", "clinical_table1_cosmx.csv", "controls.csv", "datasets.csv",
-          "diagnostics_heist.csv", "diagnostics_runs.csv", "diagnostics_splits.csv", "holdout_cosmx_per_slide.csv",
+          "diagnostics_citrus_cosmx.csv", "diagnostics_citrus_imc.csv", "diagnostics_heist.csv", "diagnostics_runs.csv", "diagnostics_splits.csv", "holdout_cosmx_per_slide.csv",
           "holdout_cosmx_summary.csv", "overfitting.csv", "panel_codex.csv", "panel_cosmx.csv", "panel_imc.csv",
           "performance.csv", "pip_freeze.txt", "power_comparisons.csv", "power_summary.csv", "r_packages.csv",
           "settings.csv", "signal_location.csv", "software.csv", "statistics_registry.csv", "training_records_index.csv",
@@ -93,6 +93,7 @@ def report_files():
         for o in ("vertical", "horizontal"): f += fig(f"colorbars/{b}_{o}", pdf=True)
     for o in ("vertical", "horizontal"): f += fig(f"colorbars/codex/probability_{o}", pdf=True)
     f += fig("figure1/heterogeneity_panel", pdf=True)
+    for d in ("codex", "cosmx", "imc"): f += [f"figure5/ladder_{d}.csv"] + fig(f"figure5/ladder_{d}")  # figures/fig5c_hypothesis_ladder
     f += fig("idws_null_example/run_5612_fov_23_p10", pdf=True)
     panels = ["1_tissue", "1_tissue_cell_types", "1_tissue_cell_types_legend", "2_knn_graph", "3_partition",
               "4_subgraph_predictions", "4_subgraph_predictions_mean", "5_graph_prediction", "overview"]
@@ -134,7 +135,7 @@ def cohort_files(k, n_kept):
     plots += [f"scca_loadings_C{c}" for c in C] + [f"scca_categories_{x}_C{c}" for x in ("function", "lineage") for c in C]
     stats = ["attribution_columns.csv", "attribution_graph_blocks.csv", "attribution_graphs.npz", "attribution_markers.csv",
              "attribution_patch_blocks.npz", "attribution_stability.csv", "attribution_stability_markers.csv",
-             "cell_states_types.csv", "cell_states_types_summary.csv", "idws_cell_types.csv", "idws_niche_types.csv",
+             "cell_states_types.csv", "cell_states_types_summary.csv", "cps_out_of_fold.csv", "idws_cell_types.csv", "idws_niche_types.csv",
              "idws_sample_level.csv", "idws_samples.csv", "marker_concordance.csv", "marker_concordance_scores.csv",
              "marker_overlap_scca.csv", "niche_seeds_matching_types.csv", "niche_seeds_summary_types.csv",
              "niche_seeds_tests_types.csv", "scca_component_categories.csv", "scca_component_cells.csv",
@@ -142,16 +143,20 @@ def cohort_files(k, n_kept):
              "scca_head_alignment.csv", "scca_lisa.csv", "scca_lisa.npz", "scca_loadings_x.csv", "scca_loadings_y.csv",
              "scca_moran.csv", "scca_null.csv", "scca_null.npz", "scca_response.csv", "scca_spatial_tests.csv",
              "scca_structure.npz", "scca_variates.npz", "subgraph_pca_explained_variance.csv", "table_marker_concordance.tex",
-             "scca_component_summary_provenance.json"]
+             "scca_component_summary_provenance.json", "evidence_by_niche_types.csv", "evidence_scca_alignment.csv"]  # ... 4_8
     for tag in [""] + [f"_seed{s}" for s in NICHE_SEEDS]:
         stats += [f"niche_{x}_types{tag}.csv" for x in ("composition", "readout", "stability", "types")]
         stats += [f"niche_markers_types{tag}{x}.csv" for x in ("", "_groups", "_null")]
         stats += [f"niche_response_types{tag}{x}.csv" for x in ("", "_families")]
+    stats += ["cps_diagnostic_summary.csv", "cps_diagnostic_tissues.csv"]  # 3_6, every cohort (2026-12-20)
+    plots += ["niche_maps_types"]  # 4_5 (the chosen tissues of Figs. 3g and 5d,g)
     if k == "imc":
         stats += ["cell_states_types_gates.csv"]  # 4_0 --gates
-    if k in ("cosmx", "codex"):  # 5_4 gene sets, 4_5 niche maps, 5_7 --drop_technical
+    if k == "codex":
+        stats += ["core_scores.csv", "core_tests.csv"]  # 4_10
+    if k in ("cosmx", "codex"):  # 5_4 gene sets, 5_7 --drop_technical
         stats += ["scca_component_sets.csv", "scca_enrichment.csv"]
-        plots += ["niche_maps_types", "scca_component_summary_main", "scca_enrichment/summary_dotplot"]
+        plots += ["scca_component_summary_main", "scca_enrichment/summary_dotplot"]
         plots += [f"scca_enrichment/{x}_C{c}" for x in ("bars_X", "genes_X", "leading_edge_X", "running_X", "x_vs_y") for c in C]
     if k == "cosmx":  # 3_1 --tag _standardized, 4_3 gene sets, 4_4, 4_6, 5_8 --maps, 5_9
         f.append(f"{R}/embeddings/idw_scores_standardized.npz")
@@ -164,7 +169,8 @@ def cohort_files(k, n_kept):
         stats += [f"{x}.csv" for x in ("continuum_graphs", "continuum_tests", "idws_exemplars", "islands_graphs",
                                        "islands_reference", "islands_tests", "mixed_evidence_graphs", "mixed_evidence_states",
                                        "mixed_evidence_tests", "neighbours_oe", "neighbours_tests", "prediction_classes_tests",
-                                       "regions_graphs", "regions_states", "regions_tests", "robustness")]
+                                       "regions_graphs", "regions_states", "regions_tests", "robustness",
+                                       "state_location_NK", "state_location_NK_tissues")]  # ... 4_9 --state NK
         S = f"{R}/scca_directions"
         f += [f"{S}/{x}.csv" for x in ["directions", "proj_pca", "proj_scca", "scca_directions", "scca_directions_comparison"]
               + [f"proj_random_{i}" for i in range(10)]]
@@ -189,11 +195,13 @@ def graph_dirs(k):
            (f"{D}/reasoning/plots/scca_maps", ("png", "svg"), 1)]
     if k == "cosmx": out.append((f"{D}/reasoning/plots/niche_maps_types", ("png", "svg"), 4))
     if k == "codex": out.append((f"{D}/reasoning/plots/niche_maps_types", ("png", "svg"), 3))
+    if k == "imc": out.append((f"{D}/reasoning/plots/niche_maps_types", ("png", "svg"), 2))
     return out
 
 # files written next to the expected ones by the drivers (logs of a run), matched on the path relative to outputs/
 EXTRA_OK = [re.compile(r"CosMx/reasoning/scca_directions/ablation/(jobs\.txt|scca_directions_cosmx_\w+\.log|scca_directions_cosmx_summary\.csv)$"),
-            re.compile(r"source_data/\.source-data-build/lock$")]  # R_source_data.py's build lock (kept by design)
+            re.compile(r"source_data/\.source-data-build/lock$"),  # R_source_data.py's build lock (kept by design)
+            re.compile(r"(IMC|CosMx|CODEX)/reasoning/statistics/cps_oof_parts/\w+_r\d+_s\d+\.npz$")]  # 3_7 --part, merged by --merge
 
 
 # --- the checker
@@ -444,7 +452,7 @@ def report_consistency(ch, ds_rows):
 
 def supplementary(ch, ds_rows):
     """Supplementary Data 1-5"""
-    expect = {1: ["panel_cosmx.csv", "panel_imc.csv", "panel_codex.csv"],
+    expect = {1: ["panel_cosmx.csv", "panel_imc.csv", "panel_codex.csv", "gene_sets_cosmx.csv"],
               2: ["fit_model_size_heldout.csv", "diagnostics_methods.csv", "diagnostics_heist.csv"],
               3: [f"{x}_{k}.csv" for k in ("cosmx", "imc", "codex") for x in ("concordance_pairs", "marker_scores")],
               4: [f"cell_types_{k}.csv" for k in ("cosmx", "imc", "codex")] + ["cell_type_key.csv"],

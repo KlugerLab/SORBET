@@ -256,7 +256,7 @@ def sample_analysis(record, cells: dict, scores: dict, info: dict, opts):
         ax.set_xticks(range(len(pp))); ax.set_xticklabels([f'{x:g}' for x in pp]); ax.set_xlabel('Distance exponent α')
         ax.set_yticks(range(len(gs))); ax.set_yticklabels([state_name(g) for g in gs], fontsize=7)
         label_colorbar(fig, im, ax, f"Within-tissue contrast, Cliff's δ\n({names[1]} vs {names[0]})", names, shrink=0.8)
-        ax.set_title(f'Within-sample contrast per {kind}\n(*: q < 0.05)', fontsize=9)
+        ax.set_title(f'Per {"cell" if kind == "type" else "niche"} type', fontsize=9) # the colorbar names the contrast; the caption, the stars
         _save(fig, record.plots_dir, f'idws_relative_{kind}s')
 
 def load_scores(record, opts):

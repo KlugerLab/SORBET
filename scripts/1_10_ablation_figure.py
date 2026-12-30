@@ -19,7 +19,7 @@ seeds 0-4: the change with nothing changed, i.e. the seed noise):
     graph         cell graph (kNN, Delaunay, radius), anchoring (marker_none, then the anchor rows: CD3, shared, then the
                   CosMx, IMC and CODEX anchors; a row is empty where the dataset has none)
     patches       patch statistics, readout and calibration, patch scale and resampling
-    training      regularization (C, head clip, std_all), optimization (epochs, BatchNorm momentum)
+    training      regularization (C, SE clip, std_all), optimization (epochs, BatchNorm momentum)
     data          training data (fractions, label noise), input features and preprocessing
 Columns: the datasets (CosMx, IMC, CODEX); the reference's AUROC in each title. Points purple (above the reference) or
 green (below; grey: no change), filled where p < 0.05, open otherwise; dashed: 0; grey band: +- --tie (default 0.03, the differences
@@ -60,25 +60,25 @@ FIGURES = [
         ("Learned convolutions", [("sage", "GraphSAGE"), ("gcn", "GCN"), ("gin", "GIN"), ("gat", "GAT"), ("gatv2", "GATv2"),
                                   ("sgcproj", "Learned per-hop projections")]),
         ("Receptive field and operator", [("hops1", "1 hop"), ("hops3", "3 hops"), ("hops4", "4 hops"), ("sgconv", "GCN normalization"),
-                                          ("ppr", "+ personalized PageRank"), ("ppr_only", "PageRank only"), ("agg_max", "+ neighbour max"),
-                                          ("agg_maxstd", "+ neighbour max, SD"), ("kern", "Gaussian kernels 10/25/60 um"),
-                                          ("kern_sm", "Gaussian kernels 10/25 um")])]),
+                                          ("ppr", "+ personalized PageRank"), ("ppr_only", "PageRank only"), ("agg_max", "+ neighbor max"),
+                                          ("agg_maxstd", "+ neighbor max, s.d."), ("kern", "Gaussian kernels 10/25/60 µm"),
+                                          ("kern_sm", "Gaussian kernels 10/25 µm")])]),
     ("graph", "Graph", [
         ("Cell graph", [("knn4", "kNN-4"), ("knn10", "kNN-10"), ("knn15", "kNN-15"), ("delaunay", "Delaunay"),
-                        ("radius15", "Radius 15 um"), ("radius25", "Radius 25 um")]),
+                        ("radius15", "Radius 15 µm"), ("radius25", "Radius 25 µm")]),
         ("Anchoring", ANCHORS)]),
-    ("patches", "Patches", [
-        ("Patch statistics", [("stat_mean", "Mean only"), ("stat_max", "Max only"), ("stat_q90", "q90 only"), ("stat_q75", "q75 only"),
+    ("patches", "Subgraphs", [
+        ("Subgraph statistics", [("stat_mean", "Mean only"), ("stat_max", "Max only"), ("stat_q90", "q90 only"), ("stat_q75", "q75 only"),
                               ("stat_meanmax", "Mean and max"), ("mix_fixed", "Equal (fixed) mixture")]),
-        ("Readout and calibration", [("pool_mix", "Readout mixture (mean/q75/q90/max)"), ("pool_softmax", "Softmax-reweighted readout"), ("pool_attn", "Gated-attention readout"),
-                                     ("readout_uniform", "Uniform readout weights"),
+        ("Tissue score and calibration", [("pool_mix", "Subgraph mixture (mean/q75/q90/max)"), ("pool_softmax", "Softmax subgraph attention"), ("pool_attn", "Gated subgraph attention"),
+                                     ("readout_uniform", "Uniform subgraph weights"),
                                      ("calib_none", "No calibration")]),
-        ("Patch scale and resampling", [("patch40", "Patches 40 um"), ("patch120", "Patches 120 um"), ("patch160", "Patches 160 um"),
-                                        ("patch320", "Patches 320 um"), ("level80", "80 um level alone"), ("patch_whole", "One patch per tissue piece"),
+        ("Subgraph scale and resampling", [("patch40", "Subgraphs 40 µm"), ("patch120", "Subgraphs 120 µm"), ("patch160", "Subgraphs 160 µm"),
+                                        ("patch320", "Subgraphs 320 µm"), ("patch_whole", "One subgraph per tissue"),
                                         ("bank1", "One fixed partition"), ("bank5", "5 partitions")])]),
     ("training", "Training", [
         ("Regularization", [("C0.001", "C 0.001"), ("C0.003", "C 0.003"), ("C0.01", "C 0.01"), ("C0.03", "C 0.03"), ("C0.3", "C 0.3"),
-                            ("C1", "C 1"), ("clip0", "No head clip"), ("clip3", "Head clip 3"), ("clip10", "Head clip 10"),
+                            ("C1", "C 1"), ("clip0", "No SE clip"), ("clip3", "SE clip 3"), ("clip10", "SE clip 10"),
                             ("std_all", "Standardized on all cells")]),
         ("Optimization", [("ep100", "100 epochs"), ("ep1000", "1000 epochs"), ("bn1", "BatchNorm momentum 1")])]),
     ("data", "Data", [
@@ -146,8 +146,8 @@ def draw_figure(key: str, title: str, groups: list, results: dict, ref_auroc: di
                                              ha='right', va='center', fontsize=7.5, fontweight='bold')
     handles = [plt.Line2D([], [], marker='o', ls='', mfc=GDV["purple"], mec=GDV["purple"], label='Above the reference'),
                plt.Line2D([], [], marker='o', ls='', mfc=GDV["green"], mec=GDV["green"], label='Below the reference'),
-               plt.Line2D([], [], marker='o', ls='', mfc='white', mec=DARK_GREY, label='p >= 0.05 (open)')]
-    if tie > 0: handles.append(plt.Rectangle((0, 0), 1, 1, color=LIGHT_GREY, label=f'+-{tie:g} (ties)'))
+               plt.Line2D([], [], marker='o', ls='', mfc='white', mec=DARK_GREY, label='$p \\geq 0.05$ (open)')]
+    if tie > 0: handles.append(plt.Rectangle((0, 0), 1, 1, color=LIGHT_GREY, label=f'$\\pm${tie:g} (ties)'))
     fig.legend(handles=handles, loc='lower center', ncol=len(handles), frameon=False, fontsize=7, bbox_to_anchor=(0.5, -0.01))
     fig.suptitle(f'Ablation and sensitivity: {title.lower()} (95% corrected resampled t intervals)', fontsize=9.5)
     fig.tight_layout(rect=(0, 0.03, 1, 1))
@@ -188,7 +188,7 @@ if __name__ == '__main__':
               (f' (missing: {", ".join(r for r in dict.fromkeys(all_rows) if r not in found and not r.startswith("anchor_"))})'
                if len(found) < len(all_rows) else ''))
     if not datasets: raise SystemExit('no dataset with reference runs')
-    with open(os.path.join(a.out_dir, 'ablation_forest.csv'), 'w', newline='') as f:
+    with open(os.path.join(a.out_dir, 'ablation_forest.csv'), 'w', newline='', encoding='utf-8') as f: # labels hold µ
         w = csv.writer(f)
         w.writerow(["figure", "group", "dataset", "row", "label", "auroc", "d_auroc", "sec_auroc", "ci_lo", "ci_hi", "p", "J", "seeds", "wtl", "pairing_note"])
         for key, _, groups in FIGURES:

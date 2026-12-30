@@ -14,8 +14,9 @@ Outputs (--out_dir, default outputs/report/):
     software.csv                         python, SORBET and the package versions, CUDA, the platform
     pip_freeze.txt, r_packages.csv       the docker image's full environment record (/opt/sorbet/, written at build time
                                          by the Dockerfile; copied when present)
-    statistics_registry.csv, table_statistics.tex   every statistical test of the pipeline: the script, the family of
-                                         tests, the test, its multiple-testing correction and its effect size
+    statistics_registry.csv, table_statistics.tex   every test family of the paper: its block, script, family, unit,
+                                         test, multiple-testing correction, effect size and where it is reported
+                                         (LaTeX labels of the Supplementary Information); Supplementary Table 69
     training_records_index.csv           every fitted split of every run in the learning directories (the deposited
                                          training records): dataset, directory, repeat, run, family (SORBET, SORBET
                                          slide hold-out, generic, clinical, published, other), row, seed, split, and
@@ -51,97 +52,137 @@ SHOWN = [("Cell graph", "graph"), ("Partitions (um)", "partition"), ("Anchor mar
          ("Test draws", "test_draws"), ("Correction", "correct"), ("Standardization", "standardize")]
 PACKAGES = ["numpy", "scipy", "scikit-learn", "pandas", "torch", "torch_geometric", "torch_scatter", "networkx", "h5py",
             "matplotlib", "statsmodels", "scanpy", "anndata", "umap-learn"]
-# script, family of tests, test, correction, effect size
+# Every test family of the paper (Supplementary Table 69, built from this list by docs/revision/si_build.py; 2026-12-20).
+# Fields: block, script, family, unit, test, correction, effect size, reported in. Within a field, '; ' separates items
+# (one line each in the table). {label} in 'reported in' (and in 'correction') is a LaTeX label of the Supplementary
+# Information, resolved to its number by the SI build. Label test, label AUROC and paired tissue test: Methods 4.7.
+REGISTRY_FIELDS = ["block", "script", "family", "unit", "test", "correction", "effect_size", "reported_in"]
 REGISTRY = [
-    ("1_3 / 1_6", "per dataset: each method or ablation row vs SORBET", "corrected resampled t-test of the paired split AUROC "
-     "differences (Nadeau & Bengio 2003); for the published methods also DeLong's test of the pooled AUROC", "none for the "
-     "ablation rows (each reported, not a discovery family); Holm over the eight published methods per dataset (1_6)",
-     "split-mean dAUROC with the corrected t 95% CI; pooled dAUROC with the paired bootstrap 95% CI"),
-    ("1_6", "per dataset: SORBET vs each null (permuted labels, shuffled cells, rewired graph)", "add-one null tail fraction (permuted labels: descriptive comparison of individual fits with the reference mean; "
-     "spatial nulls: per randomization seed)", "none (three primary controls)",
-     "SORBET minus the null mean AUROC; the null's 2.5-97.5th percentiles"),
-    ("1_4", "per dataset: each clinical biomarker", "the biomarker's AUROC in the same CV splits", "none", "AUROC with bootstrap CI"),
-    ("1_7", "the heterogeneity metrics of the out-of-fold patch logits (units)", "Mann-Whitney by label; Spearman with the "
-     "probability and its confidence; Mann-Whitney misclassified vs correct; Kruskal-Wallis across categories",
-     "Benjamini-Hochberg over the metrics (by label); permuted-label count of discoveries", "Cliff's delta with bootstrap 95% CI; Spearman rho"),
-    ("1_8", "the clinical covariates (table 1); per covariate, SORBET's score adjusted for it; the batch", "Fisher's exact / "
-     "permutation chi-square / Mann-Whitney; likelihood-ratio test of the score in a logistic model; permutation test of the "
-     "score's batch AUROC within labels", "Benjamini-Hochberg over the covariates (table 1); none for the primary adjusted models",
-     "Cramer's V, Cliff's delta; odds ratio per SD with 95% CI; AUROC within covariate levels"),
-    ("3_1", "per p and direction: all cells", "label-permutation test of the IDWS score (anchor graphs' labels permuted, "
-     "within --groups; own label fixed); descriptive", "Benjamini-Hochberg (q_high, q_low)", "z against the permutation null"),
-    ("3_1", "per p: the samples (all cells; per cell type; per niche type)", "AUROC of the samples' excess against their labels, "
-     "label permutations with the excess recomputed; absolute and relative to the sample's other cells", "Benjamini-Hochberg over "
-     "the types (niche types) per p and test", "AUROC, Cliff's delta"),
-    ("4_2", "per family (abundance, observed / expected): the units' values", "Mann-Whitney U of the units (patients or graphs) "
-     "by label", "Benjamini-Hochberg within each family; permuted-label count of discoveries", "Cliff's delta with bootstrap 95% CI"),
-    ("4_2", "composition: per niche type, the centre states' shares", "PERMANOVA (Hellinger, label permutations) per niche type, "
-     "then Mann-Whitney U per state in the selected niche types", "Benjamini-Bogomolov (BH selection of niche types, BH within "
-     "scaled by k / R); permuted-label count of discoveries", "pseudo-F; Cliff's delta with bootstrap 95% CI"),
-    ("4_3", "per niche x state group: the markers", "moderated t (limma; limma-trend on log CPM for counts) of the units' "
-     "pseudobulk; per group a permutation omnibus (mean squared moderated t)", "Benjamini-Bogomolov (q_bb; groups selected by BH "
-     "on the omnibus p); BH over all tests (q_all); permuted-label count of discoveries", "difference of the label means, Cliff's delta"),
-    ("4_3", "per selected group and collection: the gene sets", "GSEA (moderated-t ranking) against patient-label permutations",
-     "GSEA FDR (pooled NES null) within each group and collection", "NES, leading edge"),
-    ("5_3", "all sCCA components x quantities (rho, mean u, mean v)", "label-permutation test of the units' AUROC (two-sided)",
-     "Benjamini-Hochberg (permutation_q)", "AUROC with stratified bootstrap 95% CI"),
-    ("5_4", "per collection and test: the gene sets of every component and side", "GSEA enrichment score against random gene sets of the "
-     "same size (p_gene) and against the components of spatially permuted tissue (5_2 null; empirical p of |ES|, p_scca_emp); "
-     "over-representation among the selected genes (hypergeometric)", "Benjamini-Hochberg within each collection (all "
-     "components, sides and sets of a collection together), per test (q, q_scca)", "NES, leading edge"),
-    ("5_7", "per component, pole and annotation column: the marker categories", "over-representation among the pole's selected "
-     "genes (hypergeometric against the annotated panel)", "Benjamini-Hochberg within the component, pole and column",
-     "ratio observed / expected"),
-    ("5_8", "per tissue: global Moran's I of each component's cell variate; per cell: local Moran's I", "permutation of the "
-     "variate within the tissue (random) and within cell types (layout); conditional permutations for the local I (two-sided p)",
-     "Benjamini-Hochberg over the tissues per component (global I, per tissue); over each tissue's cells (local I)", "I, I minus the layout "
-     "expectation; I2 and the between-tissue SD (random-effects)"),
-    ("5_8", "label tests: primary, the hotspot fraction per named pole; secondary, outlier fraction, domain size, global I "
-     "and its excess per component", "Mann-Whitney U of the tissues by label (right-censored domain sizes ranked last)",
-     "Benjamini-Hochberg over the poles (primary; technical components left out); within each quantity (secondary)",
-     "Cliff's delta"),
-    ("5_9", "SORBET refitted on k directions (sCCA, PCA, random draws) vs every marker", "corrected resampled t-test of the "
-     "paired split AUROC differences; sCCA against the random draws by rank", "none (primary comparisons; the "
-     "empirical p of the rank is at least 1 / (draws + 1))", "dAUROC; difference from the draws' mean in their SDs"),
-    ("5_5", "the genes selected on the cell side by the kept sCCA components vs the combined model's top markers",
-     "one-sided hypergeometric test of the overlap (reasoning.marker_agreement.selection_overlap)", "none (a single test)",
-     "overlap against its expectation"),
-    ("4_6", "CosMx, post hoc and descriptive: same-label CPS excess by label; spread and mixing of the CPS z per tissue between "
-     "best-response classes; islands of Responder-like cells; program scores near and far from islands; prediction classes",
-     "Mann-Whitney U; Kruskal-Wallis over the four classes; label permutation among Responder tissues (PR share); Wilcoxon "
-     "signed-rank over tissues (programs)", "Benjamini-Hochberg over exponents within each measure and test, and within each "
-     "block of the island tests; none for the prediction classes", "Cliff's delta (first-named class minus the second), medians"),
-    ("4_7", "the 4_2 / 4_3 tests refitted at other k-means seeds, niche types matched to the reference fit by centroid",
-     "none of its own (each fit's tests as 4_2 / 4_3)", "as 4_2 / 4_3 within each fit", "fits with q < 0.05 of the fits made and "
-     "of the fits in which the niche type is matched (Jaccard >= 0.3); ARI and Jaccard against the reference"),
-    ("1_12", "per method comparison of 1_6: the smallest AUROC difference detectable with its corrected standard error",
-     "none (a power calculation from the corrected resampled t-test: two-sided alpha 0.05, power 0.8; Holm-adjusted alpha "
-     "alongside)", "not applicable", "minimal detectable difference; the patients needed to detect the observed difference"),
-    ("4_4", "CosMx: Responder-like cells (IDWS z > 2) per Non-responder tissue, SD vs PD (primary); other p, region "
-     "presence, clinical columns (secondary)", "Mann-Whitney U (primary, a single test); Fisher's exact; "
-     "Kruskal-Wallis / Spearman", "none (primary); Benjamini-Hochberg over the clinical columns", "Cliff's delta with "
-     "bootstrap 95% CI; odds ratio; Spearman rho"),
-    ("4_4", "CosMx: neighbour log2 observed / expected per pair of cell types and hop (expected: states permuted within the "
-     "tissue)", "one-sample Wilcoxon against 0 (enrichment); Mann-Whitney U by label; Kruskal-Wallis by best response",
-     "Benjamini-Hochberg over the primary pairs (hop 1), and separately over every pair per hop and test",
-     "Cliff's delta with bootstrap 95% CI"),
-    ("4_4", "CosMx robustness of the relative IDWS and neighbour results", "per slide, leave one tissue out, labels permuted "
-     "within slides (permutation p), thresholds", "none (checks of the primary results)", "Cliff's delta, AUROC"),
-    ("1_11", "Moran's I of the out-of-fold patch logits per tissue: across the cohorts", "Kruskal-Wallis across the cohorts; "
-     "by label within a cohort from 1_7", "none (one test across the cohorts); 1_7's Benjamini-Hochberg within a cohort",
-     "median Moran's I per cohort; Cliff's delta"),
-    ("4_8", "out-of-fold evidence per niche type and cell type: each group's mean out-of-fold logit minus its tissue's mean, "
-     "signed by the tissue's label; its alignment with the sCCA variates", "Wilcoxon signed-rank over tissues; Mann-Whitney U "
-     "by label (alignment)", "none (descriptive)", "signed difference, share of tissues with a positive value, AUROC of the "
-     "group's mean out-of-fold score"),
-    ("4_9", "CosMx: the share of one cell state's cells in each niche type, per tissue", "Mann-Whitney U by label",
-     "Benjamini-Hochberg over the niche types (descriptive; the state chosen after 4_2)", "Cliff's delta, medians"),
-    ("4_10", "CODEX: the cores without the defining niche, per patient (score, composition, score per cell type, markers, "
-     "contacts)", "Mann-Whitney U by label", "Benjamini-Hochberg within each family", "AUROC, medians"),
-    ("5_2", "sCCA component selection: each leading component's held-out canonical correlation against its permutation null",
-     "permutation test (each graph's profiles permuted within expression clusters), with fold stability", "sequential (the "
-     "components kept in order while p < alpha and the stability passes its threshold)", "held-out canonical correlation "
-     "against the null; fold stability"),
+    ("Classification and its controls", "1_3 / 1_6", "SORBET against each published method, per cohort", "test split; tissue",
+     "corrected resampled t-test (split-mean AUROC); DeLong test (pooled AUROC)",
+     "Holm over the eight published methods, per cohort and test",
+     "dAUROC +/- s.e.; pooled dAUROC with paired bootstrap 95% CI",
+     "main text; Supp. Tables {stab:performance_all}, {stab:roc_comparison}"),
+    ("Classification and its controls", "1_3 / 1_6", "SORBET against the generic baselines, clinical biomarkers and sensitivity variants, per cohort",
+     "test split", "corrected resampled t-test", "none", "dAUROC with 95% CI",
+     "main text; Supp. Tables {stab:performance_all}, {stab:ablation_ladder}"),
+    ("Classification and its controls", "1_6", "null models (permuted labels, shuffled cells, rewired graphs), per cohort", "refit",
+     "add-one permutation p (100 refits, permuted labels; 20, shuffled cells and rewired graphs)", "none (three null models)",
+     "null minus SORBET in split-mean AUROC; the null's central 95% interval", "Supp. Table {stab:controls}"),
+    ("Classification and its controls", "1_12", "power of the comparisons with the published methods", "test split",
+     "none (power of the corrected resampled t-test; 80% power, two-sided alpha = 0.05 and the first Holm step, alpha/8)",
+     "not applicable", "minimum detectable difference; projected N",
+     "Supp. Note (statistical power); Supp. Tables {stab:power_summary}, {stab:power_comparisons}"),
+    ("Classification and its controls", "1_7", "subgraph discordance metrics, per cohort", "tissue",
+     "label test; Spearman correlation with the prediction confidence; Mann-Whitney U test, misclassified against correctly classified; "
+     "Kruskal-Wallis test across the best-response classes (CosMx)",
+     "BH over the metrics (label test); BH over the three metrics shown (Kruskal-Wallis, Supp. Fig. {sfig:signal_location}a); none otherwise",
+     "Cliff's delta with bootstrap 95% CI; Spearman rho",
+     "Supp. Table {stab:heterogeneity}; Supp. Figs {sfig:heterogeneity_cosmx}--{sfig:signal_location}"),
+    ("Classification and its controls", "1_11", "Moran's I of the out-of-fold subgraph logits, across cohorts", "tissue",
+     "Kruskal-Wallis test", "none (one test)", "median Moran's I per cohort", "main text; Supp. Fig. {sfig:signal_location}b"),
+    ("Classification and its controls", "0 / 1_8", "clinical covariates by label (CosMx)", "patient",
+     "Fisher's exact test, permutation chi-square test or Mann-Whitney U test; log-rank test (progression-free survival)",
+     "BH over the covariates; none (log-rank)", "Cramer's V, Cliff's delta; median progression-free survival",
+     "Supp. Table {stab:clinical}; Supp. Fig. {sfig:qc}d; Supp. Note (CosMx cohort)"),
+    ("Classification and its controls", "1_8", "SORBET's score adjusted for each covariate; its association with each covariate within labels; "
+     "the slide (CosMx)", "patient",
+     "likelihood-ratio test of the score (logistic regression); Kruskal-Wallis test or Spearman correlation; "
+     "label permutation of the score's slide AUROC within labels", "none",
+     "odds ratio per s.d. with 95% CI; stratified AUROC within covariate levels",
+     "Supp. Table {stab:clinical_adjusted}; Supp. Fig. {sfig:clinical}; Supp. Note (CosMx cohort)"),
+    ("Cell Phenotypes Similarity (CPS)", "3_1 / 3_7", "CPS excess, all cells, per exponent alpha (in sample and out of fold)", "tissue",
+     "label AUROC, one-sided", "none", "AUROC; Cliff's delta = 2 AUROC - 1",
+     "Fig. 2; Supp. Tables {stab:cps_sample_cosmx}, {stab:cps_oof_cosmx}, {stab:cps_sample_imc}, {stab:cps_oof_imc}, "
+     "{stab:cps_sample_codex}, {stab:cps_oof_codex}"),
+    ("Cell Phenotypes Similarity (CPS)", "3_1 / 3_7", "group excess and within-tissue contrast, per cell type and niche type", "tissue",
+     "label AUROC, one-sided", "BH over the cell types or niche types, per alpha", "AUROC",
+     "Fig. 2; Supp. Tables {stab:cps_cell_types_cosmx}--{stab:cps_sensitivity_cosmx}, {stab:cps_cell_types_imc}--{stab:cps_oof_imc}, "
+     "{stab:cps_cell_types_codex}--{stab:cps_oof_codex}"),
+    ("Cell Phenotypes Similarity (CPS)", "4_4", "responder-like cells (CPS z > 2) per non-responder tissue, SD against PD (CosMx)", "tissue",
+     "label test; Fisher's exact test (20 or more responder-like cells); Spearman correlation or Kruskal-Wallis test with the clinical covariates",
+     "none (SD against PD); BH over the clinical covariates", "Cliff's delta with bootstrap 95% CI; odds ratio; Spearman rho",
+     "Supp. Table {stab:regions_cosmx}"),
+    ("Cell Phenotypes Similarity (CPS)", "4_4", "neighbor enrichment, log2 observed / expected per ordered pair of cell types and hop (CosMx)", "tissue",
+     "Wilcoxon signed-rank test against 0; label test; Kruskal-Wallis test across the best-response classes",
+     "BH over the four follow-up pairs (hop 1); BH over the 72 ordered pairs, per hop and test",
+     "Cliff's delta with bootstrap 95% CI", "Supp. Table {stab:neighbours_cosmx}; Supp. Fig. {sfig:neighbours_cosmx}"),
+    ("Cell Phenotypes Similarity (CPS)", "4_4", "robustness of the within-tissue contrast, neighbor enrichment and burden (CosMx)", "tissue",
+     "label permutation within slide (9,999 permutations); leave one patient out; other thresholds (label test)",
+     "none (checks of the main results)", "Cliff's delta; AUROC", "Supp. Table {stab:robustness_cosmx}"),
+    ("Cell Phenotypes Similarity (CPS)", "4_6", "same-label CPS excess and CPS spread, by label and best-response class (CosMx)", "tissue",
+     "paired tissue test (against 0); label test; Kruskal-Wallis test across the four classes",
+     "BH over the four exponents, per comparison", "Cliff's delta; medians", "Supp. Table {stab:mixed_evidence_cosmx}"),
+    ("Cell Phenotypes Similarity (CPS)", "4_6", "islands of responder-like cells (CosMx)", "tissue",
+     "permutation of the PR and CR classes among the responder tissues (10,000 permutations); paired tissue test (niche types; programs near and far)",
+     "BH within each block", "PR proportion; median paired difference", "Supp. Table {stab:islands_cosmx}"),
+    ("Cell Phenotypes Similarity (CPS)", "4_6", "cytotoxic patches, near minus far malignant cells (CosMx)", "tissue",
+     "label test (R against NR; SD against PD)", "BH over the 32 measures, per comparison", "Cliff's delta; medians",
+     "Supp. Table {stab:continuum_cosmx}"),
+    ("Typed cell niche (TCN) analysis", "4_2", "abundance and observed / expected, per niche type", "tissue",
+     "label test", "BH within each family; permuted-label count of discoveries", "Cliff's delta with bootstrap 95% CI",
+     "Fig. 3; Supp. Tables {stab:tcn_abundance_cosmx}, {stab:tcn_abundance_imc}, {stab:tcn_abundance_codex}"),
+    ("Typed cell niche (TCN) analysis", "4_2", "composition, the center cell types' proportions per niche type", "tissue",
+     "PERMANOVA (Hellinger, label permutations) per niche type; label test per center cell type in the selected niche types",
+     "Benjamini-Bogomolov; permuted-label count of discoveries", "pseudo-F; Cliff's delta with bootstrap 95% CI",
+     "Fig. 3; Supp. Tables {stab:tcn_composition_cosmx}, {stab:tcn_composition_imc}, {stab:tcn_composition_codex}"),
+    ("Typed cell niche (TCN) analysis", "4_3", "markers, per niche type and cell-type group", "tissue (pseudobulk)",
+     "moderated t (limma; limma-trend on log CPM, CosMx); permutation omnibus per group (mean squared moderated t)",
+     "Benjamini-Bogomolov (groups selected by BH on the omnibus p); permuted-label count of discoveries",
+     "difference of the label means; Cliff's delta",
+     "Fig. 3; Supp. Tables {stab:tcn_marker_groups_cosmx}, {stab:tcn_marker_groups_imc}, {stab:tcn_marker_groups_codex}"),
+    ("Typed cell niche (TCN) analysis", "4_3", "gene sets, per selected group and collection (CosMx)", "tissue",
+     "GSEA of the moderated-t ranking (1,000 label permutations)", "GSEA FDR within each group and collection", "NES; leading edge",
+     "Fig. 3; Supp. Fig. {sfig:tcn_enrichment_cosmx}"),
+    ("Typed cell niche (TCN) analysis", "4_7", "refits at four other random seeds", "tissue",
+     "each test above, niche types matched to the reference by the Hungarian algorithm on the centroid distances",
+     "as above, within each fit", "fits with q < 0.05",
+     "Supp. Tables {stab:tcn_abundance_cosmx}--{stab:tcn_marker_groups_cosmx}, {stab:tcn_abundance_imc}--{stab:tcn_marker_groups_imc}, "
+     "{stab:tcn_abundance_codex}--{stab:tcn_marker_groups_codex}"),
+    ("Out-of-fold evidence", "4_8", "out-of-fold evidence per niche type and cell type", "tissue",
+     "paired tissue test (signed difference; unsigned difference within each label); label AUROC (no test)", "none",
+     "signed difference; AUROC",
+     "Supp. Tables {stab:evidence_niche_cosmx}, {stab:evidence_niche_imc}, {stab:evidence_niche_codex}"),
+    ("Out-of-fold evidence", "4_8", "alignment of the evidence with the sCCA component scores", "tissue",
+     "Spearman correlation per tissue; paired tissue test (signed); Mann-Whitney U test by label", "none", "signed rho",
+     "Source Data (SuppMethods/evidence_scca)"),
+    ("Out-of-fold evidence", "4_10", "cores without the follicle niche, per patient (score, composition, score by cell type, markers, "
+     "niche contacts; CODEX)", "patient", "Mann-Whitney U test", "BH within each block", "AUROC; medians",
+     "Supp. Table {stab:core_tests_codex}"),
+    ("Sparse canonical correlation analysis (sCCA)", "5_2", "component selection", "component",
+     "spatial-null permutation test of the held-out canonical correlation, one-sided (1,000 permutations); fold stability",
+     "sequential (components kept in order while p < 0.05 and stable)", "held-out canonical correlation; stability",
+     "Supp. Tables {stab:scca_selection_cosmx}, {stab:scca_selection_imc}, {stab:scca_selection_codex}; "
+     "Supp. Figs {sfig:scca_fit}, {sfig:scca_null_cosmx}, {sfig:scca_null_imc}, {sfig:scca_null_codex}"),
+    ("Sparse canonical correlation analysis (sCCA)", "5_3", "coupling and mean component scores, per component", "tissue",
+     "label AUROC, two-sided", "BH over the components and quantities", "AUROC with stratified bootstrap 95% CI",
+     "Fig. 4; Supp. Tables {stab:scca_response_cosmx}, {stab:scca_response_imc}, {stab:scca_response_codex}"),
+    ("Sparse canonical correlation analysis (sCCA)", "5_4", "gene sets, per component and side (CosMx)", "gene set",
+     "GSEA against random gene sets of the same size and against the spatial null", "BH within each collection, per null",
+     "NES; leading edge", "Fig. 4; Supp. Fig. {sfig:scca_enrichment_cosmx}"),
+    ("Sparse canonical correlation analysis (sCCA)", "5_7", "marker categories, per component and pole", "category",
+     "hypergeometric test of over-representation among the pole's selected markers (against the annotated panel)",
+     "BH within each component, pole and annotation column", "observed / expected",
+     "Fig. 4; Supp. Tables {stab:scca_components_cosmx}, {stab:scca_components_imc}, {stab:scca_components_codex}"),
+    ("Sparse canonical correlation analysis (sCCA)", "5_5", "overlap of the selected genes with the combined model's top markers (CosMx)", "gene",
+     "one-sided hypergeometric test", "none (one test)", "overlap against its expectation",
+     "main text; Supp. Table {stab:scca_components_cosmx}"),
+    ("Sparse canonical correlation analysis (sCCA)", "5_8", "global Moran's I of the component score, per tissue; local Moran's I, per cell", "tissue; cell",
+     "permutation of the score within the tissue (random) and within cell types (layout); conditional permutations (local I, two-sided)",
+     "BH over the tissues, per component (global I); BH over each tissue's cells (local I)", "I; I minus the layout expectation",
+     "Supp. Figs {sfig:scca_spatial_cosmx}, {sfig:scca_spatial_imc}, {sfig:scca_spatial_codex}"),
+    ("Sparse canonical correlation analysis (sCCA)", "5_8", "overall clustering, per component", "component",
+     "permutation test of the pooled I (199 permutations)", "none", "pooled I; I2 and the between-tissue s.d. (random effects)",
+     "Supp. Tables {stab:scca_overall_cosmx}, {stab:scca_overall_imc}, {stab:scca_overall_codex}"),
+    ("Sparse canonical correlation analysis (sCCA)", "5_8", "spatial measures by label (hotspot and outlier proportions, domain size, "
+     "global I and its excess)", "tissue",
+     "label test (domain sizes censored at ten hops, ranked last)",
+     "BH over the poles (hotspot proportion) or components (other measures), technical components left out", "Cliff's delta",
+     "Fig. 4; Supp. Tables {stab:scca_spatial_cosmx}, {stab:scca_spatial_imc}, {stab:scca_spatial_codex}"),
+    ("Sparse canonical correlation analysis (sCCA)", "5_9", "SORBET refit on the five sCCA components (CosMx)", "test split",
+     "corrected resampled t-test against all genes", "none",
+     "dAUROC +/- s.e.; differences from PCA and random components (no test)",
+     "main text; Supp. Table {stab:scca_directions_cosmx}"),
 ]
 
 LEARNING_DIRS = {"imc": ["outputs/IMC/learning/"], "cosmx": ["outputs/CosMx/learning/", "outputs/CosMx/learning_slides/"],
@@ -350,10 +391,10 @@ if __name__ == '__main__':
     for n in env_files: shutil.copy(os.path.join('/opt/sorbet', n), os.path.join(a.out_dir, n))
 
     with open(os.path.join(a.out_dir, 'statistics_registry.csv'), 'w', newline='') as f:
-        w = csv.writer(f); w.writerow(["script", "family", "test", "correction", "effect_size"]); w.writerows(REGISTRY)
-    write_tex(os.path.join(a.out_dir, 'table_statistics.tex'), 'Statistical tests, their families, corrections and effect sizes.',
-              'tab:statistics', ["Script", "Family", "Test", "Correction", "Effect size"], REGISTRY,
-              colspec='p{1.4cm}p{3.4cm}p{3.6cm}p{3.4cm}p{3cm}')
+        w = csv.writer(f); w.writerow(REGISTRY_FIELDS); w.writerows(REGISTRY)
+    write_tex(os.path.join(a.out_dir, 'table_statistics.tex'), 'Statistical tests, all analyses.',
+              'tab:statistics', ["Script", "Family", "Unit", "Test", "Correction", "Effect size"], [r[1:7] for r in REGISTRY],
+              colspec='p{1.2cm}p{3.2cm}p{1.4cm}p{3.4cm}p{3.2cm}p{2.8cm}')
     if not a.no_training_index: training_index(a.datasets, a.out_dir, {ds: [v[0]] for ds, v in over.items()})
     print(f'-> {a.out_dir}: settings.csv, table_settings.tex, datasets.csv, table_datasets.tex, panel_<dataset>.csv, software.csv, '
           f'statistics_registry.csv, table_statistics.tex' + ''.join(f', {n}' for n in env_files))

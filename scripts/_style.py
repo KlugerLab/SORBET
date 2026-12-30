@@ -17,13 +17,21 @@ Hatching: hatch_cells() draws hatched grid cells (e.g., untested heatmap cells) 
 not matplotlib's hatch: the SVG writes that as a <pattern> fill, which Adobe Illustrator drops on import (the cell and its
 fill vanish). Axes: frame() (boxed, grey grid); tissue maps without axes (tissue_map: equal aspect, y down, cell outlines when the
 locations hold them, else points sized by the number of cells).
+Text: importing this module sets svg.fonttype 'none' (SVG text stays text) and TrueType fonts in PDF / PS.
 Labels: label_names() (Responder / Non-responder, DCB / NDB, CLR / DII from the dataset in a path, or --label_names);
 marker_name() strips IMC channel prefixes (Cell_159Tb_CD68 -> CD68); block_name() (own -> Own, hop1 -> 1 hop).
 """
 import os, re, csv, pickle
 
 import numpy as np
+import matplotlib
 from matplotlib.colors import LinearSegmentedColormap
+
+# SVG text as text (editable in Illustrator), not glyph outlines; PDF / PS fonts embedded as TrueType. The font family is
+# left at matplotlib's default, so the PNGs are unchanged
+matplotlib.rcParams.update({'svg.fonttype': 'none', 'pdf.fonttype': 42, 'ps.fonttype': 42,
+                            # math in labels (the superscript plus of CD8$^{+}$, $I$, $\rho$) in the label font (Arial has no U+207A)
+                            'mathtext.fontset': 'custom', 'mathtext.rm': 'sans', 'mathtext.it': 'sans:italic', 'mathtext.bf': 'sans:bold'})
 
 GDV = {"red": "#FF1F5B", "green": "#00CD6C", "blue": "#009ADE", "purple": "#AF58BA", "yellow": "#FFC61E", "orange": "#F28522",
        "grey": "#A0B1BA", "brown": "#A6761D"}
@@ -113,22 +121,68 @@ def safe(text: str) -> str:
     """
     return ''.join(ch if ch.isalnum() else '_' for ch in str(text)).strip('_').lower()
 
-def marker_name(m: str) -> str:
-    """Display name of a marker: IMC channel prefixes removed (Cell_159Tb_CD68 -> CD68); a column "<marker>|<block>" as
-    "<marker> (<block>)"
+def marker_name(m: str, plain: bool = False) -> str:
+    """Display name of a marker: MARKER_NAMES, else IMC channel prefixes removed (Cell_159Tb_CD68 -> CD68); a column
+    "<marker>|<block>" as "<marker> (<block>)". plain: no math markup (for data files)
     """
     m = str(m)
     if '|' in m:
         a, b = m.split('|', 1)
-        return f'{marker_name(a)} ({block_name(b).lower()})'
-    return re.sub(r'^Cell_\d+[A-Z][a-z]?_', '', m)
+        return f'{marker_name(a, plain)} ({block_name(b).lower()})'
+    n = MARKER_NAMES.get(m, re.sub(r'^Cell_\d+[A-Z][a-z]?_', '', m))
+    return n if plain else typeset(n)
 
-# display names of the 4_0 cell states (CosMx types); other states as they are
-STATE_NAMES = {"Mal": "Malignant", "Endo.": "Endothelial", "T.CD4": "CD4 T cell", "T.CD8": "CD8 T cell", "T.cell": "T cell (other)",
-               "B.cell": "B cell", "NK": "NK cell"}
+# Display names of cell types and protein markers, shared by the figures and the SI tables (docs/revision/si_build.py
+# reads these two dicts; 2026-12-20). Cell types: singular, sentence case, the qualifying marker first, '+' typeset as a
+# superscript (typeset()). Proteins: one spelling across IMC and CODEX. IMC keys are the full channel names, because the
+# bare names (B2M, VIM, LAG3) are also CosMx gene symbols, which are never renamed. The raw names stay in the data files.
+CELL_TYPE_NAMES = {
+    # CosMx (4_0 label transfer)
+    "Mal": "Malignant cell", "Endo.": "Endothelial cell", "T.CD4": "CD4+ T cell", "T.CD8": "CD8+ T cell", "T.cell": "Other T cell",
+    "B.cell": "B cell", "NK": "NK cell",
+    # IMC (marker gates)
+    "Tumour": "Tumor cell", "CD4 T cell": "CD4+ T cell", "CD8 T cell": "CD8+ T cell", "T cell": "Other T cell",
+    # CODEX (published annotation)
+    "tumor cells": "Tumor cell", "CD68+CD163+ macrophages": "CD68+CD163+ macrophage", "smooth muscle": "Smooth muscle",
+    "granulocytes": "Granulocyte", "stroma": "Stroma", "CD8+ T cells": "CD8+ T cell", "CD4+ T cells CD45RO+": "CD45RO+ CD4+ T cell",
+    "B cells": "B cell", "vasculature": "Vasculature", "plasma cells": "Plasma cell", "immune cells": "Immune cell", "Tregs": "Treg",
+    "CD4+ T cells": "CD4+ T cell", "immune cells / vasculature": "Immune cell / vasculature", "CD68+ macrophages": "CD68+ macrophage",
+    "tumor cells / immune cells": "Tumor cell / immune cell", "adipocytes": "Adipocyte", "CD11b+CD68+ macrophages": "CD11b+CD68+ macrophage",
+    "CD11b+ monocytes": "CD11b+ monocyte", "nerves": "Nerve", "CD11c+ DCs": "CD11c+ DC", "lymphatics": "Lymphatic", "NK cells": "NK cell",
+    "CD3+ T cells": "CD3+ T cell", "CD68+ macrophages GzmB+": "Granzyme B+ CD68+ macrophage", "CD4+ T cells GATA3+": "GATA3+ CD4+ T cell",
+    "CD163+ macrophages": "CD163+ macrophage",
+    "unassigned": "Unassigned",
+}
+MARKER_NAMES = {
+    # IMC channels
+    "Cell_148Nd_PANCK": "PanCK", "Cell_168Er_KI67": "Ki-67", "Cell_169Tm_B2M": "β2M", "Cell_143Nd_VIM": "Vimentin",
+    "Cell_145Nd_TBET": "T-bet", "Cell_150Nd_PDL1": "PD-L1", "Cell_152Sm_B7H3": "B7-H3", "Cell_153Eu_LAG3": "LAG-3",
+    "Cell_154Sm_TIM3": "TIM-3", "Cell_158Gd_B7H4": "B7-H4", "Cell_160Gd_PD1": "PD-1", "Cell_172Yb_PDL2": "PD-L2",
+    "Cell_173Yb_GZB": "Granzyme B", "Cell_176Yb_HIST3": "Histone H3",
+    # CODEX markers
+    "Ki67": "Ki-67", "aSMA": "αSMA", "beta-catenin": "β-catenin", "Granzyme": "Granzyme B", "IDO-1": "IDO1", "MUC-1": "MUC1",
+    "Na-K-ATPase": "Na+/K+-ATPase",
+}
+_PLUS = re.compile(r"(?<=[A-Za-z0-9])\+(?=[\s/A-Z-]|$)")
+def typeset(name: str) -> str:
+    """A display name with each marker's '+' as a superscript (CD8+ T cell -> CD8$^{+}$ T cell; mathtext and LaTeX)."""
+    return _PLUS.sub("$^{+}$", str(name))
 
-def state_name(s: str) -> str:
-    return STATE_NAMES.get(str(s), str(s))
+def state_name(s: str, plain: bool = False) -> str:
+    """Display name of a cell type (CELL_TYPE_NAMES; others as they are). plain: no math markup (for data files)."""
+    n = CELL_TYPE_NAMES.get(str(s), str(s))
+    return n if plain else typeset(n)
+
+def tissue_name(stem: str) -> str:
+    """A tissue's display name from its graph file stem: CosMx run_<slide>_fov_<fov> as 'slide <slide>, FOV <fov>',
+    CODEX patient_<id>_label_<k> as 'patient <id>' (the label left out); other stems (IMC ROIs) as they are
+    """
+    stem = re.sub(r'\.pt$', '', str(stem))
+    m = re.match(r'run_(\d+)_fov_(\d+)$', stem)
+    if m: return f'slide {m.group(1)}, FOV {m.group(2)}'
+    m = re.match(r'patient_(\d+)_label_\d+$', stem)
+    if m: return f'patient {m.group(1)}'
+    return stem
 
 def block_name(b: str) -> str:
     """own -> Own, hop1 -> 1 hop, hop2 -> 2 hops (others unchanged)

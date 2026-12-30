@@ -11,6 +11,7 @@ Layout of <out_dir>/Source Data/ (also written as <out_dir>/Source_Data.zip):
     SuppFigs/<label>/     one folder per Supplementary figure (its short label; the per-cohort figures end in
                           _cosmx / _imc / _codex)
     SuppTables/           the table behind each Supplementary table (the CSV the typeset table is built from)
+    SuppMethods/          the data behind statements of the Methods and Supplementary Methods with no table of their own (per cohort)
 
 What is included: every plotted or tabulated summary (curves, points, effect sizes, heat-map matrices) and, for the
 tissue maps, the per-cell values of the tissues drawn in the main figures (--exemplars_*). The UMAPs and the atlases of
@@ -242,7 +243,7 @@ def cps_contrasts(b: Book, D: str, min_cells: int):
 def performance_curves(b: Book, learning: dict, bins: int) -> dict:
     """Per dataset key: {"curves", "splits", "legend", "calibration"} tables of SORBET, the published methods and the
     permuted-label null, as 1_6 draws them (curve_stats: vertical average of the test folds' curves on 101-point grids,
-    folds, seeds, then repeats; SD across repeats). Missing if no learning directory is there
+    folds, seeds, then repeats; s.d. across repeats). Missing if no learning directory is there
     """
     from sklearn.metrics import roc_auc_score, average_precision_score
     R = module("1_6_report_performance.py"); S = R.S
@@ -305,10 +306,10 @@ def directions_curves(b: Book, learning_dir: str) -> pd.DataFrame:
 # main figures
 def figure1(b, a, perf):
     S1 = "1_6_report_performance.py (curve_stats), from the runs' out-of-fold predictions"
-    yield "d", lambda: b.add("Fig. 1", "d", "Fig1/Fig1d_roc_curves.csv", curve(perf, "cosmx", "roc"), "Mean ROC curve per method (101-point grid) and its SD across repeats", "outputs/CosMx/learning/", S1)
-    yield "e", lambda: b.add("Fig. 1", "e", "Fig1/Fig1e_pr_curves.csv", curve(perf, "cosmx", "pr"), "Mean precision-recall curve per method and its SD across repeats", "outputs/CosMx/learning/", S1)
+    yield "d", lambda: b.add("Fig. 1", "d", "Fig1/Fig1d_roc_curves.csv", curve(perf, "cosmx", "roc"), "Mean ROC curve per method (101-point grid) and its s.d. across repeats", "outputs/CosMx/learning/", S1)
+    yield "e", lambda: b.add("Fig. 1", "e", "Fig1/Fig1e_pr_curves.csv", curve(perf, "cosmx", "pr"), "Mean precision-recall curve per method and its s.d. across repeats", "outputs/CosMx/learning/", S1)
     yield "d, e", lambda: b.add("Fig. 1", "d, e", "Fig1/Fig1de_split_metrics.csv", need(perf, "cosmx")["splits"], "AUROC and average precision of every test fold (method, seed, repeat, fold)", "outputs/CosMx/learning/", S1)
-    yield "d, e", lambda: b.add("Fig. 1", "d, e (legends)", "Fig1/Fig1de_legend_values.csv", need(perf, "cosmx")["legend"], "Split-mean AUROC and average precision with their SD across repeats; prevalence", "outputs/CosMx/learning/", S1)
+    yield "d, e", lambda: b.add("Fig. 1", "d, e (legends)", "Fig1/Fig1de_legend_values.csv", need(perf, "cosmx")["legend"], "Split-mean AUROC and average precision with their s.d. across repeats; prevalence", "outputs/CosMx/learning/", S1)
     yield "f", lambda: b.add("Fig. 1", "f", "Fig1/Fig1f_cells.csv", cells(b, "CosMx", a.exemplars_cosmx), "Per cell of the four exemplar tissues: position, mean out-of-fold probability, subgraph weight",
                              "outputs/CosMx/heterogeneity/heterogeneity_cells.npz", "1_7_tissue_heterogeneity.py")
     yield "f", lambda: b.add("Fig. 1", "f (I, Gini, Mix.)", "Fig1/Fig1f_tissue_summaries.csv", tissues(b, "CosMx"), "Per tissue (all 47): label, best response, out-of-fold probability, Moran's I, Gini, mixing index",
@@ -323,13 +324,13 @@ def figure2(b, a, perf):
                              "Per cell type and alpha: the within-tissue contrast (rel_*: Cliff's delta, permutation p, q) and the absolute test", St + "idws_cell_types.csv", "3_1_plot_idws_embeddings.py")
     def contrasts():
         d, note = cps_contrasts(b, "CosMx", a.min_cells)
-        b.add("Fig. 2", "d (per tissue)", "Fig2/Fig2d_tissue_values.csv", d, "Per tissue, cell type and alpha: mean CPS share contrast of the type's cells against the tissue's other cells",
+        b.add("Fig. 2", "d (per tissue)", "Fig2/Fig2d_tissue_values.csv", d, "Per tissue, cell type and alpha: mean CPS contrast of the type's cells against the tissue's other cells",
               "embeddings/idw_scores.npz, statistics/cell_states_types.csv", "R_source_data.py (as 3_1's relative test)", note)
     yield "d", contrasts
     def pairs():
         d = b.csv("CosMx", "reasoning", "statistics", "neighbours_oe.csv")
         keep = d.hop.eq(1) & pd.Series(list(zip(d.center, d.neighbour)), index=d.index).isin(PRIMARY_PAIRS)
-        b.add("Fig. 2", "e", "Fig2/Fig2e_neighbors_points.csv", d[keep], "Per tissue and primary pair (one hop): observed and expected neighbors, log2 ratio", St + "neighbours_oe.csv", "4_4_regions_and_neighbours.py")
+        b.add("Fig. 2", "e", "Fig2/Fig2e_neighbors_points.csv", d[keep], "Per tissue and follow-up pair (one hop): observed and expected neighbors, log2 ratio", St + "neighbours_oe.csv", "4_4_regions_and_neighbours.py")
         t = b.csv("CosMx", "reasoning", "statistics", "neighbours_tests.csv")
         b.add("Fig. 2", "e (tests)", "Fig2/Fig2e_neighbors_tests.csv", t[t.hop.eq(1) & t.primary.eq(1)], "The four pairs: enrichment (Wilcoxon) and label (Mann-Whitney) tests", St + "neighbours_tests.csv", "4_4_regions_and_neighbours.py")
         b.add("Fig. 2", "f", "Fig2/Fig2f_all_pairs.csv", t[t.hop.eq(1)], "Every center-neighbor pair at one hop: Cliff's delta with its interval, p and q", St + "neighbours_tests.csv", "4_4_regions_and_neighbours.py")
@@ -337,8 +338,8 @@ def figure2(b, a, perf):
     def burden():
         s = b.csv("CosMx", "reasoning", "statistics", "idws_samples.csv").rename(columns={"p": "alpha", "sample": "graph"})
         s = s.merge(tissues(b, "CosMx")[["graph", "category", "oof_probability"]], on="graph", how="left").rename(columns={"category": "best_response", "frac_z_above_2": "responder_like_share"})
-        b.add("Fig. 2", "g", "Fig2/Fig2g_responder_like_share.csv", s, "Per tissue and alpha: share of cells with CPS z > 2 (the panel uses alpha 10), best response", St + "idws_samples.csv", "3_1_plot_idws_embeddings.py")
-        b.add("Fig. 2", "g (tests)", "Fig2/Fig2g_tests.csv", b.csv("CosMx", "reasoning", "statistics", "regions_tests.csv"), "Tests of the responder-like share (primary: SD against PD)", St + "regions_tests.csv", "4_4_regions_and_neighbours.py")
+        b.add("Fig. 2", "g", "Fig2/Fig2g_responder_like_share.csv", s, "Per tissue and alpha: proportion of cells with CPS z > 2 (the panel uses alpha 10), best response", St + "idws_samples.csv", "3_1_plot_idws_embeddings.py")
+        b.add("Fig. 2", "g (tests)", "Fig2/Fig2g_tests.csv", b.csv("CosMx", "reasoning", "statistics", "regions_tests.csv"), "Tests of the responder-like proportion (main test: SD against PD)", St + "regions_tests.csv", "4_4_regions_and_neighbours.py")
     yield "g", burden
     def regions():
         g = b.csv("CosMx", "reasoning", "statistics", "regions_graphs.csv"); col = f'region_cells_p{ALPHA_MAIN["cosmx"]}'
@@ -373,13 +374,13 @@ def niche_tables(b, D, k, fig, folder, panels, letters={}):
         t = pd.DataFrame({"graph": np.repeat(obs.index.values, K), "label": np.repeat(z["labels"], K), "niche_type": np.tile(cols, len(obs)),
                           "cells": np.repeat(obs.sum(1).values, K), "observed_cells": obs.values.ravel(), "expected_cells": exp.values.ravel()})
         t["share_of_cells"] = t.observed_cells / t.cells
-        b.add(fig, panels["abundance"] + " (per tissue)", f'{folder}{letters.get("abundance", "")}_tissue_values.csv', t, "Per tissue and niche type: cells, share of the tissue's cells, and the count expected from its cell types placed at random",
+        b.add(fig, panels["abundance"] + " (per tissue)", f'{folder}{letters.get("abundance", "")}_tissue_values.csv', t, "Per tissue and niche type: cells, proportion of the tissue's cells, and the count expected from its cell types placed at random",
               "embeddings/niches_types.npz (niche, expected)", "4_1_niches.py")
     yield named(f'{fig} {panels["abundance"]}', abundance)
     if "composition" in panels:
         def composition():
             r = b.csv(D, "reasoning", "statistics", "niche_response_types.csv")
-            b.add(fig, panels["composition"], f'{folder}{letters.get("composition", "")}_composition.csv', r[r.family == "composition"], "Per niche type and center cell type: Cliff's delta of the type's share among the niche's center cells, p, q", St + "niche_response_types.csv", "4_2_niche_response.py")
+            b.add(fig, panels["composition"], f'{folder}{letters.get("composition", "")}_composition.csv', r[r.family == "composition"], "Per niche type and center cell type: Cliff's delta of the type's proportion among the niche's center cells, p, q", St + "niche_response_types.csv", "4_2_niche_response.py")
             b.add(fig, panels["composition"] + " (omnibus)", f'{folder}{letters.get("composition", "")}_composition_omnibus.csv', b.csv(D, "reasoning", "statistics", "niche_composition_types.csv"), "Per niche type: PERMANOVA pseudo-F, p, q, selection", St + "niche_composition_types.csv", "4_2_niche_response.py")
         yield named(f'{fig} {panels["composition"]}', composition)
     if "markers" in panels:
@@ -407,36 +408,36 @@ def scca_tables(b, D, fig, folder, panels, letters={}):
     St = f'outputs/{D}/reasoning/statistics/'
     yield named(f'{fig} {panels["moran"]}', lambda: b.add(fig, panels["moran"], f'{folder}{letters.get("moran", "")}_moran.csv', b.csv(D, "reasoning", "statistics", "scca_moran.csv"), "Per component and tissue (scope graph) and pooled (scope overall): Moran's I of the cell-side variate, and I expected from the cell-type layout", St + "scca_moran.csv", "5_8_scca_spatial_character.py"))
     yield named(f'{fig} {panels["correlogram"]}', lambda: b.add(fig, panels["correlogram"], f'{folder}{letters.get("correlogram", "")}_correlogram.csv', b.csv(D, "reasoning", "statistics", "scca_correlogram.csv"), "Per component, tissue and lag: graph distance, Moran's I, domain size", St + "scca_correlogram.csv", "5_8_scca_spatial_character.py"))
-    yield named(f'{fig} {panels["hotspots"]}', lambda: b.add(fig, panels["hotspots"], f'{folder}{letters.get("hotspots", "")}_hotspot_shares.csv', b.csv(D, "reasoning", "statistics", "scca_lisa.csv"), "Per component and tissue: share of cells in positive-pole hotspots, negative-pole hotspots and spatial outliers", St + "scca_lisa.csv", "5_8_scca_spatial_character.py"))
-    yield named(f'{fig} {panels["hotspots"]} (tests)', lambda: b.add(fig, panels["hotspots"] + " (tests)", f'{folder}{letters.get("hotspots", "")}_spatial_tests.csv', b.csv(D, "reasoning", "statistics", "scca_spatial_tests.csv"), "Label tests of the hotspot shares, outliers, Moran's I and domain sizes", St + "scca_spatial_tests.csv", "5_8_scca_spatial_character.py"))
+    yield named(f'{fig} {panels["hotspots"]}', lambda: b.add(fig, panels["hotspots"], f'{folder}{letters.get("hotspots", "")}_hotspot_shares.csv', b.csv(D, "reasoning", "statistics", "scca_lisa.csv"), "Per component and tissue: proportion of cells in positive-pole hotspots, negative-pole hotspots and spatial outliers", St + "scca_lisa.csv", "5_8_scca_spatial_character.py"))
+    yield named(f'{fig} {panels["hotspots"]} (tests)', lambda: b.add(fig, panels["hotspots"] + " (tests)", f'{folder}{letters.get("hotspots", "")}_spatial_tests.csv', b.csv(D, "reasoning", "statistics", "scca_spatial_tests.csv"), "Label tests of the hotspot proportions, outliers, Moran's I and domain sizes", St + "scca_spatial_tests.csv", "5_8_scca_spatial_character.py"))
 
 def figure4(b, a, perf):
     St = "outputs/CosMx/reasoning/statistics/"
     yield "b", lambda: b.add("Fig. 4", "b (gene sets)", "Fig4/Fig4b_gene_sets.csv", b.csv("CosMx", "reasoning", "statistics", "scca_component_sets.csv"), "Per pole and gene set: NES, q against the gene null (q) and the spatial null (q_scca)", St + "scca_component_sets.csv", "5_7_scca_component_summary.py")
     yield "b", lambda: b.add("Fig. 4", "b (categories)", "Fig4/Fig4b_categories.csv", b.csv("CosMx", "reasoning", "statistics", "scca_component_categories.csv"), "Per pole and gene category: genes in the pole and the panel, observed / expected ratio, p, q", St + "scca_component_categories.csv", "5_7_scca_component_summary.py")
-    yield "b", lambda: b.add("Fig. 4", "b (carried by)", "Fig4/Fig4b_cell_types.csv", b.csv("CosMx", "reasoning", "statistics", "scca_component_cells.csv"), "Per component and cell type (or niche type): mean within-tissue score in SD", St + "scca_component_cells.csv", "5_7_scca_component_summary.py")
+    yield "b", lambda: b.add("Fig. 4", "b (carried by)", "Fig4/Fig4b_cell_types.csv", b.csv("CosMx", "reasoning", "statistics", "scca_component_cells.csv"), "Per component and cell type (or niche type): mean within-tissue score in s.d.", St + "scca_component_cells.csv", "5_7_scca_component_summary.py")
     yield "b", lambda: b.add("Fig. 4", "b (names)", "Fig4/Fig4b_poles.csv", b.csv("CosMx", "reasoning", "statistics", "scca_component_summary.csv"), "Per pole: assigned name and rule, technical flag, top genes", St + "scca_component_summary.csv", "5_7_scca_component_summary.py")
     for fn in scca_tables(b, "CosMx", "Fig. 4", "Fig4/Fig4", {"moran": "c", "correlogram": "e", "hotspots": "f"}, {"moran": "c", "correlogram": "e", "hotspots": "f"}): yield "c, e, f", fn
     yield "d", lambda: b.add("Fig. 4", "d", "Fig4/Fig4d_cells.csv", with_xy(b, "CosMx", hotspot_cells(b, "CosMx", [a.hotspot_tissue], kept_components(b, "CosMx"))),
                              "Per cell of the partial-response exemplar: position and local Moran class per component", St + "scca_lisa.npz", "5_8_scca_spatial_character.py")
     yield "g", lambda: b.add("Fig. 4", "g", "Fig4/Fig4g_roc_curves.csv", directions_curves(b, a.learning.get("cosmx", os.path.join(a.outputs, "CosMx", "learning"))),
-                             "Mean ROC curve of each refit (every marker, sCCA, PCA, each random draw) and its SD across repeats", "outputs/CosMx/learning/ (scca_directions_cosmx_*)", "5_9_scca_directions.py (split_mean_roc)")
-    yield "g", lambda: b.add("Fig. 4", "g (legend)", "Fig4/Fig4g_auroc.csv", b.csv("CosMx", "reasoning", "scca_directions", "scca_directions.csv"), "Per input set: split-mean AUROC, SD, pooled AUROC with its interval", "outputs/CosMx/reasoning/scca_directions/scca_directions.csv", "5_9_scca_directions.py")
+                             "Mean ROC curve of each refit (every marker, sCCA, PCA, each random draw) and its s.d. across repeats", "outputs/CosMx/learning/ (scca_directions_cosmx_*)", "5_9_scca_directions.py (split_mean_roc)")
+    yield "g", lambda: b.add("Fig. 4", "g (legend)", "Fig4/Fig4g_auroc.csv", b.csv("CosMx", "reasoning", "scca_directions", "scca_directions.csv"), "Per input set: split-mean AUROC, s.d., pooled AUROC with its interval", "outputs/CosMx/reasoning/scca_directions/scca_directions.csv", "5_9_scca_directions.py")
 
 def figure5(b, a, perf):
     S1 = "1_6_report_performance.py (curve_stats), from the runs' out-of-fold predictions"
     for ds, D, pn in (("imc", "IMC", "a"), ("codex", "CODEX", "b")):
-        yield pn, (lambda ds=ds, D=D, pn=pn: b.add("Fig. 5", pn, f'Fig5/Fig5{pn}_roc_pr_curves.csv', need(perf, ds)["curves"], "Mean ROC and precision-recall curves per method and their SD across repeats", f'outputs/{D}/learning/', S1))
+        yield pn, (lambda ds=ds, D=D, pn=pn: b.add("Fig. 5", pn, f'Fig5/Fig5{pn}_roc_pr_curves.csv', need(perf, ds)["curves"], "Mean ROC and precision-recall curves per method and their s.d. across repeats", f'outputs/{D}/learning/', S1))
         yield pn, (lambda ds=ds, D=D, pn=pn: b.add("Fig. 5", pn, f'Fig5/Fig5{pn}_split_metrics.csv', need(perf, ds)["splits"], "AUROC and average precision of every test fold", f'outputs/{D}/learning/', S1))
-        yield pn, (lambda ds=ds, D=D, pn=pn: b.add("Fig. 5", pn + " (legends)", f'Fig5/Fig5{pn}_legend_values.csv', need(perf, ds)["legend"], "Split-mean AUROC and average precision with their SD across repeats", f'outputs/{D}/learning/', S1))
+        yield pn, (lambda ds=ds, D=D, pn=pn: b.add("Fig. 5", pn + " (legends)", f'Fig5/Fig5{pn}_legend_values.csv', need(perf, ds)["legend"], "Split-mean AUROC and average precision with their s.d. across repeats", f'outputs/{D}/learning/', S1))
     yield "c", lambda: b.add("Fig. 5", "c", "Fig5/Fig5c_ladder.csv", b.csv("report", "figure5", "ladder_imc.csv"),
-                             "NSCLC, per model: what it keeps of the tissue, split-mean AUROC, SE over repeats (performance rows) and p with its test (sensitivity and control rows)",
+                             "NSCLC, per model: what it keeps of the tissue, split-mean AUROC, s.e. over repeats (sensitivity rows: recomputed from the runs; se_source) and p with its test (sensitivity and control rows)",
                              "outputs/report/performance.csv, ablation_forest.csv, controls.csv", "figures/fig5c_hypothesis_ladder.py")
     yield "d", lambda: b.add("Fig. 5", "d (niche types)", "Fig5/Fig5d_niche_cells.csv", with_xy(b, "IMC", niche_cells(b, "IMC", a.exemplars_imc)),
                              "NSCLC, per cell of the two exemplar ROIs: position, center cell type, niche type", "embeddings/niches_types.npz", "4_1_niches.py (maps: 4_5_niche_maps.py)")
     yield "d", lambda: b.add("Fig. 5", "d (out of fold)", "Fig5/Fig5d_cells.csv", cells(b, "IMC", a.exemplars_imc),
                              "NSCLC, per cell of the two exemplar ROIs: position, mean out-of-fold probability, subgraph weight", "outputs/IMC/heterogeneity/heterogeneity_cells.npz", "1_7_tissue_heterogeneity.py")
-    yield "e", lambda: b.add("Fig. 5", "e", "Fig5/Fig5e_scca_cell_types.csv", b.csv("IMC", "reasoning", "statistics", "scca_component_cells.csv"), "NSCLC, per component and cell type: mean within-tissue score in SD", "outputs/IMC/reasoning/statistics/scca_component_cells.csv", "5_7_scca_component_summary.py")
+    yield "e", lambda: b.add("Fig. 5", "e", "Fig5/Fig5e_scca_cell_types.csv", b.csv("IMC", "reasoning", "statistics", "scca_component_cells.csv"), "NSCLC, per component and cell type: mean within-tissue score in s.d.", "outputs/IMC/reasoning/statistics/scca_component_cells.csv", "5_7_scca_component_summary.py")
     yield "e", lambda: b.add("Fig. 5", "e (names)", "Fig5/Fig5e_poles.csv", b.csv("IMC", "reasoning", "statistics", "scca_component_summary.csv"), "NSCLC, per pole: assigned name, top markers", "outputs/IMC/reasoning/statistics/scca_component_summary.csv", "5_7_scca_component_summary.py")
     for fn in niche_tables(b, "CODEX", "codex", "Fig. 5", "Fig5/Fig5f", {"centroids": "f (niche types)", "centers": "f (right)", "abundance": "f (left)"}): yield "f", fn
     yield "g", lambda: b.add("Fig. 5", "g", "Fig5/Fig5g_cells.csv", with_xy(b, "CODEX", niche_cells(b, "CODEX", a.exemplars_codex)), "CRC, per cell of the three patients: position, center cell type, niche type", "embeddings/niches_types.npz", "4_1_niches.py")
@@ -447,10 +448,10 @@ def table1(b, a, perf):
         d = b.csv("report", "performance.csv"); d = d[d.role.isin(["reference", "published"])].copy()
         best = d[d.role == "published"].groupby("dataset").auroc.transform("max")
         d["best_published"] = 0; d.loc[best.index, "best_published"] = (d.loc[best.index, "auroc"] == best).astype(int)
-        b.add("Table 1", "classification rows", "Table1/Table1_classification.csv", d, "SORBET and the published methods per cohort: every reported metric with its SE or interval; best_published marks the method named in the table",
+        b.add("Table 1", "classification rows", "Table1/Table1_classification.csv", d, "SORBET and the published methods per cohort: every reported metric with its s.e. or interval; best_published marks the method named in the table",
               "outputs/report/performance.csv", "1_6_report_performance.py")
     yield "classification", classification
-    yield "reasoning", lambda: b.skip("Table 1", "reasoning rows", "see Fig2d, Fig3c, Fig3d, Fig4b, Fig5e, Fig5f files and Supplementary Tables cps_sample_<cohort>, cps_diagnostic_imc and evidence_niche_<cohort>", "The leading pattern of each reasoning analysis is read from the panel files of Figs 2-5 and the per-cohort Supplementary tables")
+    yield "reasoning", lambda: b.skip("Table 1", "reasoning rows", "see Fig2d, Fig3c, Fig3d, Fig4b, Fig5e, Fig5f files and Supplementary Tables cps_sample_<cohort>, SuppMethods/cps_diagnostic_<cohort> and evidence_niche_<cohort>", "The leading pattern of each reasoning analysis is read from the panel files of Figs 2-5 and the per-cohort Supplementary tables")
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Supplementary figures and tables
@@ -474,8 +475,8 @@ def supp_figures(b, a, perf):
     yield copy(b, "Supplementary Fig. clinical", "", F + "clinical/clinical_cosmx.csv", R + ("clinical_cosmx.csv",), "Per patient: label, out-of-fold probability, slide, best response (the clinical covariates only with --clinical_covariates)", "1_8_clinical_confounding.py")
     S1 = "1_6_report_performance.py (curve_stats / reliability), from the runs' out-of-fold predictions"
     for D, k, _ in COHORTS:
-        yield named(f'Supplementary Fig. rocpr {k}', lambda D=D, k=k: b.add("Supplementary Fig. rocpr", k, f'{F}rocpr/roc_pr_curves_{k}.csv', need(perf, k)["curves"], "Mean ROC and precision-recall curves per method and their SD across repeats", f'outputs/{D}/learning/', S1))
-        yield named(f'Supplementary Fig. rocpr {k} (legends)', lambda D=D, k=k: b.add("Supplementary Fig. rocpr", k + " (legends)", f'{F}rocpr/legend_values_{k}.csv', need(perf, k)["legend"], "Split-mean AUROC and average precision with their SD across repeats", f'outputs/{D}/learning/', S1))
+        yield named(f'Supplementary Fig. rocpr {k}', lambda D=D, k=k: b.add("Supplementary Fig. rocpr", k, f'{F}rocpr/roc_pr_curves_{k}.csv', need(perf, k)["curves"], "Mean ROC and precision-recall curves per method and their s.d. across repeats", f'outputs/{D}/learning/', S1))
+        yield named(f'Supplementary Fig. rocpr {k} (legends)', lambda D=D, k=k: b.add("Supplementary Fig. rocpr", k + " (legends)", f'{F}rocpr/legend_values_{k}.csv', need(perf, k)["legend"], "Split-mean AUROC and average precision with their s.d. across repeats", f'outputs/{D}/learning/', S1))
         yield named(f'Supplementary Fig. calibration {k}', lambda D=D, k=k: b.add("Supplementary Fig. calibration", k, f'{F}calibration/calibration_bins_{k}.csv', need(perf, k)["calibration"], f'Per method and bin ({a.cal_bins} equal-width bins of the pooled out-of-fold probabilities): mean predicted, observed fraction, Wilson 95% interval', f'outputs/{D}/learning/', S1))
     yield copy(b, "Supplementary Figs. forest1, forest2", "", F + "forest/ablation_forest.csv", R + ("ablation_forest.csv",), "Per variant and cohort: AUROC, difference from the reference with its interval, p, wins / ties / losses", "1_10_ablation_figure.py")
     yield copy(b, "Supplementary Fig. overfitting", "", F + "overfitting/overfitting.csv", R + ("overfitting.csv",), "Per variant: training and test AUROC and log loss, their gap, parameters", "1_9_overfitting.py")
@@ -497,9 +498,9 @@ def supp_figures(b, a, perf):
         yield (lambda k=k: b.skip(f'Supplementary Fig. representation_{k}', "UMAPs", "deposit", "UMAPs of the subgraph embeddings and the cell niches", "embeddings/*_dimred_coords.npz", "2_3"))
         yield (lambda k=k: b.skip(f'Supplementary Figs. cps_sweep_{k}, cps_atlas_{k}', "", "deposit", "CPS z of every cell on the UMAP and on every tissue, per alpha", "embeddings/idw_scores.npz", "3_1, 3_2"))
         for f, desc in (("idws_cell_types", "Per cell type and alpha: absolute and within-tissue (rel_*) tests"), ("idws_niche_types", "Per niche type and alpha: the same tests"),
-                        ("idws_samples", "Per tissue and alpha: mean CPS, mean z, shares with |z| > 2, excess"), ("idws_sample_level", "Per alpha: AUROC of the tissues' excess, permutation p")):
+                        ("idws_samples", "Per tissue and alpha: mean CPS, mean z, proportions with |z| > 2, excess"), ("idws_sample_level", "Per alpha: AUROC of the tissues' excess, permutation p")):
             yield copy(b, f'Supplementary Fig. cps_types{tag}', f, f'{F}cps_types{tag}/{f.replace("idws", "cps")}.csv', St + (f + ".csv",), desc, "3_1_plot_idws_embeddings.py")
-        # the CPS without the head weights and the TCN gene-set enrichment are melanoma-only SI items (si_dataset_block.tex
+        # the CPS without the linear-layer weights and the TCN gene-set enrichment are melanoma-only SI items (si_dataset_block.tex
         # \ifcosmx): the sensitivity run is CosMx's (REPRODUCE stage 3), and 4_3 runs GSEA for gene panels only
         for f in (("idws_cell_types_standardized", "idws_niche_types_standardized") if k == "cosmx" else ()):
             yield copy(b, f'Supplementary Fig. cps_sensitivity{tag}', f, f'{F}cps_sensitivity{tag}/{f.replace("idws", "cps").replace("standardized", "no_head_weights")}.csv', St + (f + ".csv",),
@@ -511,15 +512,15 @@ def supp_figures(b, a, perf):
         yield copy(b, f'Supplementary Fig. scca_null{tag}', "", f'{F}scca_null{tag}/scca_null.csv', St + ("scca_null.csv",), "Per component: held-out canonical correlation against the spatial permutation null, stability, kept", "5_2_fit_sparse_cca_combined.py")
         yield (lambda k=k: b.skip(f'Supplementary Fig. scca_maps_{k}', "", "deposit", "Cell-side variate of every component on the tissues, per cell", "statistics/scca_variates.npz", "5_3"))
         for fn in scca_tables(b, D, f'Supplementary Fig. scca_spatial{tag}', f'{F}scca_spatial{tag}/scca', {"moran": "Moran's I", "correlogram": "correlograms", "hotspots": "hotspots"}): yield fn
-        for f, desc in (("attribution_markers", "Per marker: head weight and mean contribution per hop block"), ("attribution_graph_blocks", "Per tissue: contribution of each hop block"),
+        for f, desc in (("attribution_markers", "Per marker: linear-layer weight and mean contribution per hop block"), ("attribution_graph_blocks", "Per tissue: contribution of each hop block"),
                         ("attribution_stability", "Stability of the attributions over the cross-validation fits"), ("attribution_stability_markers", "Per marker: stability over the fits"),
                         ("marker_concordance", "Per pair of marker readouts: Spearman correlation, top-k overlap, sign agreement")):
             yield copy(b, f'Supplementary Fig. attributions{tag}', f, f'{F}attributions{tag}/{f}.csv', St + (f + ".csv",), desc, "3_4, 3_5, 5_5")
     St = ("CosMx", "reasoning", "statistics")
     yield copy(b, "Supplementary Fig. neighbours_cosmx", "per tissue", F + "neighbours_cosmx/neighbours_oe.csv", St + ("neighbours_oe.csv",), "Per tissue, hop and center-neighbor pair: observed and expected neighbors, log2 ratio", "4_4_regions_and_neighbours.py")
     yield copy(b, "Supplementary Fig. neighbours_cosmx", "tests", F + "neighbours_cosmx/neighbours_tests.csv", St + ("neighbours_tests.csv",), "Per hop and pair: enrichment and label tests", "4_4_regions_and_neighbours.py")
-    yield copy(b, "Supplementary Fig. regions_cosmx", "per tissue", F + "regions_cosmx/regions_graphs.csv", St + ("regions_graphs.csv",), "Per tissue: responder-like cells and share per alpha, their weight share and contribution, the prediction with and without them", "4_4_regions_and_neighbours.py")
-    yield copy(b, "Supplementary Fig. regions_cosmx", "tests", F + "regions_cosmx/regions_tests.csv", St + ("regions_tests.csv",), "Tests of the responder-like share and its effect on the predictions", "4_4_regions_and_neighbours.py")
+    yield copy(b, "Supplementary Fig. regions_cosmx", "per tissue", F + "regions_cosmx/regions_graphs.csv", St + ("regions_graphs.csv",), "Per tissue: responder-like cells and their proportion per alpha, their weight proportion and contribution, the prediction with and without them", "4_4_regions_and_neighbours.py")
+    yield copy(b, "Supplementary Fig. regions_cosmx", "tests", F + "regions_cosmx/regions_tests.csv", St + ("regions_tests.csv",), "Tests of the responder-like proportion and its effect on the predictions", "4_4_regions_and_neighbours.py")
     yield copy(b, "Supplementary Fig. scca_enrichment_cosmx", "", F + "scca_enrichment_cosmx/scca_enrichment.csv", St + ("scca_enrichment.csv",), "Per component and gene set: enrichment on the cell-side loadings", "5_4_scca_gene_set_enrichment.py")
     def other_hotspots():
         gs = [g for g in a.exemplars_cosmx if g != a.hotspot_tissue]
@@ -540,13 +541,13 @@ SUPP_TABLES = [
     ("power_summary", "report/power_summary.csv", "1_12"), ("power_comparisons", "report/power_comparisons.csv", "1_12"),
     ("cell_states_<k>", "<D>/reasoning/statistics/cell_states_types_summary.csv", "4_0"), ("cps_sample_<k>", "<D>/reasoning/statistics/idws_sample_level.csv", "3_1"),
     ("cps_cell_types_<k>", "<D>/reasoning/statistics/idws_cell_types.csv", "3_1"), ("cps_niche_types_<k>", "<D>/reasoning/statistics/idws_niche_types.csv", "3_1"),
+    ("cps_oof_<k>", "<D>/reasoning/statistics/cps_out_of_fold.csv", "3_7"),
     ("cps_sensitivity_cosmx", "CosMx/reasoning/statistics/idws_cell_types_standardized.csv", "3_1"), ("exemplars_cosmx", "CosMx/reasoning/statistics/idws_exemplars.csv", "4_4"),
     ("neighbours_cosmx", "CosMx/reasoning/statistics/neighbours_tests.csv", "4_4"), ("regions_cosmx", "CosMx/reasoning/statistics/regions_tests.csv", "4_4"),
     ("robustness_cosmx", "CosMx/reasoning/statistics/robustness.csv", "4_4"), ("mixed_evidence_cosmx", "CosMx/reasoning/statistics/mixed_evidence_tests.csv", "4_6"),
     ("mixed_evidence_cosmx_states", "CosMx/reasoning/statistics/mixed_evidence_states.csv", "4_6"), ("mixed_evidence_cosmx_graphs", "CosMx/reasoning/statistics/mixed_evidence_graphs.csv", "4_6"),
     ("islands_cosmx", "CosMx/reasoning/statistics/islands_tests.csv", "4_6"), ("continuum_cosmx", "CosMx/reasoning/statistics/continuum_tests.csv", "4_6"),
     ("continuum_cosmx_graphs", "CosMx/reasoning/statistics/continuum_graphs.csv", "4_6"), ("prediction_classes_cosmx", "CosMx/reasoning/statistics/prediction_classes_tests.csv", "4_6"),
-    ("tcn_families_<k>", "<D>/reasoning/statistics/niche_response_types_families.csv", "4_2"), ("tcn_stability_<k>", "<D>/reasoning/statistics/niche_stability_types.csv", "4_1"),
     ("tcn_abundance_<k>", "<D>/reasoning/statistics/niche_response_types.csv", "4_2"), ("tcn_composition_<k>", "<D>/reasoning/statistics/niche_composition_types.csv", "4_2"),
     ("tcn_marker_groups_<k>", "<D>/reasoning/statistics/niche_markers_types_groups.csv", "4_3"),
     ("scca_selection_<k>", "<D>/reasoning/statistics/scca_null.csv", "5_2"), ("scca_loadings_<k>", "<D>/reasoning/statistics/scca_loadings_x.csv", "5_3"),
@@ -554,12 +555,31 @@ SUPP_TABLES = [
     ("scca_spatial_<k>", "<D>/reasoning/statistics/scca_spatial_tests.csv", "5_8"), ("scca_spatial_<k>_moran", "<D>/reasoning/statistics/scca_moran.csv", "5_8"),
     ("scca_directions_cosmx", "CosMx/reasoning/scca_directions/scca_directions.csv", "5_9"), ("scca_directions_cosmx_comparison", "CosMx/reasoning/scca_directions/scca_directions_comparison.csv", "5_9"),
     ("marker_concordance_<k>", "<D>/reasoning/statistics/marker_concordance.csv", "5_5"),
-    ("evidence_niche_<k>", "<D>/reasoning/statistics/evidence_by_niche_types.csv", "4_8"), ("evidence_scca_imc", "IMC/reasoning/statistics/evidence_scca_alignment.csv", "4_8"),
-    ("cps_diagnostic_imc", "IMC/reasoning/statistics/cps_diagnostic_summary.csv", "3_6"), ("cps_diagnostic_imc_tissues", "IMC/reasoning/statistics/cps_diagnostic_tissues.csv", "3_6"),
-    ("tcn_markers_imc", "IMC/reasoning/statistics/niche_markers_types.csv", "4_3"),
+    ("evidence_niche_<k>", "<D>/reasoning/statistics/evidence_by_niche_types.csv", "4_8"),
+    ("tcn_markers_<k>", "<D>/reasoning/statistics/niche_markers_types.csv", "4_3"),  # every cohort (2026-12-20): the marker tests behind tcn_marker_groups_<k>
     ("core_scores_codex", "CODEX/reasoning/statistics/core_scores.csv", "4_10"), ("core_tests_codex", "CODEX/reasoning/statistics/core_tests.csv", "4_10"),
-    ("nk_location_cosmx", "CosMx/reasoning/statistics/state_location_NK.csv", "4_9"), ("nk_location_cosmx_tissues", "CosMx/reasoning/statistics/state_location_NK_tissues.csv", "4_9"),
 ]
+
+# the data behind statements of the Methods and Supplementary Methods that have no table of their own (2026-12-20: the
+# CPS diagnostic, formerly an IMC-only Supplementary Table, now per cohort; the TCN families and the K stability, formerly
+# Supplementary Tables, dissolved into the Methods and the TCN tables)
+_CPS = "The data behind a statement of the Supplementary Methods (secondary analyses: does the CPS map keep the model's score?)"
+SUPP_METHODS = [
+    ("cps_diagnostic_<k>", "<D>/reasoning/statistics/cps_diagnostic_summary.csv", "3_6", _CPS),
+    ("cps_diagnostic_<k>_tissues", "<D>/reasoning/statistics/cps_diagnostic_tissues.csv", "3_6", _CPS),
+    ("tcn_families_<k>", "<D>/reasoning/statistics/niche_response_types_families.csv", "4_2",
+     "The TCN test families: discoveries per family against the permuted-label null and across the k-means seeds (summarized in the TCN Supplementary Tables)"),
+    ("tcn_stability_<k>", "<D>/reasoning/statistics/niche_stability_types.csv", "4_1",
+     "The stability of the TCN clustering per number of niche types K (adjusted Rand index across seeds; the choice of K in Methods 4.6.3)"),
+    ("evidence_scca_<k>", "<D>/reasoning/statistics/evidence_scca_alignment.csv", "4_8",
+     "The within-tissue correlation of each sCCA component score with the out-of-fold score, by label and in the core niche type (formerly an IMC-only Supplementary Table)"),
+]
+
+def supp_methods(b, a, perf):
+    for label, src, script, desc in SUPP_METHODS:
+        for D, k, _ in COHORTS:
+            lab, s = label.replace("<k>", k), src.replace("<D>", D)
+            yield copy(b, f'Methods {lab}', "", f'SuppMethods/{lab}.csv', tuple(s.split("/")), desc, script)
 
 def supp_tables(b, a, perf):
     for label, src, script in SUPP_TABLES:
@@ -611,7 +631,7 @@ def main(argv=None):
     p.add_argument("--learning_dir", nargs='*', default=[], help="DATASET=PATH overrides of the learning directories (imc, cosmx, codex; default outputs/<D>/learning/)")
     p.add_argument("--exemplars_cosmx", nargs='+', default=["run_5612_fov_25", "run_5612_fov_6", "run_5612_fov_26", "run_5612_fov_23"], help="The tissues of Figs 1f, 2c, 3g (PD, SD, PR, CR)")
     p.add_argument("--hotspot_tissue", default="run_5612_fov_26", help="The tissue of Fig 4d")
-    p.add_argument("--exemplars_imc", nargs='+', default=["ROI009_S08_8134", "ROI002_S10_16106"], help="The ROIs of Fig 5d (DCB, NDB): the correctly classified tissues nearest their label's median tumor-core share")
+    p.add_argument("--exemplars_imc", nargs='+', default=["ROI009_S08_8134", "ROI002_S10_16106"], help="The ROIs of Fig 5d (DCB, NDB): the correctly classified tissues nearest their label's median tumor-core proportion")
     p.add_argument("--exemplars_codex", nargs='+', default=["patient_7_label_0", "patient_13_label_1", "patient_17_label_1"], help="The patients of Figs 5g, h")
     p.add_argument("--min_cells", type=int, default=20, help="3_1's --min_cells (cells of a type and of the rest for a tissue to enter the CPS contrast)")
     p.add_argument("--min_region_cells", type=int, default=20, help="Responder-like cells for a non-responder tissue to be drawn in Fig 2h")
@@ -646,6 +666,7 @@ def build_tree(a, root):
         for panel, fn in items(b, a, perf): run(f'{name} {panel}', fn)
     for fn in supp_figures(b, a, perf): run("Supplementary figure", fn)
     for fn in supp_tables(b, a, perf): run("Supplementary table", fn)
+    for fn in supp_methods(b, a, perf): run("Supplementary Methods", fn)
     index = pd.DataFrame(b.rows)
     index.to_csv(os.path.join(root, "README.csv"), index=False)
     with open(os.path.join(root, "README.txt"), "w") as f: f.write(README + clinical_note(index, a.clinical_covariates))

@@ -43,8 +43,8 @@ def plot_niche_types(centroids, features, names, states, niche, fpath):
     for h in range(1, nh): axes[0].axvline(h * len(names) - 0.5, color='w', lw=1.5)
     axes[0].set_xticks(range(nF)); axes[0].set_xticklabels([f'{state_name(f.split("|")[0])} ({block_name(f.split("|")[1]).lower()})' for f in features], rotation=90, fontsize=6)
     axes[0].set_yticks(range(k)); axes[0].set_yticklabels([f'N{j}' for j in range(k)], fontsize=7)
-    axes[0].set_title('Niche centroids (state fraction per ring)', fontsize=9)
-    cb = fig.colorbar(im, ax=axes[0], fraction=0.025, pad=0.01); cb.set_label('State fraction', fontsize=7); cb.ax.tick_params(labelsize=6)
+    axes[0].set_title('Niche centroids (cell-type fraction per ring)', fontsize=9)
+    cb = fig.colorbar(im, ax=axes[0], fraction=0.025, pad=0.01); cb.set_label('Cell-type fraction', fontsize=7); cb.ax.tick_params(labelsize=6)
     P = np.array([[np.mean(states[niche == j] == s) if np.any(niche == j) else 0 for s in allst] for j in range(k)])
     col = category_colors(allst); left = np.zeros(k)
     for j, s in enumerate(allst):
@@ -52,7 +52,7 @@ def plot_niche_types(centroids, features, names, states, niche, fpath):
     frame(axes[1]); axes[1].grid(axis='y', visible=False)
     axes[1].set_ylim(k - 0.5, -0.5); axes[1].set_xlim(0, 1); axes[1].set_yticks(range(k)); axes[1].set_yticklabels([f'N{j}' for j in range(k)], fontsize=7)
     axes[1].tick_params(axis='x', labelsize=7); axes[1].set_xlabel('Fraction of the niche type\'s cells', fontsize=7)
-    axes[1].set_title('Center states', fontsize=9)
+    axes[1].set_title('Center cell types', fontsize=9)
     rows = max(int((0.4 * k + 2.2) / 0.17), 1)
     axes[1].legend(fontsize=7, loc='upper left', bbox_to_anchor=(1.02, 1), frameon=False, ncol=int(np.ceil(len(allst) / rows)),
                    handlelength=1, handleheight=0.8, borderaxespad=0)

@@ -65,7 +65,7 @@ def main(a):
     yt = ax[0].get_ylim()[1]
     ax[0].axvline(mu[i], color=DARK_GREY, lw=0.8, ls='--')
     ax[0].annotate('', xy=(mu[i] - sd[i], 0.9 * yt), xytext=(mu[i] + sd[i], 0.9 * yt), arrowprops=dict(arrowstyle='<->', color=DARK_GREY, lw=0.8))
-    ax[0].text(mu[i], 0.94 * yt, 'null mean ± SD', ha='center', va='bottom', fontsize=6.5, color=DARK_GREY)
+    ax[0].text(mu[i], 0.94 * yt, 'null mean ± s.d.', ha='center', va='bottom', fontsize=6.5, color=DARK_GREY)
     c = COLOR[1] if z[i] > 0 else COLOR[0]
     ax[0].axvline(score[i], color=c, lw=1.8)
     ax[0].text(score[i], 0.55 * yt, f'  observed\n  z = {z[i]:+.1f}', color=c, fontsize=7, ha='left' if score[i] < hi else 'right', va='center')
@@ -86,7 +86,7 @@ def main(a):
     for v in (-2, 2): ax[2].axvline(v, color=DARK_GREY, lw=0.8, ls=':')
     ax[2].axvline(0, color=DARK_GREY, lw=0.6)
     ax[2].set_xlabel('CPS z (clipped at ±6)', fontsize=7.5); ax[2].set_ylabel('Cells', fontsize=7.5)
-    ax[2].set_title(f'z = (score − null mean) / null SD', fontsize=8)
+    ax[2].set_title(f'z = (score − null mean) / null s.d.', fontsize=8)
     for x in ax: frame(x); x.tick_params(labelsize=6.5)
     fig.suptitle(f'{a.graph} ({names[lab]}), α = {a.p:g}, {a.n_perm} permutations', fontsize=8.5, y=1.04)
     os.makedirs(a.out_dir, exist_ok=True)

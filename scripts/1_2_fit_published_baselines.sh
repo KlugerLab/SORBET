@@ -13,6 +13,7 @@
 #   CPU_WORKERS CPU method jobs run at once (default: cores / 8, at least 1); they run alongside the GPU jobs
 #   THREADS     CPU threads per job (default: cores / (GPU slots + CPU_WORKERS), at most 64); Augur's --n_threads too
 #   ARGS_<METHOD>  extra options of one runner, e.g. ARGS_SPACEGM="--num_iterations 20000", ARGS_AUGUR="--cell_types x.csv"
+#               (ARGS_AUGUR="--rescore_only" with METHODS=augur re-scores an earlier Augur fit without R: its _top run)
 #   TAG         suffix of the run names (default none: ext_<method>_<KEY>..., the runners' default names); set it when
 #               ARGS_<METHOD> changes a method, so its runs do not overwrite the default ones
 #   TF_PY       python of the TensorFlow environment for CellCnn (default /opt/tf/bin/python -u if present, else PY)
@@ -51,7 +52,7 @@ method_args() { local v="ARGS_$(echo $1 | tr a-z A-Z)"; echo "${!v-}"; }
 run_name() { # the run (perf directory) names of a method; Augur writes one run per combination of its cell types
     case $1 in
         citrus)        echo ext_citrus_${KEY}$TAG ;;
-        augur)         echo ext_augur_${KEY}_kmeans10${TAG}_mean ext_augur_${KEY}_kmeans10${TAG}_cells ext_augur_${KEY}_kmeans10${TAG}_augur ;;
+        augur)         echo ext_augur_${KEY}_kmeans10${TAG}_mean ext_augur_${KEY}_kmeans10${TAG}_cells ext_augur_${KEY}_kmeans10${TAG}_augur ext_augur_${KEY}_kmeans10${TAG}_top ;;
         cellcnn)       echo ext_cellcnn_${KEY}$TAG ;;
         s3cima)        echo ext_s3cima_${KEY}_BG$TAG ;;
         spacegm)       echo ext_spacegm_${KEY}$TAG ;;

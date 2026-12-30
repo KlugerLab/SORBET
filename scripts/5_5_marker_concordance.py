@@ -2,7 +2,7 @@
 the niche marker tests and the sparse CCA point at the same markers, in the same direction?
 
 Readouts (one signed score per marker; those present are used, a missing one is reported and left out):
-    pseudobulk          the marginal association: per graph, the mean of each marker over its cells (the combined
+    tissue mean         the marginal association: per graph, the mean of each marker over its cells (the combined
                         model's standardized inputs), moderated t of label 1 against label 0 over the graphs
                         (SORBET.reasoning.testing.moderated_t)
     model_weight        the combined model's head weights per SD, summed over each marker's column blocks (own, hop1,
@@ -16,7 +16,7 @@ Readouts (one signed score per marker; those present are used, a missing one is 
                         that a higher patch variate leans to a higher patch logit (label 1), not fitted on the labels
     niche <group>       4_3's moderated t (label 1 vs 0) of each marker in a niche group (--niche_groups selected: the
                         groups the omnibus selects; all; none) (--states: the 4_3 run's NAME)
-Positive scores point to label 1 for pseudobulk, model_weight and the niche readouts; model_contribution is positive
+Positive scores point to label 1 for tissue mean, model_weight and the niche readouts; model_contribution is positive
 when the marker helps separate the labels, and the sCCA ones are aligned with the patch logit. Agreement per pair
 of readouts over their common markers (SORBET/reasoning/marker_agreement.py pair_agreement): rho, the Spearman
 correlation of the signed scores; rho_abs, of their magnitudes; jaccard, of their top-k markers by magnitude (k: --top_k,
@@ -27,7 +27,8 @@ the model and 4_3 readouts are fitted with the labels, so their agreement is in-
 Overlap (with 3_5 and 5_2's files): are the combined model's k most important markers (3_5's
 attribution_stability_markers.csv, combined_rank <= k: the top 10% by the combined model's importance, not the
 stability over the cross-validation models) over-represented among the markers the kept sCCA components select on the
-cell side (a non-zero loading in any kept component, scca_loadings_x.csv and scca_null.csv)? One-sided hypergeometric
+cell side (a non-zero loading in any kept, non-technical component: scca_loadings_x.csv and scca_null.csv, with
+5_7's scca_component_summary.csv for the technical flag, so 5_5 runs after 5_7)? One-sided hypergeometric
 test against the sCCA's markers (marker_agreement.selection_overlap); top markers outside the sCCA panel are left out.
 
 Outputs (the reasoning directory):
@@ -36,11 +37,12 @@ Outputs (the reasoning directory):
                                                 sign_agreement, n_shared_top
     statistics/table_marker_concordance.tex     the pairs (rho, rho_abs, Jaccard and its random value)
     statistics/marker_overlap_scca.csv          the overlap test: N, k, n, overlap, expected, ratio, p, the kept components
-    plots/marker_concordance                    signed Spearman (green negative - purple positive) and top-k Jaccard
+    plots/marker_concordance                    (model_weight shown as Linear-layer weight, model_contribution as Contribution, also
+                                                in the LaTeX table) signed Spearman (green negative - purple positive) and top-k Jaccard
                                                 (grey scale) between the readouts, values printed
 
 Usage (from the repository root; after 3_4, 4_3 and 5_2):
-    python3 scripts/5_5_marker_concordance.py REASONING_DIR [--states types] [--niche_groups selected] [--no_pseudobulk]
+    python3 scripts/5_5_marker_concordance.py REASONING_DIR [--states types] [--niche_groups selected] [--no_tissue_mean]
 """
 import os, sys, csv
 import numpy as np
@@ -56,7 +58,10 @@ from SORBET.reasoning import testing
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _style import SIGNED_CMAP, SEQ_CMAP, savefig
 
-def pseudobulk_t(reasoning_dir: str, overrides: dict) -> np.ndarray:
+DISPLAY = {"model_weight": "Linear-layer weight", "model_contribution": "Contribution"} # readout names in the figure and the LaTeX table (the CSVs keep the keys)
+show = lambda n: DISPLAY.get(n, n)
+
+def tissue_mean_t(reasoning_dir: str, overrides: dict) -> np.ndarray:
     """Moderated t (label 1 vs 0) of the graphs' mean standardized model inputs, per marker
     """
     model, graphs, info, _ = reasoning.load_combined(reasoning_dir, torch.device('cpu'), overrides)
@@ -86,6 +91,12 @@ def overlap_test(F):
     att = list(csv.DictReader(open(fps[0]))); k = int(att[0]["k"])
     top = [r["marker"] for r in att if int(float(r["combined_rank"])) <= k] # the combined model's k most important markers
     kept = [r["component"] for r in csv.DictReader(open(fps[2])) if str(r["kept"]).strip() in ("1", "True", "true")]
+    summ = F('scca_component_summary.csv') # 5_7: the technical flag per component (left out, as in 5_8 and 5_9)
+    if not os.path.exists(summ): print(f'overlap test skipped: no {os.path.basename(summ)} (run 5_7 first)'); return
+    tech = {r["component"] for r in csv.DictReader(open(summ)) if str(r["technical"]).strip() in ("1", "True", "true")}
+    named = {r["component"] for r in csv.DictReader(open(summ))}
+    if named != set(kept): print(f'overlap test skipped: {os.path.basename(summ)} lists {sorted(named)}, the fit kept {sorted(kept)} (rerun 5_7)'); return
+    kept = [c for c in kept if c not in tech]
     lx = list(csv.DictReader(open(fps[1]))); universe = [r["marker"] for r in lx]
     sel = [r["marker"] for r in lx if any(abs(float(r[c])) > 0 for c in kept)] # selected by any kept component
     outside = [m for m in top if m not in set(universe)] # e.g. IMC channels left out of the sCCA
@@ -105,7 +116,8 @@ if __name__ == '__main__':
     parser.add_argument("--niche_groups", type=str, default="selected", choices=["selected", "all", "none"])
     parser.add_argument("--all_components", action="store_true", help="Every fitted sCCA component (default: those 5_2 kept)")
     parser.add_argument("--top_k", type=int, default=0, help="Top-k size (0: 10%% of the markers, at least 5)")
-    parser.add_argument("--no_pseudobulk", action="store_true", help="Skip the pseudobulk readout (it reads the graphs)")
+    parser.add_argument("--no_tissue_mean", "--no_pseudobulk", dest="no_tissue_mean", action="store_true",
+                        help="Skip the tissue mean readout (it reads the graphs; --no_pseudobulk: its former name)")
     parser.add_argument("--graphs_dirpath", type=str, default=None); parser.add_argument("--locations", type=str, default=None)
     parser.add_argument("--learning_dirpath", type=str, default=None)
     opts = parser.parse_args()
@@ -123,8 +135,8 @@ if __name__ == '__main__':
         scores[name] = v
         print(f'{name}: {int(np.isfinite(v).sum())} markers')
 
-    if not opts.no_pseudobulk:
-        put('pseudobulk', markers, pseudobulk_t(opts.reasoning_dir, dict(graphs_dirpath=opts.graphs_dirpath, locations=opts.locations,
+    if not opts.no_tissue_mean:
+        put('tissue mean', markers, tissue_mean_t(opts.reasoning_dir, dict(graphs_dirpath=opts.graphs_dirpath, locations=opts.locations,
                                                                           learning_dirpath=opts.learning_dirpath)))
     cols = reasoning.column_names(model, markers)
     put('model_weight', markers, MA.head_marker_scores(model.head.weight[0].detach().numpy(), cols, markers)[0])
@@ -175,7 +187,7 @@ if __name__ == '__main__':
     with open(F('table_marker_concordance.tex'), 'w') as f:
         f.write('\\begin{tabular}{llrrrr}\n\\toprule\nReadout & Readout & $\\rho$ & $\\rho_{|\\cdot|}$ & Jaccard (random) & $n$ \\\\\n\\midrule\n')
         for r in pairs:
-            f.write(f'{tex(r["readout_a"])} & {tex(r["readout_b"])} & {r["rho"]:.2f} & {r["rho_abs"]:.2f} & '
+            f.write(f'{tex(show(r["readout_a"]))} & {tex(show(r["readout_b"]))} & {r["rho"]:.2f} & {r["rho_abs"]:.2f} & '
                     f'{r["jaccard"]:.2f} ({r["jaccard_random"]:.2f}) & {r["n"]} \\\\\n')
         f.write('\\bottomrule\n\\end{tabular}\n')
     for r in pairs: print(f'  {r["readout_a"]:>22s} ~ {r["readout_b"]:<22s} n {r["n"]:4d}  rho {r["rho"]:+.2f}  rho_abs {r["rho_abs"]:+.2f}  '
@@ -196,8 +208,8 @@ if __name__ == '__main__':
             for j in range(i):
                 if np.isfinite(M[i, j]): ax.text(j, i, f'{M[i, j]:.2f}', ha='center', va='center', fontsize=6.5,
                                                  color='white' if (cmap is SEQ_CMAP and M[i, j] > 0.6) else 'black')
-        ax.set_xticks(range(len(names))); ax.set_xticklabels(names, rotation=45, ha='right', fontsize=7)
-        ax.set_yticks(range(len(names))); ax.set_yticklabels(names, fontsize=7)
+        ax.set_xticks(range(len(names))); ax.set_xticklabels([show(n) for n in names], rotation=45, ha='right', fontsize=7)
+        ax.set_yticks(range(len(names))); ax.set_yticklabels([show(n) for n in names], fontsize=7)
         ax.tick_params(length=0); [s.set_visible(False) for s in ax.spines.values()]
         ax.set_title(title, fontsize=9); fig.colorbar(im, ax=ax, shrink=0.7)
     fig.tight_layout()

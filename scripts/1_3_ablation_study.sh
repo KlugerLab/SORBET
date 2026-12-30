@@ -38,9 +38,6 @@
 #   bank1 bank5           patch   1 / 5 partitions per graph instead of 20 (bank1: one fixed partition, no redrawn
 #                         patches in training or test: is the patch resampling a useful augmentation?)
 #   patch40 patch160 patch_whole, marker_none, readout_uniform    patch   patch scale (um), anchoring, readout weights
-#   level80               patch   one partition level (80 um) instead of 80 / 320: the model reads only the first level
-#                         (sorbet_sgc forward_full: assign_1), so this should match the reference up to the patch draws
-#                         (the second level consumes the bank's random stream, so draws 2-20 differ)
 #   patch320              patch   320 um patches (--partition 320 1280): the second level's scale as the patch scale
 #   patch120              patch   120 um patches (--partition 120 480): between the reference and patch160 (the scale curve)
 #   C0.001 C0.003 C0.01 C0.03 C0.3 C1, ep100 ep1000, clip0 clip3 clip10, bn1   train   regularization / training
@@ -122,7 +119,7 @@ ROW_LIST=(
     "knn15|graph|--graph knn:15 --partition_graph $GRAPH|" "delaunay|graph|--graph delaunay --partition_graph $GRAPH|"
     "bank1|patch|--partition_bank 1 --test_draws 1 --oof_draws 1|" "bank5|patch|--partition_bank 5 --test_draws 5|"
     "patch40|patch|--partition 40 160|" "patch160|patch|--partition 160 640|" "patch_whole|patch|--partition 100000 400000|"
-    "level80|patch|--partition 80|" "patch120|patch|--partition 120 480|" "patch320|patch|--partition 320 1280|"
+    "patch120|patch|--partition 120 480|" "patch320|patch|--partition 320 1280|"
     "marker_none|patch|--marker none|" "readout_uniform|patch|--readout mean --instance_weight graph|"
     "C0.001|train|--C 0.001|" "C0.003|train|--C 0.003|" "C0.01|train|--C 0.01|" "C0.03|train|--C 0.03|" "C0.3|train|--C 0.3|" "C1|train|--C 1|"
     "ep100|train|--epochs 100|" "ep1000|train|--epochs 1000|" "clip0|train|--head_clip 0|" "clip3|train|--head_clip 3|" "clip10|train|--head_clip 10|"

@@ -57,7 +57,7 @@ R = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(R) # DATASE
 S = R.S # 1_3_summarize_ablation.py: find_run, load_splits, discover_seeds
 
 PATCH_ROWS = ["ref", "base", "pool_softmax", "pool_attn", "sgcproj", "sage", "gcn", "gin", "gat", "gatv2"]
-NAMES = {"ref": "SORBET", "base": "SORBET (no graph)", "pool_softmax": "Softmax read-out", "pool_attn": "Gated-attention read-out",
+NAMES = {"ref": "SORBET", "base": "SORBET (no graph)", "pool_softmax": "Softmax subgraph attention", "pool_attn": "Gated subgraph attention",
          "sgcproj": "SGC + projections", "sage": "SAGE", "gcn": "GCN", "gin": "GIN", "gat": "GAT", "gatv2": "GATv2"}
 
 def readout_parameters(args: dict, n_parameters):
@@ -193,7 +193,7 @@ if __name__ == '__main__':
         if "generic" in a.include:
             for g in R.GENERIC:
                 pat = next((pt for pt in (f'bl_{g}_{key}_C0.1', f'bl_{g}_{key}') if runs_of(L, pt)), None)
-                if pat: cands.append((g, g.replace('_', ' '), "generic", pat))
+                if pat: cands.append((g, R.GENERIC_NAMES.get(g, g.replace('_', ' ')), "generic", pat)) # 1_6's display names
         ref_settings = run_settings(L, f'{a.prefix.format(dataset=ds)}_ref_f_s{{seed}}_C0.1') # the guard's reference (1_3, 1_6, 1_10)
         for row, label, kind, pattern in cands:
             # the model rows must share the reference's standardize / correct (learned convolutions are not invariant
@@ -212,7 +212,7 @@ if __name__ == '__main__':
             data[(ds, row)] = recs
             print(f'  {label:20s} params {R.fmt(res["n_parameters"], 0)}; AUROC train {R.fmt(res["train_auroc"])} test {R.fmt(res["test_auroc"])} '
                   f'(gap {R.fmt(res["gap_auroc"], sign=True)}); log loss train {R.fmt(res["train_logloss"])} test {R.fmt(res["test_logloss"])} '
-                  f'(gap {R.fmt(res["gap_logloss"], sign=True)}); seed SD {R.fmt(res["seed_sd_auroc"])}'
+                  f'(gap {R.fmt(res["gap_logloss"], sign=True)}); seed s.d. {R.fmt(res["seed_sd_auroc"])}'
                   + (f'; epochs {R.fmt(res["epoch_median"], 0)} [{R.fmt(res["epoch_q25"], 0)}, {R.fmt(res["epoch_q75"], 0)}]' if res["selected"] else '')
                   + f' ({res["runs"]} runs)')
     if not rows: raise SystemExit('no rows found')
@@ -225,12 +225,12 @@ if __name__ == '__main__':
     cols = [("Parameters", lambda r: R.fmt(r["n_parameters"], 0), None),
             ("AUROC train / test", lambda r: f'{R.fmt(r["train_auroc"])} / {R.fmt(r["test_auroc"])}', None),
             ("Log loss train / test", lambda r: f'{R.fmt(r["train_logloss"])} / {R.fmt(r["test_logloss"])}', None),
-            ("Seed SD", lambda r: R.fmt(r["seed_sd_auroc"]), None),
+            ("Seed s.d.", lambda r: R.fmt(r["seed_sd_auroc"]), None),
             ("Epochs", lambda r: f'{R.fmt(r["epoch_median"], 0)} [{R.fmt(r["epoch_q25"], 0)}, {R.fmt(r["epoch_q75"], 0)}]' if r["selected"] else '300 (fixed)'
                 if r["kind"] == "patch" else '--', None)]
     notes = ('Train: in-sample, the fitted model on its training graphs; test: the held-out split; both averaged over seeds, splits and '
              'repeats. Parameters: trainable parameters (median over fits; patch models: statistic mixture, head and learned layers; '
-             'baselines: logistic coefficients and intercepts, MIL networks). Seed SD: SD of the test AUROC across seeds within a '
+             'baselines: logistic coefficients and intercepts, MIL networks). Seed s.d.: s.d. of the test AUROC across seeds within a '
              'split, averaged over splits. Epochs: the epochs chosen on the inner folds, median [IQR] (fixed: no selection).')
     with open(os.path.join(a.out_dir, 'table_overfitting.tex'), 'w') as f:
         f.write(R.latex_table(rows, a.datasets, cols, 'Fit to the training graphs, model size and held-out performance.', 'tab:overfitting', notes))
@@ -272,14 +272,14 @@ if __name__ == '__main__':
         for i, r in enumerate(rs):
             if not np.isfinite(r["seed_sd_auroc"]): ax.text(0.002, i, 'one seed', va='center', fontsize=6, color='0.4')
         ax.set_yticks(range(len(rs))); ax.set_yticklabels([r["method"] for r in rs], fontsize=7); ax.invert_yaxis()
-        ax.set(xlabel='SD of test AUROC across seeds (per split)')
+        ax.set(xlabel='s.d. of test AUROC across seeds (per split)')
         for x in axes: R.frame(x)
     def save(fig, name):
         for ext in ('pdf', 'svg', 'png'): fig.savefig(os.path.join(a.out_dir, f'{name}.{ext}'), bbox_inches='tight', dpi=300)
         plt.close(fig)
     fig, axes = plt.subplots(4, len(shown), figsize=(4.6 * len(shown), 15), squeeze=False)
     for j, ds in enumerate(shown): draw(axes[:, j], ds)
-    for i, lab in enumerate('abcd'): axes[i, 0].text(-0.38, 1.02, f'({lab})', transform=axes[i, 0].transAxes, fontsize=10, fontweight='bold')
+    for i, lab in enumerate('abcd'): axes[i, 0].text(-0.38, 1.02, f'{lab}', transform=axes[i, 0].transAxes, fontsize=10, fontweight='bold')
     fig.tight_layout(); save(fig, 'overfitting')
     for ds in shown:
         fig, axes = plt.subplots(1, 4, figsize=(18, 4.2))

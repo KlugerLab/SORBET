@@ -84,9 +84,8 @@ def plot_markers(Tm, Qm, markers, groups, top, q, ln, fpath):
     ax.scatter(jj, ii, s=10, color=DARK_GREY, edgecolors='w', linewidths=0.4, zorder=3)
     ax.set_yticks(range(len(order))); ax.set_yticklabels([marker_name(markers[i]) for i in order], fontsize=7)
     ax.set_xticks(range(len(groups))); ax.set_xticklabels([f'{g.split(":", 1)[0]}: {state_name(g.split(":", 1)[1])}' for g in groups], rotation=90, fontsize=7)
-    ax.set_xlabel('Niche type: center state', fontsize=8)
+    ax.set_xlabel('Niche type: center cell type', fontsize=8)
     cb = fig.colorbar(im, ax=ax, fraction=0.05, pad=0.03); cb.set_label(f'Moderated t ({ln[1]} higher: red)', fontsize=7); cb.ax.tick_params(labelsize=6)
-    ax.set_title(f'Niche markers (dots: hierarchical q < {q:g}; hatched: not tested)', fontsize=8)
     savefig(fig, fpath)
 
 def plot_enrichment(cells, egroups, floor, n_perm, ln, opts, fpath):
@@ -101,7 +100,7 @@ def plot_enrichment(cells, egroups, floor, n_perm, ln, opts, fpath):
     EP.summary_dotplot(cells, EP.select_rows(cells, opts.q, primary), cols, [state_name(gn.split(':', 1)[1]) for gn in cols],
                        [(n, [j for j, gn in enumerate(cols) if niche_of(gn) == n]) for n in dict.fromkeys(niche_of(gn) for gn in cols)],
                        LABEL_CMAP, opts.q, floor, f'NES ({ln[1]} higher: red)',
-                       f'Gene-set enrichment per niche group (GSEA FDR, {n_perm} label permutations)', fpath, q_name='FDR', set_labels=short)
+                       'Gene-set enrichment per niche group', fpath, q_name='q', set_labels=short)
 
 def replot(opts):
     """Redraw plots/niche_markers_<NAME> and niche_enrichment_<NAME> from the saved CSVs

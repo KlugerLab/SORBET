@@ -36,6 +36,7 @@ import SORBET.reasoning as reasoning
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _style import (COLOR, LABEL_CMAP, frame, refline, marker_name, block_name, add_label_args, label_names, add_tissue_args,
                     outlines_for, tissue_map, display_extent)
+from matplotlib.ticker import MaxNLocator
 
 def split_column(name: str):
     """(marker, block) of a column name ("<marker>|<block>"; learned units "<layer>|<unit>" or "<proj>|<unit>": (unit, block))
@@ -97,9 +98,8 @@ if __name__ == '__main__':
         ax.set_yticks(range(len(top))); ax.set_yticklabels([marker_name(markers[i]) for i in top], fontsize=7)
         ax.set_xticks(range(len(mblocks))); ax.set_xticklabels([block_name(bl) for bl in mblocks], rotation=45, ha='right', fontsize=8)
         ax.tick_params(length=0)
-        ax.set_title(f'Head weight per SD\n(positive: toward {names[1]})', fontsize=9)
         cb = fig.colorbar(im, ax=ax, shrink=min(0.6, 6 / max(len(top), 1) + 0.25), pad=0.03)
-        cb.set_label('Head weight', fontsize=8); cb.ax.tick_params(labelsize=7)
+        cb.set_label('Linear-layer weight', fontsize=8); cb.ax.tick_params(labelsize=7)
         savefig(fig, os.path.join(record.plots_dir, 'attribution_marker_blocks'))
 
     # patches: per-block contributions (exact: they sum to the logit)
@@ -152,7 +152,7 @@ if __name__ == '__main__':
         if (lab == lv).any(): ax.barh(yy + (k - 0.5) * 0.4, MC[lab == lv][:, top].mean(0), height=0.4, color=COLOR[lv], label=names[lv])
     ax.set_yticks(yy); ax.set_yticklabels([marker_name(markers[i]) for i in top], fontsize=7); ax.set_ylim(len(top) - 0.5, -0.5)
     frame(ax); ax.tick_params(axis='y', length=0); refline(ax, x=0)
-    ax.set_xlabel('Mean contribution to the graph logit')
+    ax.set_xlabel('Mean contribution to the tissue logit'); ax.xaxis.set_major_locator(MaxNLocator(5))
     ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.75 / (0.26 * len(top) + 1.4)), ncol=2, frameon=False, fontsize=8)
     savefig(fig, os.path.join(record.plots_dir, 'attribution_top_markers'))
 

@@ -9,7 +9,7 @@ cpu/ job files). Per job, the outputs it must write:
                     selection_<i>.json and, with --calibration crossfit and no --reweight, oof_<i>.json (the inner
                     out-of-fold predictions that set the split's Youden threshold); --all_graphs
                     jobs: <reasoning_dir>/models/combined_model.pt
-    published jobs  the runs of --output_dirname (Augur: its _mean, _cells and _augur runs) with every fold of the repeat
+    published jobs  the runs of --output_dirname (Augur: its _mean, _cells, _augur and _top runs) with every fold of the repeat
 A job is complete when every output exists and was written after its job file (an older file is left from an earlier
 fit: the job did not rewrite it). Otherwise:
     failed       its log exists and shows an error (CUDA out of memory, Traceback, Killed, ...) or the job ended without
@@ -89,7 +89,7 @@ def expected_outputs(cmd: list, parser):
     if i is not None and '--output_dirname' in cmd and '--repeats' in cmd:
         L, name = cmd[i + 2], cmd[cmd.index('--output_dirname') + 1]
         reps = [int(x) for x in cmd[cmd.index('--repeats') + 1:] if re.fullmatch(r'\d+', x)]
-        runs = [f'{name}_{c}' for c in ('mean', 'cells', 'augur')] if cmd[i].endswith('run_augur.py') else [name]
+        runs = [f'{name}_{c}' for c in ('mean', 'cells', 'augur', 'top')] if cmd[i].endswith('run_augur.py') else [name]
         out = []
         for r in reps:
             n = folds_of(L, r)

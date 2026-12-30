@@ -170,14 +170,14 @@ def summarize(a):
         if kd == "random":
             for m_ in g.model: ax.plot(grid, curves[m_]["tpr"], color=COLORS[kd], lw=0.5, alpha=0.6)
             ax.plot(grid, np.mean([curves[m_]["tpr"] for m_ in g.model], 0), color=COLORS[kd], lw=1.6,
-                    label=f'Random, {len(g)} draws: {g.auroc.mean():.2f} ± {g.auroc.std(ddof=1) if len(g) > 1 else np.nan:.2f} (SD over draws)')
+                    label=f'Random, {len(g)} draws: {g.auroc.mean():.2f} ± {g.auroc.std(ddof=1) if len(g) > 1 else np.nan:.2f} (s.d. over draws)')
             continue
         r = g.iloc[0]; c = curves[r.model]
         ax.plot(grid, c["tpr"], color=COLORS[kd], lw=1.6, label=f'{NAMES[kd].replace(chr(10), " ")}{"" if r.inputs == kd else f" ({r.inputs})"}: {r.auroc:.2f} ± {r.auroc_sd:.2f}')
         ax.fill_between(grid, np.clip(c["tpr"] - c["tpr_sd"], 0, 1), np.clip(c["tpr"] + c["tpr_sd"], 0, 1), color=COLORS[kd], alpha=0.12, lw=0)
     ax.plot([0, 1], [0, 1], color=DARK_GREY, lw=0.6, ls='--'); ax.set(xlim=(0, 1), ylim=(0, 1.01)); ax.set_aspect('equal')
     ax.set_xlabel('False positive rate', fontsize=8); ax.set_ylabel('True positive rate', fontsize=8); ax.tick_params(labelsize=7)
-    ax.legend(fontsize=5.5, frameon=False, loc='lower right', title='split-mean AUROC ± SD', title_fontsize=6); frame(ax)
+    ax.legend(fontsize=5.5, frameon=False, loc='lower right', title='split-mean AUROC ± s.d.', title_fontsize=6); frame(ax)
     rng = np.random.default_rng(0)
     for j, kd in enumerate(shown):
         g = d[d.kind == kd]; y = g.auroc.mean(); sd = g.auroc_sd.iloc[0] if len(g) == 1 else g.auroc.std(ddof=1)
@@ -185,7 +185,7 @@ def summarize(a):
         if len(g) > 1: ax2.scatter(j + rng.uniform(0.12, 0.28, len(g)), g.auroc, s=12, color=COLORS[kd], zorder=2)
         ax2.text(j, y + sd + 0.012, f'{y:.2f}', ha='center', va='bottom', fontsize=6.5, color=DARK_GREY)
     ax2.set_xticks(range(len(shown))); ax2.set_xticklabels([NAMES[kd] + ('' if d[d.kind == kd].inputs.iloc[0] == kd else f'\n({d[d.kind == kd].inputs.iloc[0]})') for kd in shown], fontsize=6.5)
-    ax2.set_ylabel('Split-mean AUROC\n(± SD over repeats; random: over draws)', fontsize=7.5); ax2.set_ylim(min(0.4, float(d.auroc.min()) - 0.03), 1.0); ax2.tick_params(axis='y', labelsize=7)
+    ax2.set_ylabel('Split-mean AUROC\n(± s.d. over repeats; random: over draws)', fontsize=7.5); ax2.set_ylim(min(0.4, float(d.auroc.min()) - 0.03), 1.0); ax2.tick_params(axis='y', labelsize=7)
     refline(ax2, y=0.5, color=DARK_GREY, lw=0.6); frame(ax2)
     fig.suptitle('SORBET refitted on k directions of the markers', fontsize=8.5)
     fig.tight_layout(); savefig(fig, os.path.join(a.reasoning_dir, 'plots', f'scca_directions{a.tag}'))

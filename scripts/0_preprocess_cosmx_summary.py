@@ -248,7 +248,7 @@ def panels_abcd(cl, fig_dir):
         ax.plot(ct, cs, "|", c=col, ms=10, mew=2)
     ax.set_xlim(0, 600); ax.set_ylim(0, 1.02)
     ax.set(xlabel="Days", ylabel="Progression-free fraction", title="Progression-free survival")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), fontsize=8) # below the axes, clear of both curves
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), fontsize=11) # below the axes, clear of both curves
     for a in axes: a.grid(True)
     for (fig, _), stem in zip(figs, ["qc_a_age", "qc_b_stage", "qc_c_response", "qc_d_pfs"]): save(fig, os.path.join(fig_dir, stem))
 
@@ -312,7 +312,7 @@ def panel_i(md, keep, edges, path, fov=23):
     axes[0].set(xlabel="Neighbors", ylabel="Cells", title=f"Neighbors per cell\n(slide 5619, FOV {fov})")
     scatter(axes[1], xy); axes[1].set_title("Cells")
     for a, b in e: axes[2].plot(*xy[[pos[a], pos[b]]].T, c="k", lw=0.3)
-    axes[2].set_aspect("equal"); axes[2].axis("off"); axes[2].set_title("Cell graph (3x radius)")
+    axes[2].set_aspect("equal"); axes[2].axis("off"); axes[2].set_title("Radius graph")
     save(fig, path)
 
 def panel_j(md, keep, path, fovs=(10, 15), marker="Mean.S100B"):

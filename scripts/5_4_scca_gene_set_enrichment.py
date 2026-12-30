@@ -56,7 +56,7 @@ Components: those 5_2 kept (models/scca_selection.json); --all_components: every
 the null's (5_2 fits the null on the stable ones) have no q_scca and so no dot in the dot plots (their gene-null q is
 in the CSV).
 """
-import os, csv, json
+import os, io, csv, json
 from collections import defaultdict
 
 import numpy as np
@@ -135,7 +135,33 @@ def q_label(r: dict, qkey: str) -> str:
 def side_name(side: str) -> str:
     return 'X (cell)' if side == 'X' else f'Y, {block_name(side[2:]).lower()} (patch)'
 
-def plot_enrichment(rows, sides, gsets, smap, a, freq, gene_ok, Cn: int, qkey: str, qthr: float, top_n: int, primary, out_dir: str):
+def summary_plot(ranked, comps, side_order, qkey: str, qthr: float, primary, set_labels, out_dir: str):
+    """The summary dot plot (sets x component and side) of the ranked tests; also --plots_only, from scca_enrichment.csv"""
+    columns = [(cpt, side) for cpt in comps for side in side_order]
+    cells = {(r["collection"], r["set"], (r["component"], r["side"])): (r["nes"], r[qkey]) for r in ranked}
+    fkey = qkey + "_floor"
+    fl = [r[fkey] for r in ranked if r.get(fkey) is not None and np.isfinite(r[fkey])]
+    floor = min(fl) if fl else 1e-4
+    EP.summary_dotplot(cells, EP.select_rows(cells, qthr, primary), columns, ['X (cell)' if sd == 'X' else block_name(sd[2:]) for _, sd in columns],
+                       [(cpt, [j for j, (c_, _) in enumerate(columns) if c_ == cpt]) for cpt in comps], SIGNED_CMAP, qthr, floor, 'NES',
+                       'Gene-set enrichment per component and side', os.path.join(out_dir, 'summary_dotplot'), set_labels=set_labels)
+
+def plots_only(stats_dir: str, qthr: float, primary, set_labels, out_dir: str):
+    """Redraw the summary dot plot from statistics/scca_enrichment.csv (no tests; the other plots need the run)"""
+    num = lambda v: float(v) if v not in ("", "nan", "None") else np.nan
+    with open(os.path.join(stats_dir, 'scca_enrichment.csv')) as f:
+        ranked = [dict(r, nes=num(r["nes"]), q=num(r["q"]), q_scca=num(r["q_scca"]), n_null_scca=num(r["n_null_scca"]))
+                  for r in csv.DictReader(f) if r["test"] == "ranked"]
+    has_null = any(np.isfinite(r["q_scca"]) and r["n_null_scca"] > 2 for r in ranked)
+    qkey = "q_scca" if has_null else "q"
+    for r in ranked: r["q_scca_floor"] = 1 / (1 + r["n_null_scca"]) if r["n_null_scca"] > 2 else np.nan
+    comps = sorted({r["component"] for r in ranked}, key=lambda c: int(c[1:]))
+    side_order = ["X"] + sorted({r["side"] for r in ranked if r["side"].startswith("Y_")}, key=lambda k: (k != "Y_own", k))
+    summary_plot(ranked, comps, side_order, qkey, qthr, primary, set_labels, out_dir)
+    print(f'summary dot plot redrawn from scca_enrichment.csv ({qkey}) -> {out_dir}')
+
+def plot_enrichment(rows, sides, gsets, smap, a, freq, gene_ok, Cn: int, qkey: str, qthr: float, top_n: int, primary, out_dir: str,
+                    set_labels: dict = None):
     """The figures of the ranked tests (qkey: the q used for selection, sizes and labels): the summary dot plot (sets x
     component and side; primary: the primary set names, always shown), and per component (X) the leading-edge
     overlap of the top sets, diverging NES bars, genes (structure correlation vs fold selection frequency), X vs Y genes
@@ -146,15 +172,7 @@ def plot_enrichment(rows, sides, gsets, smap, a, freq, gene_ok, Cn: int, qkey: s
     fkey = qkey + "_floor"
     in_set = lambda genes, r: np.isin(harmonize(genes, smap), gsets[r["collection"]][r["set"]])
     # 1) summary dot plot: sets (grouped by collection; the primary ones always) x component and side
-    side_order = ["X"] + [k for k in sides if k.startswith("Y_")]
-    columns = [(cpt, side) for cpt in comps for side in side_order]
-    cells = {(r["collection"], r["set"], (r["component"], r["side"])): (r["nes"], r[qkey]) for r in ranked}
-    fl = [r[fkey] for r in ranked if r.get(fkey) is not None and np.isfinite(r[fkey])]
-    floor = min(fl) if fl else 1e-4
-    EP.summary_dotplot(cells, EP.select_rows(cells, qthr, primary), columns, ['X (cell)' if sd == 'X' else block_name(sd[2:]) for _, sd in columns],
-                       [(cpt, [j for j, (c_, _) in enumerate(columns) if c_ == cpt]) for cpt in comps], SIGNED_CMAP, qthr, floor, 'NES',
-                       f'Gene-set enrichment per component and side (q: {"sCCA null" if qkey == "q_scca" else "gene null"})',
-                       os.path.join(out_dir, 'summary_dotplot'))
+    summary_plot(ranked, comps, ["X"] + [k for k in sides if k.startswith("Y_")], qkey, qthr, primary, set_labels, out_dir)
 
     gx = sides["X"]["genes"]; gok = np.asarray(gene_ok)
     for c in range(Cn):
@@ -163,7 +181,7 @@ def plot_enrichment(rows, sides, gsets, smap, a, freq, gene_ok, Cn: int, qkey: s
         # 2) leading-edge overlap: the sets with q < qthr (at most 12), else the 6 of lowest q
         sig = [r for r in rs if r[qkey] < qthr][:12]
         le_sets = sig or [r for r in rs if np.isfinite(r[qkey])][:6]
-        EP.leading_edge_panel([dict(collection=r["collection"], name=r["set"], members=[g for g, m in zip(gx, in_set(gx, r)) if m],
+        EP.leading_edge_panel([dict(collection=r["collection"], name=(set_labels or {}).get(r["set"], r["set"]), members=[g for g, m in zip(gx, in_set(gx, r)) if m],
                                     leading=r["genes"].split(), text=f'NES {r["nes"]:.2f}, {q_label(r, qkey)}') for r in le_sets],
                               dict(zip(gx, sides["X"]["scores"][c])), SIGNED_CMAP, 'Structure\ncorrelation (X)',
                               f'{comps[c]}: leading edges of the ' + (f'sets with q < {qthr:g}' if sig else f'{len(le_sets)} sets of lowest q (none with q < {qthr:g})'),
@@ -258,10 +276,17 @@ if __name__ == '__main__':
             help="Category columns to plot (default: lineage and function if present, else every column but marker / note)")
     parser.add_argument("--all_components", action="store_true", help="Every fitted component (default: those 5_2 kept, models/scca_selection.json)")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--plots_only", action="store_true", help="Only redraw the summary dot plot from statistics/scca_enrichment.csv (no tests)")
     opts = parser.parse_args()
     rng = np.random.default_rng(opts.seed)
 
     record = reasoning.load_data_split_record(opts.reasoning_dir)
+    if opts.plots_only:
+        fp = os.path.join(opts.gene_sets, 'set_labels.csv')
+        with open(fp) if os.path.exists(fp) else io.StringIO("set,label\n") as f: short = {r["set"]: r["label"] for r in csv.DictReader(f)}
+        plots_only(record.statistics_dir, opts.q, read_primary(os.path.join(opts.gene_sets, opts.primary)) if opts.primary else [], short,
+                   os.path.join(record.plots_dir, 'scca_enrichment'))
+        raise SystemExit(0)
     S = np.load(os.path.join(record.statistics_dir, 'scca_structure.npz'))
     markers, ycols = [str(m) for m in S["markers"]], [str(c) for c in S["ycols"]]
     Cn = kept_components(record.model_dir, len(S["sx"]), opts.all_components)
@@ -390,5 +415,7 @@ if __name__ == '__main__':
     qkey = "q_scca" if has_null else "q" # the q of the figures: the sCCA null's permutation q when available
     print(f'{len(rows)} tests -> statistics/scca_enrichment.csv; plots use {qkey}')
     primary = read_primary(os.path.join(opts.gene_sets, opts.primary)) if opts.primary else []
-    plot_enrichment(rows, sides, gsets, smap, a, freq, gene_ok, Cn, qkey, opts.q, opts.top_n, primary, out_dir)
+    fp = os.path.join(opts.gene_sets, 'set_labels.csv') # short readable names (set, label), as 4_3; sets without one keep their name
+    with open(fp) if os.path.exists(fp) else io.StringIO("set,label\n") as f: short = {r["set"]: r["label"] for r in csv.DictReader(f)}
+    plot_enrichment(rows, sides, gsets, smap, a, freq, gene_ok, Cn, qkey, opts.q, opts.top_n, primary, out_dir, set_labels=short)
     print(f'plots in {out_dir}')

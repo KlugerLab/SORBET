@@ -2,7 +2,7 @@
 analyses: writes <reasoning_dir>/embeddings/cell_embeddings.npz and sg_embeddings.npz (SORBET.reasoning
 compute_patch_model_embeddings: patches in place of subgraphs, head-weighted representations as the embeddings; each
 cell's row: its 2-hop niche, the cell included, pooled as the model pools a patch (--niche_hops 2, default; 0: the
-cell's own columns h_i = [x | Sx | S^2 x] as a one-cell patch), in the same space), which the
+cell's own columns h_i = [x | Âx | Â^2 x] as a one-cell patch), in the same space), which the
 embedding plots (2_3), IDWS (3_1), model states (4_0 --model_states), niche (4_2) and attribution analyses read (the
 sCCA scripts 5_1-5_3 rebuild the patches from the model). With --neighbourhood_hops k > 0 the cell file
 also holds each cell's k-hop neighbourhood without the cell (no analysis reads it now; costly at scale).

@@ -4,7 +4,7 @@
 summary_dotplot   gene sets (rows) x tested rankings (columns: sCCA component x side; niche groups), rows grouped and
                   labelled by collection (select_rows): the primary sets (curated_primary) always, in the order of
                   the primary list, then per other collection (Hallmark, curated secondary, optional ones) the sets with
-                  q < the threshold in any column, the lowest q first (at most max_per_collection). Columns grouped under
+                  q < the threshold in any column, the largest |NES| among those first (at most max_per_collection). Columns grouped under
                   headers (the component; the niche type). Colour: NES (the caller's colormap: SIGNED_CMAP for sCCA,
                   LABEL_CMAP for rankings by a label statistic); size: -log10 q down to the floor; outline: q < the
                   threshold; no dot: not tested there (too few panel genes, or no null).
@@ -36,12 +36,17 @@ def set_label(collection: str, name: str, width: int = 55) -> str:
 def select_rows(cells: dict, qthr: float, primary=(), max_per_collection: int = 25) -> list:
     """The rows of the summary dot plot, [(collection, set)], from cells {(collection, set, column): (nes, q)}: per
     collection in COLLECTION_ORDER, curated_primary in full (primary order, then any other name), every other collection
-    its sets with q < qthr in some column (the lowest q first, at most max_per_collection)
+    its sets with q < qthr in some column, at most max_per_collection, ranked by the largest |NES| among those columns
+    (as the sCCA pole names), then the lowest q (a permutation null puts many sets at its q floor: ranking by q alone,
+    ties broken by name, would cut the list alphabetically)
     """
     best, seen = defaultdict(lambda: np.inf), set()
-    for (col, name, _), (_, q) in cells.items():
+    top = defaultdict(float) # the largest |NES| among the set's columns with q < qthr
+    for (col, name, _), (nes, q) in cells.items():
         seen.add((col, name))
-        if np.isfinite(q): best[(col, name)] = min(best[(col, name)], q)
+        if np.isfinite(q):
+            best[(col, name)] = min(best[(col, name)], q)
+            if q < qthr and np.isfinite(nes): top[(col, name)] = max(top[(col, name)], abs(nes))
     rank = lambda c: COLLECTION_ORDER.index(c) if c in COLLECTION_ORDER else len(COLLECTION_ORDER)
     rows = []
     for col in sorted({c for c, _ in seen}, key=lambda c: (rank(c), c)):
@@ -50,7 +55,8 @@ def select_rows(cells: dict, qthr: float, primary=(), max_per_collection: int = 
             pos = {n: i for i, n in enumerate(primary)}
             names = sorted(names, key=lambda n: (pos.get(n, len(pos)), n))
         else:
-            names = sorted([n for n in names if best[(col, n)] < qthr], key=lambda n: (best[(col, n)], n))[:max_per_collection]
+            names = sorted([n for n in names if best[(col, n)] < qthr],
+                           key=lambda n: (-top[(col, n)], best[(col, n)], n))[:max_per_collection]
         rows += [(col, n) for n in names]
     return rows
 

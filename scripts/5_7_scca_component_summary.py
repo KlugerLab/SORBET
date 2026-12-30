@@ -69,7 +69,7 @@ from SORBET.reasoning import kept_components
 from SORBET.data_handling import file_digest
 from SORBET.learning import atomic_json
 from SORBET.reasoning.enrichment import bh
-from _style import POS, NEG, DARK_GREY, LIGHT_GREY, SIGNED_CMAP, SEQ_CMAP, frame, savefig, marker_name, state_name, write_csv as write, dataset_of
+from _style import POS, NEG, DARK_GREY, LIGHT_GREY, SIGNED_CMAP, SEQ_CMAP, frame, savefig, marker_name, state_name, typeset, write_csv as write, dataset_of
 from _enrichment_plots import set_label
 
 POLES = ((1, "+"), (-1, "-"))
@@ -114,7 +114,7 @@ def cell_profiles(rd: str, name: str, n_components: int, min_cells: int) -> pd.D
     idx = key(nz['graphs'], nz['vertices']).get_indexer(key(v['graphs'], v['vertices']))
     assert (idx >= 0).mean() > 0.99, f'niches_{name}.npz and scca_variates.npz: {np.mean(idx < 0):.1%} of the variate cells unmatched'
     ok = idx >= 0
-    groups = {"cell type": np.array([state_name(x) for x in np.asarray(nz['states']).astype(str)[idx[ok]]]), "niche": np.array([f'N{int(k)}' for k in nz['niche'][idx[ok]]])}
+    groups = {"cell type": np.array([state_name(x, plain=True) for x in np.asarray(nz['states']).astype(str)[idx[ok]]]), "niche": np.array([f'N{int(k)}' for k in nz['niche'][idx[ok]]])}
     graphs = np.asarray(v['graphs']).astype(str)[ok]
     rows = []
     for j in range(min(n_components, v['u'].shape[1])):
@@ -271,7 +271,7 @@ def plot_summary(rows, set_rows, cat_rows, a, fpath, prof=None):
     titles = {"sets": 'Gene sets\n(cell side)', "cats": 'Categories\n(selected genes)', "cells": 'Carried by\n(cell types)'}
     for k, ax in A.items():
         lab = labels[k]
-        ax.set_xticks(range(len(lab))); ax.set_xticklabels(lab, rotation=60, ha='right', rotation_mode='anchor', fontsize=6.5)
+        ax.set_xticks(range(len(lab))); ax.set_xticklabels([typeset(x) for x in lab] if k == "cells" else lab, rotation=60, ha='right', rotation_mode='anchor', fontsize=6.5)
         ax.set_ylim(n - 0.5, -0.5); ax.set_xlim(-0.6, max(len(lab), 3) - 0.4); ax.set_yticks(range(n)); ax.set_yticklabels([])
         ax.grid(True, color=LIGHT_GREY, lw=0.5); ax.set_axisbelow(True)
         for i in np.flatnonzero(tech): ax.axhspan(i - 0.5, i + 0.5, color=LIGHT_GREY, alpha=0.6, zorder=0)
@@ -292,7 +292,7 @@ def plot_summary(rows, set_rows, cat_rows, a, fpath, prof=None):
     feature = 'genes' if dataset_of(a.reasoning_dir) in (None, 'cosmx') else 'markers' # protein panels (IMC, CODEX)
     ax3.set_title(f'Top {feature} (structure correlation)' + ('  |  leading niches' if prof is not None and len(prof) else ''), fontsize=7.5, loc='left')
     bars = {"sets": (SIGNED_CMAP, (-2.5, 2.5), 'NES'), "cats": (SEQ_CMAP, (0, 2), 'log2 observed / expected'),
-            "cells": (SIGNED_CMAP, (-1, 1), 'within-tissue score\n(pole-aligned, SD)')}
+            "cells": (SIGNED_CMAP, (-1, 1), 'within-tissue score\n(pole-aligned, s.d.)')}
     for k, ax in A.items(): # below the panels, outside the grid (rows stay aligned)
         if not labels[k]: continue
         cm, (lo, hi), lab = bars[k]

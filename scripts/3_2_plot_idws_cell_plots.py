@@ -52,7 +52,7 @@ def aspect(xy) -> float:
 def plot_idw_subgraphs(cells: dict, values: np.ndarray, outlines, names: dict, vlim: tuple, cbar_label: str, title: str, ncols: int = 6,
         output_directory: str = None, combined_plot_fmt: str = "idw_scores_{0}_subset", graph_subdir: str = "per_graph"):
     """The maps: per graph label one combined figure (graphs in natural order, one shared colorbar; file name by the
-    label name, combined_plot_fmt) and per graph one figure (title: graph and label; graph_subdir/<graph>); panels
+    label name, combined_plot_fmt) and per graph one untitled figure (graph_subdir/<graph>); panels
     shaped by the tissues' width / height (wide graphs, e.g. several cores side by side, get wide panels and fewer columns)
     """
     cg = cells["graphs"]
@@ -76,7 +76,7 @@ def plot_idw_subgraphs(cells: dict, values: np.ndarray, outlines, names: dict, v
     for gid, rows in rows_of.items():
         a = np.sqrt(aspect(cells["positions"][rows]))
         fig, ax = plt.subplots(figsize=(3.4 * a + 0.8, 3.4 / a + 0.4))
-        m = draw(ax, gid, rows, values, cells, outlines, vlim, f'{gid} ({names[glabel[gid]]}): {title}')
+        m = draw(ax, gid, rows, values, cells, outlines, vlim, None) # untitled: the SI atlas labels each tile (tissue, label), the caption gives alpha
         label_colorbar(fig, m, ax, cbar_label, names, shrink=0.8)
         if output_directory: savefig(fig, os.path.join(output_directory, graph_subdir, str(gid)))
         else: plt.close(fig)

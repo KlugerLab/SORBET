@@ -21,7 +21,7 @@ Pipeline: 1_1_fit_sgc_model.py --all_graphs (combined model) -> 2_2_sample_patch
     attribution 3_4's decompositions sum to the logits / readouts
     stability   3_5 on per-split models (1_0 splits, 1_1 --save_models, two seeds): head_marker_scores = the column
                 weights summed per marker; the summary has every comparison
-    concordance 5_5 on the readouts present: a model readout against itself agrees exactly; pseudobulk t = moderated_t of the graph means,
+    concordance 5_5 on the readouts present: a model readout against itself agrees exactly; tissue mean t = moderated_t of the graph means,
                 recomputed; the planted marker leads it
 Models: sgc (default); --models sgc kern sgcproj sage to also run the kernel / the projection / a learned model through the pipeline.
 
@@ -476,21 +476,21 @@ if __name__ == '__main__':
             from SORBET.reasoning import testing as T
             rows = list(csv.DictReader(open(os.path.join(record.statistics_dir, 'marker_concordance_scores.csv'))))
             names = [c for c in rows[0] if c != 'marker']
-            assert {'pseudobulk', 'model_weight'} <= set(names), names
+            assert {'tissue mean', 'model_weight'} <= set(names), names
             _, ds_c, _, _ = reasoning.load_combined(rdir, torch.device('cpu'))
             mdl_c, _ = learning.load_patch_model(os.path.join(record.model_dir, 'combined_model.pt'), torch.device('cpu'))
             ids = sorted(ds_c.graphs)
             P = np.stack([((ds_c.graphs[g].x.numpy() - mdl_c.input_mean.numpy()) / mdl_c.input_sd.numpy()).mean(0) for g in ids])
             y = np.array([ds_c.label(g) for g in ids], dtype=float)
             t = T.moderated_t(P.astype(np.float64), y[:, None])["t"][0]
-            got = np.array([float(r['pseudobulk']) for r in rows])
-            assert np.allclose(got, t, rtol=1e-3, atol=1e-4), 'pseudobulk t differs from a recomputation'
+            got = np.array([float(r['tissue mean']) for r in rows])
+            assert np.allclose(got, t, rtol=1e-3, atol=1e-4), 'tissue mean t differs from a recomputation'
             assert got[0] > 2 and np.argmax(got) == 0, f'the planted marker m0 (higher in label 1) should lead: {np.round(got, 2)}'
             same = MA.pair_agreement(got, got, 3)
             assert same["rho"] == 1 and same["jaccard"] == 1 and same["sign_agreement"] == 1, same
             pairs = list(csv.DictReader(open(os.path.join(record.statistics_dir, 'marker_concordance.csv'))))
             assert len(pairs) == len(names) * (len(names) - 1) // 2
-            return f'{len(names)} readouts ({", ".join(names[:4])}...), {len(pairs)} pairs; pseudobulk t recomputed; m0 leads'
+            return f'{len(names)} readouts ({", ".join(names[:4])}...), {len(pairs)} pairs; tissue mean t recomputed; m0 leads'
         if ok.get('5_5 marker concordance'): check(f'{model}: marker concordance', concordance)
 
     def test_statistics(): # SORBET.reasoning.testing and the relative IDWS contrast, on planted data

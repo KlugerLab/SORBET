@@ -3,7 +3,7 @@
 Joins 1_7's per-cell out-of-fold logits (heterogeneity_cells.npz: each cell's subgraph logit, averaged over the seeds
 and repeats; no model is refit) with the niche types and cell states of 4_1 (niches_types.npz). Per niche type and per
 cell type it reports
-    tissues           the tissues holding it
+    tissues           the tissues holding it (at least --min_cells of its cells; default 20, the rule of 3_1 and 4_2)
     auroc             AUROC of the label against its cells' mean out-of-fold logit per tissue
     signed            the mean over tissues of (its mean logit - the tissue's mean logit), signed by the tissue's label
                       (+1 for label 1, -1 for label 0): positive when it reads the tissue's own label more strongly
@@ -68,9 +68,12 @@ def wilcoxon_p(x):
     return stats.wilcoxon(x).pvalue if len(x) > 5 and np.any(x != 0) else np.nan
 
 
-def table(d, labels, key):
+def table(d, labels, key, min_cells=20):
     rows = []
     for k, g in d.groupby(key):
+        n = g.groupby("graph").size()
+        g = g[g.graph.isin(n.index[n >= min_cells])]
+        if g.empty: continue
         mean = g.groupby("graph").logit.mean()
         rel = g.groupby("graph").rel.mean()
         signed = g.groupby("graph").signed.mean()
@@ -94,7 +97,7 @@ def core_niche(d, core_state):
     return int(share.idxmax()), float(share.max())
 
 
-def scca_alignment(root, d, labels, core):
+def scca_alignment(root, d, labels, core, min_cells=20):
     f = os.path.join(root, "reasoning", "statistics", "scca_variates.npz")
     if not os.path.exists(f):
         return None
@@ -110,7 +113,8 @@ def scca_alignment(root, d, labels, core):
             r = x.groupby("graph").apply(lambda g: stats.spearmanr(g[comp], g.logit).correlation, include_groups=False).dropna()
             y = np.array([labels[t] for t in r.index])
             s = np.where(y == 1, 1, -1) * r.to_numpy()
-            c = x[x.niche == core].groupby("graph")[[comp, "logit"]].mean()
+            xc = x[x.niche == core]; nc = xc.groupby("graph").size()
+            c = xc[xc.graph.isin(nc.index[nc >= min_cells])].groupby("graph")[[comp, "logit"]].mean()
             yc = np.array([labels[t] for t in c.index])
             rows.append({"component": comp, "side": side, "tissues": len(r),
                          "rho_1": np.median(r[y == 1]), "rho_0": np.median(r[y == 0]),
@@ -128,6 +132,7 @@ def main():
     p.add_argument("root", help="outputs/<DATASET>")
     p.add_argument("--heterogeneity_dir", default=None, help="1_7 output (default <root>/heterogeneity)")
     p.add_argument("--core_state", default="Tumour", help="Cell state whose niche type is the core (largest share of center cells)")
+    p.add_argument("--min_cells", type=int, default=20, help="Cells of a niche type or cell type for a tissue to hold it (as 3_1, 4_2)")
     a = p.parse_args()
     het = a.heterogeneity_dir or os.path.join(a.root, "heterogeneity")
     out = os.path.join(a.root, "reasoning", "statistics")
@@ -142,22 +147,22 @@ def main():
         names = pd.read_csv(nt).set_index("niche").top_center_states.to_dict()
     core, share = core_niche(d, a.core_state)
     parts = []
-    t = table(d, labels, "niche"); t.insert(0, "scope", "niche"); t.insert(1, "seed", 0)
+    t = table(d, labels, "niche", a.min_cells); t.insert(0, "scope", "niche"); t.insert(1, "seed", 0)
     t["name"] = t.key.map(names); t["core"] = t.key == core; parts.append(t)
-    t = table(d, labels, "state"); t.insert(0, "scope", "state"); t.insert(1, "seed", 0); parts.append(t)
+    t = table(d, labels, "state", a.min_cells); t.insert(0, "scope", "state"); t.insert(1, "seed", 0); parts.append(t)
     seeds = sorted(int(re.search(r"_seed(\d+)\.npz$", f).group(1))
                    for f in glob.glob(os.path.join(a.root, "reasoning", "embeddings", "niches_types_seed*.npz")))
     for s in [0] + seeds:
         ds, _ = load(a.root, het, "niches_types.npz" if s == 0 else f"niches_types_seed{s}.npz")
         c, sh = core_niche(ds, a.core_state)
-        t = table(ds, labels, "niche"); t = t[t.key == c].copy()
+        t = table(ds, labels, "niche", a.min_cells); t = t[t.key == c].copy()
         t.insert(0, "scope", "seed"); t.insert(1, "seed", s); t["core_share"] = sh; parts.append(t)
     T = pd.concat(parts, ignore_index=True)
     T.to_csv(os.path.join(out, "evidence_by_niche_types.csv"), index=False, float_format="%.4g")
     with pd.option_context("display.width", 220, "display.max_columns", 30):
         print(f"core niche type N{core} ({share:.2f} {a.core_state} centers)")
         print(T.drop(columns=["name"], errors="ignore").round(3).to_string(index=False))
-    A = scca_alignment(a.root, d, labels, core)
+    A = scca_alignment(a.root, d, labels, core, a.min_cells)
     if A is not None:
         A.to_csv(os.path.join(out, "evidence_scca_alignment.csv"), index=False, float_format="%.4g")
         with pd.option_context("display.width", 220):

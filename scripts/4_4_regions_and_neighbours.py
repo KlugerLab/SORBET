@@ -86,7 +86,7 @@ from matplotlib.colors import ListedColormap
 from SORBET.reasoning import niches
 from SORBET.reasoning.niches import bh
 from _style import write_csv, COLOR, DARK_GREY, LIGHT_GREY, LABEL_CMAP, frame, refline, add_label_args, label_names, add_tissue_args, \
-    outlines_for, tissue_map, natural_key, savefig, state_name as show
+    outlines_for, tissue_map, natural_key, savefig, state_name as show, tissue_name
 
 def p_of(name: str) -> str:
     return name[len('z_p_'):]
@@ -372,15 +372,25 @@ def robustness(I, states, rows, oe, a, stratum: dict):
         b = burden(a.z); dl = niches.cliffs_delta(b[isb == 1], b[isb == 0])
         dp = np.array([niches.cliffs_delta(b[yy == 1], b[yy == 0]) for yy in (permute_within(isb, k, rng) for _ in range(a.n_robust_perm))])
         add(an, me, "all", dl, (1 + np.sum(np.abs(dp) >= abs(dl) - 1e-12)) / (1 + len(dp)), len(d))
-        for kk in sorted(set(k)):
-            w = k == kk
-            if min((isb[w] == 1).sum(), (isb[w] == 0).sum()) >= 2: add(an, me, f"stratum {kk}", niches.cliffs_delta(b[w & (isb == 1)], b[w & (isb == 0)]), n=int(w.sum()))
+        def strata_and_jackknife(bb, mm):
+            """Per stratum, Cliff's delta; leaving one graph out, the range of the delta (as for the other analyses)"""
+            for kk in sorted(set(k)):
+                w = k == kk
+                if min((isb[w] == 1).sum(), (isb[w] == 0).sum()) >= 2: add(an, mm, f"stratum {kk}", niches.cliffs_delta(bb[w & (isb == 1)], bb[w & (isb == 0)]), n=int(w.sum()))
+            jd = [niches.cliffs_delta(np.delete(bb, i)[np.delete(isb, i) == 1], np.delete(bb, i)[np.delete(isb, i) == 0]) for i in range(len(bb))]
+            add(an, mm, "leave one out: min", min(jd)); add(an, mm, "leave one out: max", max(jd))
+        strata_and_jackknife(b, me)
         jk = [stats.mannwhitneyu(np.delete(b, i)[np.delete(isb, i) == 1], np.delete(b, i)[np.delete(isb, i) == 0]).pvalue for i in range(len(b))]
         add(an, me, "leave one out: largest Mann-Whitney p", max(jk))
+        # other thresholds and z from the graph's own median: the value on all graphs stays a check row of the main
+        # measure (Mann-Whitney p, as before); each also gets its own measure with the per-stratum delta and the
+        # leave-one-out range (2026-12-20, Supplementary Table 23)
         for thr in a.robust_z:
             bt = burden(thr); add(an, me, f"z > {thr:g}", niches.cliffs_delta(bt[isb == 1], bt[isb == 0]), stats.mannwhitneyu(bt[isb == 1], bt[isb == 0]).pvalue, len(d))
+            strata_and_jackknife(bt, f'{a.category_b} vs {a.category_a} (z > {thr:g}, p {a.p:g}, delta)')
         bo = burden(a.z, own=True)
         add(an, me, f"z - own median > {a.z:g}", niches.cliffs_delta(bo[isb == 1], bo[isb == 0]), stats.mannwhitneyu(bo[isb == 1], bo[isb == 0]).pvalue, len(d))
+        strata_and_jackknife(bo, f'{a.category_b} vs {a.category_a} (z - own median > {a.z:g}, p {a.p:g}, delta)')
     return out
 
 # ---------------------------------------------------------------------------------------------------------------- plots
@@ -398,7 +408,7 @@ def plot_burden(rows, a, ln, tests, fpath):
         ax.set_xticks(range(len(cs))); ax.set_xticklabels(cs, fontsize=8); ax.tick_params(labelsize=7); frame(ax)
     axs[0].set_ylabel(f'{ln[1]}-like cells (%, CPS z > {a.z:g}, α = {a.p:g})', fontsize=8)
     pt = next((t for t in tests if t.get("kind") == "primary"), None)
-    axs[0].set_title(f'{ln[0]}' + (f'\n{a.category_b} vs {a.category_a}: delta {pt["delta"]:+.2f}, p {pt["p"]:.2g}' if pt else ''), fontsize=7.5)
+    axs[0].set_title(f'{ln[0]}' + (f'\n{a.category_b} vs {a.category_a}: $\\delta$ {pt["delta"]:+.2f}, p {pt["p"]:.2g}' if pt else ''), fontsize=7.5)
     axs[1].set_title('All', fontsize=7.5)
     savefig(fig, fpath)
 
@@ -410,7 +420,7 @@ def plot_impact(rows, a, ln, fpath):
         ax.annotate('', xy=(r.prob_without, y), xytext=(r.prob_full, y), arrowprops=dict(arrowstyle='->', color=DARK_GREY, lw=0.8))
         ax.scatter([r.prob_full], [y], s=10, color=COLOR[0], zorder=3)
     refline(ax, x=a.threshold, color=DARK_GREY, lw=0.6)
-    ax.set_yticks(yy); ax.set_yticklabels([f'{g} ({c}, {100 * b:.1f}%)' for g, c, b in zip(d.graph, d.category, d[f"burden_p{a.p:g}"])], fontsize=5.5)
+    ax.set_yticks(yy); ax.set_yticklabels([f'{tissue_name(g)} ({c}, {100 * b:.1f}%)' for g, c, b in zip(d.graph, d.category, d[f"burden_p{a.p:g}"])], fontsize=5.5)
     ax.set_xlabel(f'Probability: all cells -> without the {ln[1]}-like cells', fontsize=7); ax.tick_params(axis='x', labelsize=6)
     ax.set_xlim(0, 1); frame(ax); savefig(fig, fpath)
 
@@ -462,7 +472,7 @@ def plot_delta(t, h, a, ln, fpath):
     ax.set_yticks(range(len(names))); ax.set_yticklabels([show(n) for n in names], fontsize=7)
     ax.set_xlabel('Neighbor', fontsize=8); ax.set_ylabel('Center', fontsize=8)
     cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02); cb.set_label(f"Cliff's delta of log2 O/E ({ln[1]} vs {ln[0]})", fontsize=7); cb.ax.tick_params(labelsize=6)
-    ax.set_title(f'Hop {h} (dots: q < {a.q:g})', fontsize=8)
+    ax.set_title(f'Hop {h}', fontsize=8) # dots (q < --q): in the caption
     savefig(fig, fpath)
 
 if __name__ == '__main__':
