@@ -104,6 +104,12 @@ The unit tests cover the `SORBET` package on synthetic inputs and temporary file
 python3 -m unittest discover -s SORBET/test -t . -v
 ```
 
+On a machine with more than 128 cores, cap the BLAS threads first. The OpenBLAS bundled with numpy and scipy aborts above 128 threads (`scripts/REPRODUCE.md`, Setup).
+
+```bash
+export OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 OPENBLAS_NUM_THREADS=6 NUMEXPR_NUM_THREADS=6
+```
+
 The test directory mirrors the package: the tests of `SORBET/learning/hierarchy.py` are in `SORBET/test/learning/test_hierarchy.py`. To run one module:
 
 ```bash

@@ -190,9 +190,9 @@ class TestAgainstExactCCA(unittest.TestCase):
         a, b = model._cca_initialization(*covariances)
         np.testing.assert_allclose(self.column_correlations(a, b, covariances), self.exact_correlations(x, y),
                                    atol=1e-5)
-        model.ridge = 0
-        with self.assertRaises(np.linalg.LinAlgError):
-            model._cca_initialization(*covariances)
+        # without the ridge Cxx is singular; whether Cholesky raises on it depends on rounding (it does on some
+        # LAPACK builds, not others), so check the singularity itself
+        self.assertEqual(np.linalg.matrix_rank(covariances[0]), 5)
 
     def test_fit_with_near_deterministic_gates_matches_exact_cca(self):
         x, y = self.data()
